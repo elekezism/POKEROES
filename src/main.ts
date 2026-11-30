@@ -1,17 +1,19 @@
-// The game: the one-shot's script, carried over as it was. The grow step splits it
-// by what the code does and moves it to TypeScript.
+// @ts-nocheck -- the scenes, drawing and run state are still untyped (Loose); round 1 of
+// docs/designs/rulebreaker-phone-overhaul.md moves the rules into src/game/ with real types.
 import '../assets/heroes.js';
 import '../assets/monsters.js';
 import '../assets/backdrop.js';
-import './config.js';
+import { CONFIG, tune } from './config';
+import { params, manual, clock, seedFrom, audioContext, install } from './hook';
+import { HAND_IDS, HAND_NAME, rankLabel, cardPts, isFace, fmt, evaluate, handMult as handMultOf, handPts as handPtsOf } from './game/hands';
+// The game: the one-shot's script, carried over as it was. The grow step splits it
+// by what the code does and moves it to TypeScript.
 
 'use strict';
 // Rulebreaker Bosses: throw poker hands at dungeon monsters; each monster breaks one poker rule.
 // Art is drawn in code at half resolution (one art pixel = 2 logical pixels), CRT scanlines on top.
 
 // ---- Built to be checked ----------------------------------------------------------------
-const params = new URLSearchParams(location.search);
-const tune = new Proxy({}, { get: (_, k) => CONFIG[k].value }); // live: tune.speed is CONFIG.speed.value
 const STEP = 1 / 60;
 const W = 640, H = 360;          // logical size; art pixels are 2x2 logical pixels
 const PIXEL = true;
@@ -19,7 +21,6 @@ const FONT = "'Palatino Linotype','Book Antiqua',Georgia,serif";
 const TITLE = 'Rulebreaker Bosses';
 const CONTROLS = ['Mouse: pick cards, rooms and buttons', '1-8: raise a card   D: discard   Space: throw',
   'L: hand levels   M: mute'];
-const clock = window.GAME_CLOCK || { now: () => performance.now() / 1000 };
 const CHEAP = params.get('render') === 'cheap';
 let seed;
 function rng() { // mulberry32; every gameplay random call reads this, never Math.random
@@ -101,7 +102,7 @@ addEventListener('blur', () => down.clear());
 let audio = null, muted = false, noiseBuf = null;
 function startAudio() {
   if (!audio) {
-    const ac = window.GAME_AUDIO || new (window.AudioContext || window.webkitAudioContext)();
+    const ac = audioContext();
     const out = ac.createGain(); out.gain.value = muted ? 0 : tune.volume;
     out.connect(ac.destination); audio = { ac, out };
     noiseBuf = ac.createBuffer(1, ac.sampleRate * 0.5, ac.sampleRate);
@@ -483,13 +484,8 @@ function drawTorches(t, list = TORCHES) {
 const SUITS = ['S', 'H', 'D', 'C'];
 const SUIT_NAME = { S: 'Spades', H: 'Hearts', D: 'Diamonds', C: 'Clubs' };
 const SUIT_COL = { S: '#2a2438', H: '#b02028', D: '#c8401c', C: '#24403a' };
-const rankLabel = r => r <= 10 ? String(r) : 'JQKA'[r - 11];
-const cardPts = r => r === 14 ? 11 : r > 10 ? 10 : r;
-const isFace = c => c.r >= 11 && c.r <= 13;
-const HAND_IDS = ['high', 'pair', 'twopair', 'three', 'straight', 'flush', 'full', 'four', 'sflush', 'five'];
-const HAND_NAME = { high: 'High Card', pair: 'Pair', twopair: 'Two Pair', three: 'Three of a Kind', straight: 'Straight', flush: 'Flush', full: 'Full House', four: 'Four of a Kind', sflush: 'Straight Flush', five: 'Five of a Kind' };
-const handMult = (id, lv) => tune[`h_${id}_mult`] + (lv - 1) * tune[`h_${id}_lvmult`];
-const handPts = (id, lv) => (lv - 1) * tune[`h_${id}_lvpts`];
+const handMult = (id, lv) => handMultOf(tune, id, lv);
+const handPts = (id, lv) => handPtsOf(tune, id, lv);
 const ENH = {
   serrated: { name: 'Serrated', col: '#c83a2a', desc: () => `+${tune.enh_serrated} points when scored` },
   runed: { name: 'Runed', col: '#3a8ae0', desc: () => `+${tune.enh_runed} Mult when scored` },
@@ -576,35 +572,6 @@ let cardId = 0;
 function newCard(r, s, enh = null) { return { id: ++cardId, r, s, enh, x: 0, y: 0, rot: 0, fog: false }; }
 function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
 function pick(a) { return a[Math.floor(rng() * a.length)]; }
-function evaluate(cards, four) {
-  const need = four ? 4 : 5;
-  const byRank = {}; cards.forEach(c => (byRank[c.r] = byRank[c.r] || []).push(c));
-  const groups = Object.values(byRank).sort((a, b) => b.length - a.length || b[0].r - a[0].r);
-  const bySuit = {}; cards.forEach(c => (bySuit[c.s] = bySuit[c.s] || []).push(c));
-  let flush = null; for (const s in bySuit) if (bySuit[s].length >= need) flush = bySuit[s];
-  const straightOf = list => {
-    if (list.length < need) return null; const m = {};
-    list.forEach(c => { m[c.r] = m[c.r] || c; if (c.r === 14) m[1] = m[1] || c; });
-    for (let top = 14; top >= need; top--) { const run = []; for (let k = 0; k < need; k++) { const c = m[top - k]; if (!c) break; run.push(c); } if (run.length === need) return run; }
-    return null;
-  };
-  const straight = straightOf(cards), sflush = flush ? straightOf(flush) : null;
-  const top = groups[0] || [], second = groups[1] || [];
-  const contains = { pair: top.length >= 2, twopair: top.length >= 2 && second.length >= 2, three: top.length >= 3, straight: !!straight, flush: !!flush };
-  let type, scoring;
-  if (top.length >= 5) { type = 'five'; scoring = top.slice(0, 5); }
-  else if (sflush) { type = 'sflush'; scoring = sflush; }
-  else if (top.length === 4) { type = 'four'; scoring = top; }
-  else if (top.length === 3 && second.length >= 2) { type = 'full'; scoring = [...top, ...second.slice(0, 2)]; }
-  else if (flush) { type = 'flush'; scoring = flush; }
-  else if (straight) { type = 'straight'; scoring = straight; }
-  else if (top.length === 3) { type = 'three'; scoring = top; }
-  else if (top.length === 2 && second.length === 2) { type = 'twopair'; scoring = [...top, ...second]; }
-  else if (top.length === 2) { type = 'pair'; scoring = top; }
-  else { type = 'high'; scoring = cards.length ? [cards.reduce((a, b) => b.r > a.r ? b : a)] : []; }
-  return { type, scoring, contains };
-}
-const fmt = m => Number.isInteger(m) ? String(m) : m.toFixed(1);
 
 // ---- Run state -------------------------------------------------------------------------
 let scene, state;
@@ -612,7 +579,7 @@ let tasks = [], animT = 0;
 function after(sec, fn) { tasks.push({ at: animT + sec, fn }); tasks.sort((a, b) => a.at - b.at); }
 const busy = () => tasks.length > 0;
 function reset() {
-  seed = Number(params.get('seed')) || CONFIG.seed;
+  seed = seedFrom(CONFIG.seed);
   tasks = []; animT = 0;
   state = { t: 0, score: 0, gained: '', mode: 'title', items: [], counters: {}, popups: [], parts: [], shake: 0, sel: 0, levelsOpen: false, banner: null };
 }
@@ -1533,7 +1500,7 @@ function frame() { tick(); requestAnimationFrame(frame); }
 function timer() { if (document.visibilityState === 'visible' && clock.now() - last > 0.1) tick(); }
 
 // ---- What a check can read and drive (?manual=1 stops the loop; players never see it) ----
-window.game = {
+install({
   get scene() { return scene; },
   get state() { return state; },
   press(code) { hit.add(code); },
@@ -1543,11 +1510,11 @@ window.game = {
     for (let i = 0; i < n; i++) step();
     if (draw) { ALPHA = alpha; drawFrame(); }
   },
-};
+});
 
 fit();
 reset();
 scene = params.get('scene') || 'title';
 last = clock.now();
-if (params.get('manual') === '1') drawFrame();
+if (manual) drawFrame();
 else { requestAnimationFrame(frame); setInterval(timer, 50); }
