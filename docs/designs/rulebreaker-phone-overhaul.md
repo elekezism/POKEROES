@@ -79,6 +79,7 @@ is built.
 | 17 Per-fight discard budget | Rejected 2026-11-30 | `production/qa/bot/round-17-rejected-per-fight-discards-{normal,brutal,hell}.md`: families at 5% fell to 6 of 10 on Normal and 3 of 10 on Brutal on held-out seeds; reverted |
 | 18 Fifth item slot, second-family steering, Witch Hex Mult, straight-seeking Ladder bot | Done 2026-11-30 | `production/qa/bot/round-18-heldout-*.md`: best family 20.7% / 9.7% / 2.0%, greedy 7.7% / 1.3% / 0.3%; 10 of 10 families at 5% on Normal (3 of 10 on Brutal); 45% of Normal family-bot wins had two families |
 | 19 Each map a climb: Gate elites, steeper rows, lighter first boss | Done 2026-12-01 | `production/qa/bot/round-19-heldout-*.md`: best family 19.0% / 12.3% / 0.7%; 10 of 10 families at 5% on Normal, 7 of 10 on Brutal; family-bot deaths at a boss 36% on Normal (target 50% or less), 45% of boss deaths with the boss at 25% HP or less; `production/qa/evidence/round19/`; rubric round 18: 42 of 70 (`production/qa/rubric-round-18.md`) |
+| 20 Monster intents | Rejected 2026-12-01 | `production/qa/bot/round-20-rejected-intents-normal.md`: the intent-reading greedy bot won 4.0% against 5.3% for one that ignores intents (400 seeds); families at 5% fell to 7 of 10 on Normal and 2 of 10 on Brutal; reverted |
 
 Round 1 notes:
 *   The rules live in `src/game/engine.ts` behind `step(tune, state, action) -> { state, events }`. The view keeps drawing its own copy of the run until a step's events have played.
@@ -94,6 +95,20 @@ Round 3 notes:
 *   **Transitions:** every screen change plays a dithered wipe. Throws, hits, kills, level-ups and boss intros keep their effects from earlier rounds.
 *   **Saves:** the run is saved after every step in `rb.run`, and the title offers Continue. A save from a different version is set aside with a message. The game asks the browser to keep its storage (`navigator.storage.persist()`), and the title suggests adding it to the Home Screen when it isn't installed.
 *   **Not done:** the service worker still updates itself on its own. With saves after every step, a reload resumes the run, so no update prompt was added. Packs, shiny cards and the build families are round 4.
+
+Round 20 notes (rejected, from the round 18 rubric's third change):
+*   **The change:** each attack cycle a monster showed an intent, drawn from the combat stream:
+    *   Guard: the next throw does 50% damage.
+    *   Open: the next throw does 150% damage.
+    *   Wind-up: the next attack hits for 150%.
+    *   Feed: it heals 10% when it attacks.
+    *   Hell's first intent was always Wind-up, and Brutal and Hell drew the harsh intents more often.
+*   **The rubric's test:** a bot that reads intents should win at least 1.5x as often as one that ignores them. Two readings were tried, and both lost to the blind bot:
+    *   Spending a Guard on a single cheap card: 3.0% against 4.5%.
+    *   Discarding instead of throwing into a Guard: 4.0% against 5.3%.
+    *   A card spent on a Guard still ticks the countdown, and discarding gives up tempo, so neither intent made a choice worth taking.
+*   **Variety also fell:** 7 of 10 families at 5% on Normal and 2 of 10 on Brutal on tuning seeds.
+*   **Decision:** reverted, so the code is as it was after round 19. Intents would need a cost-free answer, such as a hand that cancels Guard, before they add decisions rather than tax.
 
 Round 19 notes (the round 18 rubric scored 42 of 70 against Balatro's 61; its first change, with two smaller fixes):
 *   **The Gate:** row 6 of every map (`gateRow`) is all elites, so every path meets one. Each carries one of the coming boss's rules, shown on the map, and pays elite gold plus a free hand level.
