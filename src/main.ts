@@ -586,18 +586,48 @@ function loadProfile() {
   }
   return p;
 }
+// ---- Unlocks (round 5): a win with hero N unlocks hero N+1; a Normal win with every hero unlocks
+// Brutal; a Brutal win with every hero unlocks Hell. ?unlock=all opens everything for checks.
+const MODE_LIST = ['normal', 'brutal', 'hell'];
+const MODE_NAME = { normal: 'Normal', brutal: 'Brutal', hell: 'Hell' };
+const MODE_COL = { normal: '#5a2e2a', brutal: '#7a3a18', hell: '#8a1420' };
+const UNLOCK_ALL = params.get('unlock') === 'all';
+function winsOf(p, mode) { return (p.wins && p.wins[mode]) || []; }
+function heroUnlocked(p, i) { return UNLOCK_ALL || i === 0 || MODE_LIST.some(m => winsOf(p, m).includes(HEROES[i - 1].id)); }
+function modeUnlocked(p, mode) {
+  if (UNLOCK_ALL || mode === 'normal') return true;
+  const prev = MODE_LIST[MODE_LIST.indexOf(mode) - 1];
+  return HEROES.every(h => winsOf(p, prev).includes(h.id));
+}
+function lockText(p, i) { return `Win a run with ${FIG[HEROES[i - 1].id].name} to unlock`; }
+function modeLockText(mode) { const prev = MODE_NAME[MODE_LIST[MODE_LIST.indexOf(mode) - 1]]; return `Win on ${prev} with every hero to unlock ${MODE_NAME[mode]}`; }
+/** Records a win and returns what it unlocked, as names. */
+function recordWin(heroId, mode) {
+  const p = loadProfile(), before = { heroes: HEROES.map((_, i) => heroUnlocked(p, i)), modes: MODE_LIST.map(m => modeUnlocked(p, m)) };
+  p.wins = p.wins || {}; p.wins[mode] = winsOf(p, mode).includes(heroId) ? winsOf(p, mode) : winsOf(p, mode).concat(heroId);
+  saveProfile(p);
+  const got = [];
+  HEROES.forEach((h, i) => { if (!before.heroes[i] && heroUnlocked(p, i)) got.push(FIG[h.id].name); });
+  MODE_LIST.forEach((m, i) => { if (!before.modes[i] && modeUnlocked(p, m)) got.push(`${MODE_NAME[m]} mode`); });
+  return got;
+}
 function saveProfile(p) { try { localStorage.setItem(PROFILE_KEY, JSON.stringify(p)); } catch { /* private mode: runs still play */ } }
 /** The seed for a new run: ?seed= for checks and replays, otherwise this device's next run. */
 function nextRunSeed() {
   if (params.get('seed')) return seedFrom(0) >>> 0;
   const p = loadProfile(); const s = hashSeed(p.base, p.runCounter++); saveProfile(p); return s;
 }
+function pickMode(m) { const p = loadProfile(); if (!modeUnlocked(p, m)) { state.msg = { s: modeLockText(m), t: 2 }; sfx.click(); return; } state.modeSel = m; sfx.click(); }
 function startRun(hi) {
   const h = HEROES[hi];
-  run = engineNewRun(tune, nextRunSeed(), h.id);
+  const p = loadProfile();
+  if (!heroUnlocked(p, hi)) { state.msg = { s: lockText(p, hi), t: 2 }; sfx.click(); return; }
+  const mode = modeUnlocked(p, state.modeSel || 'normal') ? state.modeSel || 'normal' : 'normal';
+  p.lastMode = mode; saveProfile(p);
+  run = engineNewRun(tune, nextRunSeed(), h.id, mode);
   state.mode = 'map'; state.fight = null; state.tut = true;
   sync();
-  banner(MAPS[0].name, 'Map 1 of ' + tune.mapCount + ': choose a room');
+  banner(MAPS[0].name, (run.mode !== 'normal' ? MODE_NAME[run.mode] + ' · ' : '') + 'Map 1 of ' + tune.mapCount + ': choose a room');
   scene = 'play'; transition(); saveRun();
 }
 const CARDS_V = {};
@@ -839,7 +869,10 @@ function altarBuy(i) {
 }
 function altarRemove(c) { if (state.altar) state.altar.picking = false; act({ t: 'altarRemove', cardId: c.id }); }
 function die() { state.gained = `${HEROES_NAME()} fell in ${MAPS[state.mapIndex].name}`; scene = 'over'; sfx.lose(); events.push({ type: 'over' }); }
-function win() { state.gained = `${FIG.wyrm.name} is slain. The dungeon is yours.`; scene = 'results'; sfx.win(); events.push({ type: 'win' }); }
+function win() {
+  const got = run ? recordWin(run.heroId, run.mode || 'normal') : [];
+  state.unlocked = got;
+  state.gained = `${FIG.wyrm.name} is slain on ${MODE_NAME[(run && run.mode) || 'normal']}.` + (got.length ? ` Unlocked: ${got.join(', ')}.` : ' The dungeon is yours.'); scene = 'results'; sfx.win(); events.push({ type: 'win' }); }
 const HEROES_NAME = () => FIG[state.hero.id].name;
 
 // ---- UI widgets: drawn each frame, clicked in the next step ----------------------------
@@ -1104,14 +1137,24 @@ const scenes = {
   select: {
     update(dt) {
       state.t += dt; navKeys(HEROES.length);
+      if (!state.modeSel) state.modeSel = loadProfile().lastMode || 'normal';
       if (state.msg && (state.msg.t -= dt) <= 0) state.msg = null;
+      MODE_LIST.forEach((m, i) => { if (pressed('Digit' + (i + 1))) pickMode(m); });
       if (pressed('Enter') || pressed('Space')) { sfx.level(); startRun(state.sel); }
     },
     draw() {
       backdrop(state.t, 0.55);
       dtext('Choose your hero', W / 2, 20, 18, '#ffcf70');
+      const prof = loadProfile();
       HEROES.forEach((h, i) => {
-        const x = 8, y = 38 + i * 108, w = 344, hh = 102, sel = state.sel === i;
+        const x = 8, y = 36 + i * 96, w = 344, hh = 92, sel = state.sel === i, open = heroUnlocked(prof, i);
+        if (!open) {
+          panel(x, y, w, hh, sel ? 'rgba(40,30,30,0.95)' : 'rgba(14,10,18,0.9)', sel ? '#a07040' : '#3a2a2a');
+          ctx.save(); ctx.globalAlpha = 0.18; ctx.beginPath(); ctx.rect(x + 3, y + 3, 96, hh - 6); ctx.clip(); drawSprite(h.id, x - 12, y + 2); ctx.restore();
+          dtext('Locked', x + 108, y + 26, 13, '#8a7a6a', 'left'); text(lockText(prof, i), x + 108, y + 50, 9, '#c8b498', 'left', true, false);
+          reg(x, y, w, hh, () => { state.sel = i; sfx.click(); }, lockText(prof, i));
+          return;
+        }
         panel(x, y, w, hh, sel ? 'rgba(54,30,24,0.95)' : 'rgba(18,13,22,0.9)', sel ? '#e0a040' : '#4a3630');
         ctx.save(); ctx.beginPath(); ctx.rect(x + 3, y + 3, 96, hh - 6); ctx.clip(); drawSprite(h.id, x - 12, y + 2 + (sel ? Math.round(Math.sin(state.t * 3)) * 2 : 0)); ctx.restore();
         const tx = x + 108;
@@ -1122,7 +1165,14 @@ const scenes = {
         para(h.desc(), tx, y + 77, w - 116, 9, '#e0d4c0', 11);
         reg(x, y, w, hh, () => { if (state.sel === i) { sfx.level(); startRun(i); } else { state.sel = i; sfx.click(); } });
       });
-      button(70, 588, 220, 40, `Start with ${FIG[HEROES[state.sel].id].name}`, () => { sfx.level(); startRun(state.sel); }, { size: 13, key: 'Enter', col: '#c4562a' });
+      MODE_LIST.forEach((m, i) => { const open = modeUnlocked(prof, m), on = state.modeSel === m;
+        button(8 + i * 116, 518, 112, 34, open ? MODE_NAME[m] : `${MODE_NAME[m]} (locked)`, () => pickMode(m),
+          { key: String(i + 1), size: 11, col: on ? MODE_COL[m] : '#2a2230', disabled: !open,
+            tip: !open ? modeLockText(m) : m === 'normal' ? 'The standard dungeon' : m === 'brutal' ? `Monsters have +${tune.brutal_hp - 100}% HP and +${tune.brutal_atk - 100}% attack` : `Every monster's first countdown is ${tune.hellFirstCd}. +${tune.hell_hp - 100}% HP, +${tune.hell_atk - 100}% attack` });
+        if (on) rect(8 + i * 116 + 10, 553, 92, 2, '#ffcf70'); });
+      const heroOpen = heroUnlocked(prof, state.sel);
+      button(70, 576, 220, 40, heroOpen ? `Start ${MODE_NAME[state.modeSel || 'normal']} with ${FIG[HEROES[state.sel].id].name}` : 'Hero locked', () => { sfx.level(); startRun(state.sel); }, { size: 12, key: 'Enter', col: '#c4562a', disabled: !heroOpen });
+      if (state.msg) { panel(20, 618, 320, 20, 'rgba(60,14,14,0.95)', '#c04030'); text(state.msg.s, W / 2, 628, 9, '#ffe0d0'); }
     },
   },
   play: {

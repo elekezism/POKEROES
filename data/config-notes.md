@@ -69,3 +69,5 @@ holds no comments. The values themselves are in `data/config.json`.
 - packSize: cards shown when a pack opens (pick one)
 - packRareChance / packUncommonChance: % chance a pack is Rare / Uncommon (the rest Common)
 - packUpgradeCommon / Uncommon / Rare: % chance each card in a pack of that rarity is upgraded
+- normal_hp / normal_atk, brutal_hp / brutal_atk, hell_hp / hell_atk: % of monster HP and attack in each difficulty mode (Normal 100)
+- hellFirstCd: in Hell, every monster's first countdown (its reset after attacking stays its own)

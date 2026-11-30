@@ -20,16 +20,17 @@ const median = (xs: number[]) => { if (!xs.length) return 0; const a = xs.slice(
 const pct = (x: number) => `${(x * 100).toFixed(1)}%`;
 
 /** The round's targets (Goal 4): the best-plan bot's win rate on Normal, and the random bot's ceiling. */
+const TARGETS: Record<string, [number, number]> = { normal: [0.15, 0.25], brutal: [0.07, 0.13], hell: [0.01, 0.04] };
 const TARGET = { normalBest: [0.15, 0.25], randomMax: 0.01 };
 
 /** Builds the summary and a Markdown page. */
-export function report(records: RunRecord[], meta: { seeds: string; seconds: number; tune: Record<string, number> }) {
+export function report(records: RunRecord[], meta: { seeds: string; seconds: number; tune: Record<string, number>; mode?: string }) {
   const byPolicy: Record<string, RunRecord[]> = {};
   records.forEach(r => { (byPolicy[r.policy] = byPolicy[r.policy] || []).push(r); });
   const summary: Record<string, unknown> = {};
   const lines: string[] = [];
   lines.push('# Bot report', '');
-  lines.push(`Seeds ${meta.seeds} · ${records.length} runs in ${meta.seconds.toFixed(1)} s · mode Normal · heroes round-robin · map rows ${meta.tune.mapRows}`, '');
+  lines.push(`Seeds ${meta.seeds} · ${records.length} runs in ${meta.seconds.toFixed(1)} s · mode ${meta.mode ?? 'normal'} · heroes round-robin · map rows ${meta.tune.mapRows}`, '');
   for (const [policy, rs] of Object.entries(byPolicy)) {
     const n = rs.length, wins = rs.filter(r => r.won).length, [lo, hi] = wilson(wins, n);
     const turns = rs.map(r => r.throws + r.discards);
@@ -57,17 +58,19 @@ export function report(records: RunRecord[], meta: { seeds: string; seconds: num
   lines.push('## Against the targets', '');
   const best = Object.entries(summary).filter(([p]) => p.startsWith('family:') || (p === 'greedy' && !Object.keys(summary).some(q => q.startsWith('family:')))).map(([, v]) => v as { winRate: number; range: number[] });
   const rand = summary.random as { winRate: number; range: number[] } | undefined;
+  TARGET.normalBest = TARGETS[meta.mode ?? 'normal'];
+  const modeName = (meta.mode ?? 'normal').replace(/^./, c => c.toUpperCase());
   if (best.length) {
     const b = best.reduce((a, c) => (c.winRate > a.winRate ? c : a));
     const inBand = b.range[1] >= TARGET.normalBest[0] && b.range[0] <= TARGET.normalBest[1];
-    lines.push(`- Best planned bot on Normal: ${pct(b.winRate)} (range ${pct(b.range[0])} to ${pct(b.range[1])}); target ${pct(TARGET.normalBest[0])} to ${pct(TARGET.normalBest[1])}: ${inBand ? 'within range' : b.winRate > TARGET.normalBest[1] ? 'MISSED, too easy' : 'MISSED, too hard'}`);
+    lines.push(`- Best planned bot on ${modeName}: ${pct(b.winRate)} (range ${pct(b.range[0])} to ${pct(b.range[1])}); target ${pct(TARGET.normalBest[0])} to ${pct(TARGET.normalBest[1])}: ${inBand ? 'within range' : b.winRate > TARGET.normalBest[1] ? 'MISSED, too easy' : 'MISSED, too hard'}`);
   }
-  if (rand) lines.push(`- Random bot on Normal: ${pct(rand.winRate)}; target at most ${pct(TARGET.randomMax)}: ${rand.range[0] <= TARGET.randomMax ? 'within range' : 'MISSED, too easy'}`);
+  if (rand) lines.push(`- Random bot on ${modeName}: ${pct(rand.winRate)}; target at most ${pct(TARGET.randomMax)}: ${rand.range[0] <= TARGET.randomMax ? 'within range' : 'MISSED, too easy'}`);
   const fams = Object.entries(summary).filter(([p]) => p.startsWith('family:')) as [string, { winRate: number }][];
   if (fams.length) {
     const at5 = fams.filter(([, v]) => v.winRate >= 0.05).length;
     const sorted = fams.map(([, v]) => v.winRate).sort((a, b) => b - a);
-    lines.push(`- Families at 5% or better on Normal: ${at5} of ${fams.length} (Goal 5 wants 8 of about 10 once all are built)`);
+    lines.push(`- Families at 5% or better on ${modeName}: ${at5} of ${fams.length} (Goal 5 wants 8 of about 10 once all are built)`);
     lines.push(`- Best family against the second best: ${pct(sorted[0])} vs ${pct(sorted[1] ?? 0)}; target no more than 2x: ${sorted[1] !== undefined && sorted[0] > 2 * sorted[1] ? 'MISSED' : 'within range'}`);
     lines.push('', 'Per family: ' + fams.map(([p, v]) => `${p.slice(7)} ${pct(v.winRate)}`).join(', '));
   } else lines.push('', 'The planned bot here is the greedy bot (no build plan).');

@@ -38,6 +38,8 @@ export interface RunState {
   seed: number;
   streams: Streams;
   heroId: HeroId;
+  /** The difficulty mode. Saves from before modes have none and play as Normal. */
+  mode?: Mode;
   hp: number;
   maxHp: number;
   gold: number;
@@ -167,15 +169,19 @@ const card = (s: RunState, id: number): Card => s.deck.find(c => c.id === id)!;
 
 // ---- A new run ---------------------------------------------------------------------------
 
-/** Starts a run with a hero, from a seed. */
-export function newRun(tune: Tune, seed: number, heroId: HeroId): RunState {
+/** The difficulty modes, easiest first. Each scales monster HP and attack; Hell also shortens the first countdown. */
+export const MODES = ['normal', 'brutal', 'hell'] as const;
+export type Mode = typeof MODES[number];
+
+/** Starts a run with a hero, from a seed, in a difficulty mode. */
+export function newRun(tune: Tune, seed: number, heroId: HeroId, mode: Mode = 'normal'): RunState {
   const deck: Card[] = [];
   let id = 0;
   for (const s of SUITS) for (let r = 2; r <= 14; r++) deck.push({ id: ++id, r, s, enh: null, fog: false });
   const levels = {} as Record<HandId, number>;
   HAND_IDS.forEach(h => { levels[h] = 1; });
   const s: RunState = {
-    version: 2, seed, streams: makeStreams(seed), heroId,
+    version: 2, seed, streams: makeStreams(seed), heroId, mode,
     hp: tune[`${heroId}_hp`], maxHp: tune[`${heroId}_hp`], gold: tune.startGold,
     deck, nextCardId: id + 1, items: [], counters: {}, levels, mapIndex: 0,
     map: { rows: 0, nodes: [] }, nodeId: null, screen: 'map',
@@ -257,9 +263,12 @@ function makeMonster(tune: Tune, s: RunState, node: MapNode): Monster {
   const boss = node.type === 'boss';
   const hpMul = boss ? 1 : [1, tune.map2Hp / 100, tune.map3Hp / 100][mi] * (1 + node.r * tune.rowHpGrowth / 100);
   const atkMul = boss ? 1 : [1, tune.map2Atk / 100, tune.map3Atk / 100][mi] * (1 + node.r * tune.rowAtkGrowth / 100);
-  const hp = Math.round(tune[`${kind}_hp`] * hpMul), atk = Math.max(1, Math.round(tune[`${kind}_atk`] * atkMul));
+  const mode = s.mode ?? 'normal';
+  const hp = Math.round(tune[`${kind}_hp`] * hpMul * tune[`${mode}_hp`] / 100), atk = Math.max(1, Math.round(tune[`${kind}_atk`] * atkMul * tune[`${mode}_atk`] / 100));
+  // The Hourglass slows the reset only; in Hell the first countdown is always hellFirstCd.
   const cdMax = tune[`${kind}_cd`] + (has(s, 'hourglass') ? 1 : 0);
-  return { kind, hp, maxHp: hp, atk, cdMax, cd: cdMax, rules, boss, elite: node.type === 'elite' };
+  const cd = mode === 'hell' ? Math.min(cdMax, tune.hellFirstCd) : cdMax;
+  return { kind, hp, maxHp: hp, atk, cdMax, cd, rules, boss, elite: node.type === 'elite' };
 }
 
 // ---- Fights ------------------------------------------------------------------------------

@@ -64,6 +64,7 @@ is built.
 | 2 Numbers-only retune | Done 2026-11-30 | `production/qa/bot/round-2-normal.md`: no-plan greedy bot 13.3% (9.9% to 17.6%), was 94%; random bot 0.0% |
 | 3 Portrait, touch, effects, saves | Done 2026-11-30 | `production/qa/evidence/round3/` (title, select, map, fight, shop at 390x844); browser test: a run survives a reload |
 | 4 Card packs, shiny cards, build families | Done 2026-11-30 | `production/qa/bot/round-4-normal.md`: best family 25.5% (20.0% to 32.0%), all 7 families 10% to 25.5%, random 0.0%, no-plan greedy 7.5%; `production/qa/evidence/round4/` (shop with pack, pack flipping, pack open) |
+| 5 Modes, unlocks, held-out sign-off | Done 2026-11-30 | `production/qa/bot/round-5-heldout-{normal,brutal,hell}.md` (seeds 1,000,000 to 1,000,299): best family Normal 23.7%, Brutal 9.7%, Hell 1.3%; random 0.0% in every mode. `production/qa/evidence/round5/` |
 
 Round 1 notes:
 *   The rules live in `src/game/engine.ts` behind `step(tune, state, action) -> { state, events }`. The view keeps drawing its own copy of the run until a step's events have played.
@@ -79,6 +80,15 @@ Round 3 notes:
 *   **Transitions:** every screen change plays a dithered wipe. Throws, hits, kills, level-ups and boss intros keep their effects from earlier rounds.
 *   **Saves:** the run is saved after every step in `rb.run`, and the title offers Continue. A save from a different version is set aside with a message. The game asks the browser to keep its storage (`navigator.storage.persist()`), and the title suggests adding it to the Home Screen when it isn't installed.
 *   **Not done:** the service worker still updates itself on its own. With saves after every step, a reload resumes the run, so no update prompt was added. Packs, shiny cards and the build families are round 4.
+
+Round 5 notes:
+*   **Modes:**
+    *   Brutal: monsters have 118% HP and 112% attack.
+    *   Hell: monsters have 105% HP and 102% attack, and every monster starts on a countdown of 1. After its first attack it resets to its own countdown, so slow monsters stay slow. The Hourglass adds to the reset only.
+    *   The first Hell try (170% HP, 150% attack) won 0% of runs: the countdown of 1 already carries most of Hell's difficulty.
+*   **Unlocks:** one win with a hero unlocks the next hero. A Normal win with every hero unlocks Brutal, and a Brutal win with every hero unlocks Hell. Wins are kept in `rb.profile`, and `?unlock=all` opens everything for checks.
+*   **Held-out sign-off:** all three modes are within their targets on unseen seeds. On Brutal, 4 of 7 families reach 5%; on Hell none does, which is expected at a 1% to 4% target.
+*   **Next:** three more families toward about 10, and the fresh-agent rubric scoring against Balatro, Doomdepths and Doomfields.
 
 Round 4 notes:
 *   **Card pack:** the shop sells one pack per visit ($5). It opens 3 cards and you keep one or skip. A pack is Common, Uncommon or Rare (60/30/10%). Rarer packs hold more upgraded cards, and only Rare packs can hold **Resonant** cards, which score twice.

@@ -111,3 +111,32 @@ describe('card pack', () => {
     expect(rare.pack!.cards.every(c => c.enh !== null)).toBe(true);
   });
 });
+
+describe('difficulty modes', () => {
+  /** The first fight's monster in a mode, from one seed. */
+  function firstMonster(mode: 'normal' | 'brutal' | 'hell') {
+    const s = newRun(tune, 11, 'knight', mode);
+    const enter = legalActions(tune, s).find(a => a.t === 'enter')!;
+    return step(tune, s, enter).state.fight!.mon;
+  }
+
+  it('scales monster HP by each mode\'s multiplier from the config', () => {
+    const n = firstMonster('normal'), b = firstMonster('brutal');
+    expect(b.kind).toBe(n.kind);
+    expect(b.maxHp).toBe(Math.round(n.maxHp * tune.brutal_hp / 100));
+    expect(firstMonster('hell').maxHp).toBe(Math.round(n.maxHp * tune.hell_hp / 100));
+  });
+
+  it('starts every Hell monster on a countdown of hellFirstCd but keeps its normal reset', () => {
+    const n = firstMonster('normal'), h = firstMonster('hell');
+    expect(h.cd).toBe(Math.min(n.cdMax, tune.hellFirstCd));
+    expect(h.cdMax).toBe(n.cdMax);
+  });
+
+  it('plays a save without a mode as Normal', () => {
+    const s = newRun(tune, 11, 'knight');
+    delete (s as { mode?: string }).mode;
+    const enter = legalActions(tune, s).find(a => a.t === 'enter')!;
+    expect(step(tune, s, enter).state.fight!.mon.maxHp).toBe(firstMonster('normal').maxHp);
+  });
+});
