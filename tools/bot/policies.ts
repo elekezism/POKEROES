@@ -2,6 +2,8 @@
 // Design: docs/designs/rulebreaker-phone-overhaul.md (round 1, measurement).
 import { itemCost, legalActions, scoreThrow, subsets, throwBlocked, type Action, type RunState, type Tune } from '../../src/game/engine';
 import { cardPts } from '../../src/game/hands';
+import { FAMILIES, targetSuit, type Family } from '../../src/game/families';
+import { ITEM_RARITY } from '../../src/game/data';
 
 /** A bot policy: given the run, the next action. rand is the bot's own random source. */
 export type Policy = (tune: Tune, s: RunState, rand: () => number) => Action;
@@ -85,5 +87,110 @@ export const greedyPolicy: Policy = (tune, s, rand) => {
   }
 };
 
-/** The policies by name. */
-export const POLICIES: Record<string, Policy> = { random: randomPolicy, greedy: greedyPolicy };
+/**
+ * A family bot: plays like the greedy bot in fights, but builds toward one family: it buys and
+ * keeps the family's items, levels its hands, takes its upgrades from packs and the altar, and
+ * (for flushes) thins the deck to one suit.
+ */
+export function familyPolicy(f: Family): Policy {
+  const wantsItem = (id: string) => f.items.includes(id);
+  const generic = ['whetstone', 'glasseye', 'hoard', 'lastbreath'];
+  return (tune, s, rand) => {
+    const acts = legalActions(tune, s);
+    const pickT = (t: string) => acts.find(a => a.t === t);
+    switch (s.screen) {
+      case 'map': {
+        const enters = acts.filter((a): a is Extract<Action, { t: 'enter' }> => a.t === 'enter');
+        const hurt = s.hp < s.maxHp * BOT_SETTINGS.restBelowPct / 100;
+        const deckWork = (!!f.deck || f.id === 'tide') && s.gold >= 6;
+        const score = (a: Extract<Action, { t: 'enter' }>) => {
+          const type = s.map.nodes[a.node].type;
+          if (hurt && type === 'heal') return 4;
+          if (deckWork && type === 'altar') return 3;
+          if (type === 'artifact' || type === 'gold') return 2;
+          if (!hurt && type === 'elite') return 2;
+          return 1;
+        };
+        return enters.slice().sort((a, b) => score(b) - score(a))[0];
+      }
+      case 'fight': {
+        if (f.id !== 'tide') return greedyPolicy(tune, s, rand);
+        const F = s.fight!, opts = throwOptions(tune, s);
+        const best = opts.reduce((a, b) => (b.dmg > a.dmg ? b : a), opts[0]);
+        if (best && best.dmg < F.mon.hp && F.disc > 0 && best.dmg < F.mon.maxHp * BOT_SETTINGS.discardIfBelowPct / 100) {
+          const suit = targetSuit(s);
+          const rest = F.slots.map((c, i) => ({ c, i })).filter(x => x.c !== null && s.deck.find(d => d.id === x.c)!.s !== suit).slice(0, 5).map(x => x.i);
+          if (rest.length) return { t: 'discard', slots: rest };
+        }
+        return greedyPolicy(tune, s, rand);
+      }
+      case 'reward': {
+        const hands = s.reward!.hands, i = hands.findIndex(h => f.hands.includes(h));
+        return i >= 0 ? { t: 'reward', i } : greedyPolicy(tune, s, rand);
+      }
+      case 'camp': {
+        if (s.camp!.choices) { const i = s.camp!.choices.findIndex(h => f.hands.includes(h)); return { t: 'campPick', i: Math.max(0, i) }; }
+        return s.hp < s.maxHp * BOT_SETTINGS.restBelowPct / 100 ? pickT('campRest')! : pickT('campTrain')!;
+      }
+      case 'shop': {
+        const S = s.shop!;
+        if (s.hp < s.maxHp * BOT_SETTINGS.healBelowPct / 100) { const h = pickT('heal'); if (h) return h; }
+        const fam = S.offers.map((id, i) => ({ id, i })).filter(x => x.id && wantsItem(x.id) && s.gold >= itemCost(tune, x.id));
+        if (fam.length) {
+          if (s.items.length < tune.itemSlots) return { t: 'buy', i: fam[0].i };
+          const junk = s.items.findIndex(id => !wantsItem(id));
+          if (junk >= 0) return { t: 'sell', slot: junk };
+        }
+        if (pickT('buyPack')) return pickT('buyPack')!;
+        const gen = S.offers.map((id, i) => ({ id, i })).filter(x => x.id && generic.includes(x.id) && s.gold >= itemCost(tune, x.id) && s.items.length < tune.itemSlots);
+        if (gen.length) return { t: 'buy', i: gen[0].i };
+        const anyBuy = acts.filter((a): a is Extract<Action, { t: 'buy' }> => a.t === 'buy')
+          .filter(a => s.items.length < tune.itemSlots - 1 && ITEM_RARITY[S.offers[a.i]!] >= 1);
+        if (anyBuy.length) return anyBuy[0];
+        return pickT('leave')!;
+      }
+      case 'pack': {
+        const suit = targetSuit(s);
+        const cards = s.pack!.cards;
+        let i = cards.findIndex(c => c.enh && f.upgrades.includes(c.enh) && (f.id !== 'tide' || c.s === suit));
+        if (i < 0 && f.id === 'tide') i = cards.findIndex(c => c.s === suit);
+        if (i < 0 && f.id !== 'tide') i = cards.findIndex(c => c.enh);
+        return i >= 0 ? { t: 'packPick', i } : { t: 'packSkip' };
+      }
+      case 'relic': {
+        const i = s.relic!.offers.findIndex(id => wantsItem(id));
+        if (i >= 0 && s.items.length < tune.itemSlots) return { t: 'relicPick', i };
+        if (i >= 0) { const junk = s.items.findIndex(id => !wantsItem(id)); if (junk >= 0) return { t: 'sell', slot: junk }; }
+        return pickT('relicPick') ?? pickT('leave')!;
+      }
+      case 'altar': {
+        const A = s.altar!;
+        if (f.id === 'tide') {
+          const suit = targetSuit(s);
+          const rm = A.offers.find(o => o.kind === 'remove');
+          if (rm && !rm.done && s.gold >= rm.cost && s.deck.length > tune.minDeck) {
+            const off = s.deck.filter(c => c.s !== suit).sort((a, b) => a.r - b.r)[0];
+            if (off) return { t: 'altarRemove', cardId: off.id };
+          }
+          const add = A.offers.findIndex(o => o.kind === 'add' && !o.done && o.card!.s === suit && s.gold >= o.cost);
+          if (add >= 0) return { t: 'altarBuy', i: add };
+        }
+        const enh = acts.find(a => {
+          if (a.t !== 'altarBuy') return false;
+          const o = A.offers[a.i];
+          return o.kind === 'enh' && f.upgrades.includes(o.enh!);
+        });
+        if (enh) return enh;
+        return pickT('leave')!;
+      }
+      default: return greedyPolicy(tune, s, rand);
+    }
+  };
+}
+
+/** The policies by name: random, greedy, and one family bot per build family (family:<id>). */
+export const POLICIES: Record<string, Policy> = {
+  random: randomPolicy, greedy: greedyPolicy,
+  ...Object.fromEntries(FAMILIES.map(f => [`family:${f.id}`, familyPolicy(f)])),
+};
+

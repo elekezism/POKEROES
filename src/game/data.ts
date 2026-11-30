@@ -9,6 +9,9 @@ export const SUITS: Suit[] = ['S', 'H', 'D', 'C'];
 /** The four card upgrades sold at the Card Altar. */
 export const UPGRADES: Upgrade[] = ['serrated', 'runed', 'crystal', 'gilded'];
 
+/** Upgrades a Card pack can roll: the altar's four, and Resonant (the card scores twice), which only packs give. */
+export const PACK_UPGRADES: Upgrade[] = ['serrated', 'runed', 'crystal', 'gilded', 'resonant'];
+
 /** A hero: its id, and which hands get a Mult bonus from which config key. */
 export interface HeroData { id: HeroId; bonus: Partial<Record<HandId, string>> }
 

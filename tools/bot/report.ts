@@ -5,7 +5,7 @@
 export interface RunRecord {
   policy: string; seed: number; hero: string; won: boolean; stuck: boolean;
   map: number; row: number; kills: number; throws: number; discards: number; best: number;
-  levels: Record<string, number>; items: string[]; picks: Record<string, number>;
+  levels: Record<string, number>; items: string[]; picks: Record<string, number>; families: string[];
 }
 
 /** The Wilson 95% range for k wins in n runs, as fractions. */
@@ -48,11 +48,14 @@ export function report(records: RunRecord[], meta: { seeds: string; seconds: num
     lines.push('Win rate by hero: ' + Object.entries(byHero).map(([h, [w, t]]) => `${h} ${w}/${t}`).join(', '), '');
     const topDeaths = Object.entries(deaths).sort((a, b) => b[1] - a[1]).slice(0, 6);
     lines.push('Where runs died (top 6): ' + topDeaths.map(([k, v]) => `${k}: ${v}`).join(', '), '');
+    const fam: Record<string, number> = {};
+    rs.forEach(r => r.families.forEach(f => { fam[f] = (fam[f] || 0) + 1; }));
+    if (Object.keys(fam).length) lines.push('Families put together by the end (share of runs): ' + Object.entries(fam).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${pct(v / n)}`).join(', '), '');
     const topPicks = Object.entries(picks).sort((a, b) => b[1] - a[1]).slice(0, 8);
     if (topPicks.length) lines.push('Most taken items: ' + topPicks.map(([k, v]) => `${k} ${v}`).join(', '), '');
   }
   lines.push('## Against the targets', '');
-  const best = Object.entries(summary).filter(([p]) => p !== 'random').map(([, v]) => v as { winRate: number; range: number[] });
+  const best = Object.entries(summary).filter(([p]) => p.startsWith('family:') || (p === 'greedy' && !Object.keys(summary).some(q => q.startsWith('family:')))).map(([, v]) => v as { winRate: number; range: number[] });
   const rand = summary.random as { winRate: number; range: number[] } | undefined;
   if (best.length) {
     const b = best.reduce((a, c) => (c.winRate > a.winRate ? c : a));
@@ -60,6 +63,13 @@ export function report(records: RunRecord[], meta: { seeds: string; seconds: num
     lines.push(`- Best planned bot on Normal: ${pct(b.winRate)} (range ${pct(b.range[0])} to ${pct(b.range[1])}); target ${pct(TARGET.normalBest[0])} to ${pct(TARGET.normalBest[1])}: ${inBand ? 'within range' : b.winRate > TARGET.normalBest[1] ? 'MISSED, too easy' : 'MISSED, too hard'}`);
   }
   if (rand) lines.push(`- Random bot on Normal: ${pct(rand.winRate)}; target at most ${pct(TARGET.randomMax)}: ${rand.range[0] <= TARGET.randomMax ? 'within range' : 'MISSED, too easy'}`);
-  lines.push('', 'The planned bot here is the round 1 greedy bot (no build plan). Family bots arrive with the build families in round 4.');
+  const fams = Object.entries(summary).filter(([p]) => p.startsWith('family:')) as [string, { winRate: number }][];
+  if (fams.length) {
+    const at5 = fams.filter(([, v]) => v.winRate >= 0.05).length;
+    const sorted = fams.map(([, v]) => v.winRate).sort((a, b) => b - a);
+    lines.push(`- Families at 5% or better on Normal: ${at5} of ${fams.length} (Goal 5 wants 8 of about 10 once all are built)`);
+    lines.push(`- Best family against the second best: ${pct(sorted[0])} vs ${pct(sorted[1] ?? 0)}; target no more than 2x: ${sorted[1] !== undefined && sorted[0] > 2 * sorted[1] ? 'MISSED' : 'within range'}`);
+    lines.push('', 'Per family: ' + fams.map(([p, v]) => `${p.slice(7)} ${pct(v.winRate)}`).join(', '));
+  } else lines.push('', 'The planned bot here is the greedy bot (no build plan).');
   return { summary, markdown: lines.join('\n') + '\n' };
 }

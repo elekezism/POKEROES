@@ -64,3 +64,8 @@ holds no comments. The values themselves are in `data/config.json`.
 ---- Feel (seconds)
 - `arcHang`: cards hang in the arc before flying
 - `shakeMax`: screen shake cap, pixels
+
+- packCost: price of the shop's Card pack
+- packSize: cards shown when a pack opens (pick one)
+- packRareChance / packUncommonChance: % chance a pack is Rare / Uncommon (the rest Common)
+- packUpgradeCommon / Uncommon / Rare: % chance each card in a pack of that rarity is upgraded

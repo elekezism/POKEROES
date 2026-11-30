@@ -80,3 +80,34 @@ describe('step', () => {
     expect(isOver(s)).toBe(true);
   });
 });
+
+describe('card pack', () => {
+  /** A run standing in a shop with enough gold for one pack. */
+  function inShop(seed: number): RunState {
+    const s = newRun(tune, seed, 'knight');
+    return { ...s, screen: 'shop', gold: tune.packCost + 1,
+      shop: { offers: [null, null, null], reroll: tune.rerollCost, heal: tune.healCost, nextMap: false, pack: { cost: tune.packCost, sold: false } } };
+  }
+
+  it('opens packSize cards for packCost gold, and keeping one adds it to the deck', () => {
+    const s = inShop(3);
+    const opened = step(tune, s, { t: 'buyPack' }).state;
+    expect(opened.screen).toBe('pack');
+    expect(opened.gold).toBe(s.gold - tune.packCost);
+    expect(opened.pack!.cards).toHaveLength(tune.packSize);
+    const kept = step(tune, opened, { t: 'packPick', i: 1 }).state;
+    expect(kept.screen).toBe('shop');
+    expect(kept.deck).toHaveLength(s.deck.length + 1);
+    expect(kept.deck.at(-1)).toEqual(opened.pack!.cards[1]);
+    expect(legalActions(tune, kept).some(a => a.t === 'buyPack')).toBe(false);
+  });
+
+  it('leaves the deck as it was when the pack is skipped, and rare packs are all upgraded', () => {
+    const s = inShop(4);
+    const opened = step(tune, s, { t: 'buyPack' }).state;
+    expect(step(tune, opened, { t: 'packSkip' }).state.deck).toHaveLength(s.deck.length);
+    const rare = step({ ...tune, packRareChance: 100 }, s, { t: 'buyPack' }).state;
+    expect(rare.pack!.rarity).toBe(2);
+    expect(rare.pack!.cards.every(c => c.enh !== null)).toBe(true);
+  });
+});

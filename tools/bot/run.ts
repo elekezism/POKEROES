@@ -12,6 +12,7 @@ import { isOver, newRun, step, type RunState, type Tune } from '../../src/game/e
 import { hashSeed } from '../../src/game/rng';
 import { POLICIES } from './policies';
 import { report, type RunRecord } from './report';
+import { FAMILIES, assembled } from '../../src/game/families';
 
 const args = process.argv.slice(2);
 const opt = (name: string, fallback: string) => { const i = args.indexOf(`--${name}`); return i >= 0 ? args[i + 1] : fallback; };
@@ -27,7 +28,7 @@ const [from, to] = seedArg === 'tuning' ? [0, 999] : seedArg === 'heldout' ? [1_
 const heroArg = opt('hero', 'all');
 const policyArg = opt('policy', 'all');
 const out = opt('out', 'production/qa/bot/report');
-const names = policyArg === 'all' ? Object.keys(POLICIES) : [policyArg];
+const names = policyArg === 'all' ? Object.keys(POLICIES) : policyArg === 'families' ? Object.keys(POLICIES).filter(p => p.startsWith('family:')) : policyArg.split(',').flatMap(p => p === 'families' ? Object.keys(POLICIES).filter(q => q.startsWith('family:')) : [p]);
 const STEP_LIMIT = 20000;
 
 const records: RunRecord[] = [];
@@ -52,7 +53,7 @@ for (const name of names) {
     records.push({
       policy: name, seed, hero: heroId, won: s.screen === 'won', stuck: !isOver(s),
       map: s.mapIndex + 1, row: node ? node.r + 1 : 0, kills: s.stats.kills, throws: s.stats.throws, discards: s.stats.discards,
-      best: s.stats.best, levels: s.levels, items: s.items, picks,
+      best: s.stats.best, levels: s.levels, items: s.items, picks, families: FAMILIES.filter(f => assembled(f, s)).map(f => f.id),
     });
   }
 }

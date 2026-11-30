@@ -494,6 +494,7 @@ const ENH = {
   runed: { name: 'Runed', col: '#3a8ae0', desc: () => `+${tune.enh_runed} Mult when scored` },
   crystal: { name: 'Crystal', col: '#9ad8f0', desc: () => `x${tune.enh_crystal} Mult when scored, ${tune.enh_crystalBreak}% to shatter` },
   gilded: { name: 'Gilded', col: '#e0b030', desc: () => `+$${tune.enh_gilded} when scored` },
+  resonant: { name: 'Resonant', col: '#c070ff', desc: () => 'Scores twice (only from Rare packs)' },
 };
 const HERO_TEXT = {
   knight: { title: 'The Knight', ability: 'Bulwark', desc: () => `Monster hits deal ${tune.knight_block}% less damage.` },
@@ -639,7 +640,8 @@ function sync() {
     lines: [[`Kill: ${FIG[r.reward.kind].name}`, r.reward.base], ['Interest', r.reward.interest]].concat(r.reward.purse ? [['Coin Purse', r.reward.purse]] : []),
     hands: r.reward.hands.slice(), boss: r.reward.boss,
   } : null;
-  state.shop = r.shop ? { offers: r.shop.offers.map(id => (id ? ITEM[id] : null)), reroll: r.shop.reroll, heal: r.shop.heal, nextMap: r.shop.nextMap } : null;
+  state.shop = r.shop ? { offers: r.shop.offers.map(id => (id ? ITEM[id] : null)), reroll: r.shop.reroll, heal: r.shop.heal, nextMap: r.shop.nextMap, pack: { ...r.shop.pack } } : null;
+  state.pack = r.pack ? { rarity: r.pack.rarity, cards: r.pack.cards.map(c => ({ ...c })) } : null;
   state.camp = r.camp ? { choices: r.camp.choices ? r.camp.choices.slice() : null } : null;
   state.relic = r.relic ? { offers: r.relic.offers.map(id => ITEM[id]) } : null;
   state.cache = r.cache ? { g: r.cache.g } : null;
@@ -780,6 +782,10 @@ function play(evs) {
       case 'buy': sfx.coin(); break;
       case 'sell': sfx.coin(); popup(mouse.x, mouse.y - 10, `+$${e.value}`, '#ffd040', 11); break;
       case 'reroll': sfx.click(); break;
+      case 'packOpen': after(T, () => { state.packT = state.t; sfx.level(); });
+        e.cards.forEach((c, i) => { if (c.enh) after(T + PACK_REVEAL + i * PACK_STEP + 0.12, () => { const p = packCardPos(i); burst(p.x + PACK_W / 2, p.y + PACK_H / 2, c.enh === 'resonant' ? 40 : 24, [ENH[c.enh].col, '#ffffff', '#ffe070'], 140, 2); sfx.coin(); }); });
+        break;
+      case 'packPick': after(T, () => { if (e.card) { sfx.level(); popup(W / 2, 330, 'Added to your deck', '#ffe070', 13, 1.2); } else sfx.click(); }); break;
       case 'altar': if (e.kind === 'remove') sfx.burn(); else sfx.level(); break;
       case 'newMap': after(T, () => banner(MAPS[e.mapIndex].name, `Map ${e.mapIndex + 1} of ${tune.mapCount}: monsters grow stronger`)); break;
       case 'screen': if (e.to === 'map') sfx.click(); break;
@@ -813,6 +819,9 @@ function buyItem(i) { act({ t: 'buy', i }); }
 function sellItem(slot) { act({ t: 'sell', slot }); }
 function reroll() { act({ t: 'reroll' }); }
 function buyHeal() { act({ t: 'heal' }); }
+function buyPack() { act({ t: 'buyPack' }); }
+function packPick(i) { if (packRevealed(i)) act({ t: 'packPick', i }); }
+function packSkip() { act({ t: 'packSkip' }); }
 function leaveShop() { act({ t: 'leave' }); }
 function toMap() { act({ t: 'leave' }); }
 function campRest() { act({ t: 'campRest' }); }
@@ -911,11 +920,35 @@ function drawCard(c, x, y, o = {}) {
   rect(-CW / 2 + 2, -CH / 2 + 3, CW, CH, 'rgba(0,0,0,0.4)');
   if (o.glow) { ctx.shadowColor = o.glowCol || '#ffb040'; ctx.shadowBlur = 7 * SCALE; }
   ctx.drawImage(img, -CW / 2, -CH / 2, CW, CH); ctx.shadowBlur = 0;
+  if (c.enh && !c.fog && !o.dim) {
+    // Shiny: a light band sweeps across upgraded cards every couple of seconds.
+    const ph = (performance.now() / 1000 * 0.7 + (c.id || 0) * 0.37) % 2.2;
+    if (ph < 1) { ctx.save(); ctx.beginPath(); ctx.rect(-CW / 2, -CH / 2, CW, CH); ctx.clip();
+      const bx = -CW + ph * CW * 2; ctx.globalAlpha *= 0.35; ctx.fillStyle = '#ffffff';
+      ctx.beginPath(); ctx.moveTo(bx, -CH / 2); ctx.lineTo(bx + 6, -CH / 2); ctx.lineTo(bx + 6 - 14, CH / 2); ctx.lineTo(bx - 14, CH / 2); ctx.fill(); ctx.restore(); }
+    rect(-CW / 2 + 1, -CH / 2 + 1, CW - 2, 1, ENH[c.enh].col);
+  }
   if (o.dim) rect(-CW / 2, -CH / 2, CW, CH, 'rgba(10,8,14,0.55)');
   if (o.tint) rect(-CW / 2, -CH / 2, CW, CH, o.tint);
   ctx.restore();
 }
 function cardTip(c) { if (c.fog) return 'Face down (Fog). It turns over when thrown or discarded.'; const n = `${rankLabel(c.r)} of ${SUIT_NAME[c.s]}: ${cardPts(c.r)} points`; return c.enh ? `${n}. ${ENH[c.enh].name}: ${ENH[c.enh].desc()}` : n; }
+// ---- Card pack screen (round 4): three face-down cards flip over one by one. ----
+const PACK_W = CW * 2, PACK_H = CH * 2, PACK_REVEAL = 0.55, PACK_STEP = 0.32;
+function packCardPos(i) { return { x: W / 2 - PACK_W / 2 + (i - 1) * (PACK_W + 24), y: 150 }; }
+/** How far card i has turned over: 0 face down, 1 face up. */
+function packFlip(i) { const t = state.t - (state.packT ?? -99) - PACK_REVEAL - i * PACK_STEP; return Math.max(0, Math.min(1, t / 0.25)); }
+function packRevealed(i) { return packFlip(i) >= 1; }
+function drawPackCard(c, i, rarity) {
+  const p = packCardPos(i), f = packFlip(i), sx = Math.abs(Math.cos(f * Math.PI));
+  const face = f >= 0.5, bob = f >= 1 ? Math.sin(state.t * 2.4 + i) * 2 : 0;
+  ctx.save(); ctx.translate(p.x + PACK_W / 2, p.y + PACK_H / 2 + bob); ctx.scale(Math.max(0.04, sx) * 2, 2);
+  if (face) drawCard(c, -CW / 2, -CH / 2, { glow: !!c.enh, glowCol: c.enh ? ENH[c.enh].col : undefined });
+  else { rect(-CW / 2 + 2, -CH / 2 + 3, CW, CH, 'rgba(0,0,0,0.4)'); rect(-CW / 2, -CH / 2, CW, CH, '#1a1222'); rect(-CW / 2 + 2, -CH / 2 + 2, CW - 4, CH - 4, RAR_COL[rarity]);
+    rect(-CW / 2 + 4, -CH / 2 + 4, CW - 8, CH - 8, '#2a1a34'); drawMask('altar', -6, -6, 1, RAR_COL[rarity], '#fff0d0'); }
+  ctx.restore();
+  return p;
+}
 // ---- Portrait layout (360 x 640). Design: docs/designs/rulebreaker-phone-overhaul.md (round 3) ----
 const PANEL_Y = 566; // the bottom panel: HP, gold, items
 function itemSlotPos(i) { return { x: 190 + i * 40, y: PANEL_Y + 8 }; }
@@ -968,7 +1001,7 @@ function drawTransition() {
 }
 
 // ---- Saves: the run after every step, the profile with the run counter ----
-const RUN_KEY = 'rb.run', RUN_VERSION = 1;
+const RUN_KEY = 'rb.run', RUN_VERSION = 2;
 function saveRun() { try { if (run && run.screen !== 'won' && run.screen !== 'lost') localStorage.setItem(RUN_KEY, JSON.stringify({ version: RUN_VERSION, run })); else localStorage.removeItem(RUN_KEY); } catch { state.msg = { s: 'Could not save: storage is full or blocked', t: 2 }; } }
 function loadRun() {
   let raw = null;
@@ -976,7 +1009,7 @@ function loadRun() {
   if (!raw) return null;
   try {
     const sv = JSON.parse(raw);
-    if (sv && sv.version === RUN_VERSION && sv.run && sv.run.version === 1) return sv.run;
+    if (sv && sv.version === RUN_VERSION && sv.run && sv.run.version === 2) return sv.run;
   } catch { /* unreadable: set aside below */ }
   try { localStorage.removeItem(RUN_KEY); } catch { /* ignore */ }
   state.msg = { s: 'This run was saved by a different version and can\'t be continued', t: 3 };
@@ -1099,7 +1132,8 @@ const scenes = {
       if (md === 'fight') fightUpdate(dt);
       else if (md === 'map') { const R = reachable(); navKeys(R.length); if (pressed('Enter') || pressed('Space')) enterNode(R[state.sel] || R[0]); }
       else if (md === 'reward') { for (let i = 0; i < 3; i++) if (pressed('Digit' + (i + 1))) chooseReward(i); navKeys(3); if (pressed('Enter') || pressed('Space')) chooseReward(state.sel); }
-      else if (md === 'shop') { for (let i = 0; i < 3; i++) if (pressed('Digit' + (i + 1))) buyItem(i); if (pressed('KeyR')) reroll(); if (pressed('KeyH')) buyHeal(); if (pressed('Enter') || pressed('Space')) leaveShop(); }
+      else if (md === 'shop') { for (let i = 0; i < 3; i++) if (pressed('Digit' + (i + 1))) buyItem(i); if (pressed('KeyR')) reroll(); if (pressed('KeyH')) buyHeal(); if (pressed('KeyP')) buyPack(); if (pressed('Enter') || pressed('Space')) leaveShop(); }
+      else if (md === 'pack') { for (let i = 0; i < 3; i++) if (pressed('Digit' + (i + 1))) packPick(i); if (pressed('Enter') || pressed('Escape')) packSkip(); }
       else if (md === 'camp') { const C = state.camp; if (C.choices) { for (let i = 0; i < 3; i++) if (pressed('Digit' + (i + 1))) campPick(i); } else { if (pressed('Digit1')) campRest(); if (pressed('Digit2')) campTrain(); } }
       else if (md === 'relic') { for (let i = 0; i < 3; i++) if (pressed('Digit' + (i + 1))) relicPick(i); if (pressed('Enter')) toMap(); }
       else if (md === 'cache') { if (pressed('Enter') || pressed('Space')) toMap(); }
@@ -1314,8 +1348,32 @@ function drawRoom() {
     });
     button(12, 386, 164, 36, `Reroll  $${S.reroll}`, reroll, { key: 'R', col: '#3a3f66', size: 12, tip: 'New items. The price rises each time in this shop.' });
     button(184, 386, 164, 36, `Heal +${tune.healAmount}  $${S.heal}`, buyHeal, { key: 'H', col: '#2f6a3a', size: 12, tip: `Restore ${tune.healAmount} HP` });
-    button(12, 430, 336, 40, S.nextMap ? 'Descend deeper' : 'Back to the map', leaveShop, { key: 'Enter', size: 13 });
+    const P = S.pack;
+    button(12, 430, 336, 40, P.sold ? 'Card Pack: opened' : `Card Pack  $${P.cost}`, P.sold ? null : buyPack,
+      { key: 'P', col: P.sold ? '#2a2430' : '#5a2a6a', size: 13, disabled: P.sold || state.gold < P.cost,
+        tip: `Open ${tune.packSize} cards and keep one. Common ${100 - tune.packRareChance - tune.packUncommonChance}%, Uncommon ${tune.packUncommonChance}%, Rare ${tune.packRareChance}%. Rare packs always hold upgraded cards and can hold Resonant ones.` });
+    button(12, 478, 336, 40, S.nextMap ? 'Descend deeper' : 'Back to the map', leaveShop, { key: 'Enter', size: 13 });
     drawStatusPanel(true, null);
+  } else if (md === 'pack') {
+    const K = state.pack, rn = RAR[K.rarity];
+    roomHeader(`${rn} Card Pack`, 'Keep one card for your deck, or skip');
+    const glowT = state.t - (state.packT ?? -99);
+    if (K.rarity > 0 && glowT < PACK_REVEAL + 1) { ctx.save(); ctx.globalAlpha = Math.max(0, 0.5 - Math.abs(glowT - PACK_REVEAL) * 0.6); rect(0, 120, W, 160, RAR_COL[K.rarity]); ctx.restore(); }
+    K.cards.forEach((c, i) => {
+      const p = drawPackCard(c, i, K.rarity), up = packRevealed(i);
+      if (up) {
+        text(`${rankLabel(c.r)} ${SUIT_NAME[c.s]}`, p.x + PACK_W / 2, p.y + PACK_H + 16, 10, '#fff');
+        text(c.enh ? ENH[c.enh].name : 'Plain', p.x + PACK_W / 2, p.y + PACK_H + 32, 10, c.enh ? ENH[c.enh].col : '#a89880');
+        button(p.x - 4, p.y + PACK_H + 44, PACK_W + 8, 32, 'Keep', () => packPick(i), { key: String(i + 1), size: 11 });
+        reg(p.x, p.y, PACK_W, PACK_H, () => packPick(i), cardTip(c));
+      }
+    });
+    if (packRevealed(K.cards.length - 1)) {
+      const enhs = [...new Set(K.cards.filter(c => c.enh).map(c => c.enh))];
+      enhs.forEach((id, k) => para(`${ENH[id].name}: ${ENH[id].desc()}`, 24, 400 + k * 18, 312, 9, ENH[id].col, 11));
+    }
+    button(70, 478, 220, 40, 'Skip', packSkip, { key: 'Enter', col: '#4a3038', size: 13 });
+    drawStatusPanel(false, null);
   } else if (md === 'camp') {
     const C = state.camp;
     roomHeader('Campfire', C.choices ? 'Train: pick a hand to level up' : 'Rest, or train a hand');

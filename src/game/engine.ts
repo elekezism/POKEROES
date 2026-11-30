@@ -2,7 +2,7 @@
 // The view sends an Action; step() returns the new state and the events that happened, and the
 // view plays those events as effects. The bot calls the same step() with no view at all.
 // Design: docs/designs/rulebreaker-phone-overhaul.md (round 1, the split).
-import { BOSS_RULES, HEROES, ITEM_IDS, ITEM_RARITY, LEVELABLE, MAPS, POOL_HARSH, POOL_MED, POOL_MILD, SUITS, UPGRADES } from './data';
+import { BOSS_RULES, HEROES, ITEM_IDS, ITEM_RARITY, LEVELABLE, MAPS, PACK_UPGRADES, POOL_HARSH, POOL_MED, POOL_MILD, SUITS, UPGRADES } from './data';
 import type { HeroId, RuleId } from './data';
 import { cardPts, evaluate, handMult, handPts, HAND_IDS, isFace } from './hands';
 import { intIn, makeStreams, next, pick, shuffle, type Streams } from './rng';
@@ -30,11 +30,11 @@ export interface Fight { mon: Monster; draw: number[]; pile: number[]; slots: (n
 export interface AltarOffer { kind: 'add' | 'enh' | 'remove'; card?: Card; cardId?: number; enh?: Upgrade; cost: number; done: boolean }
 
 /** Which screen the run is on. */
-export type Screen = 'map' | 'fight' | 'reward' | 'shop' | 'camp' | 'relic' | 'cache' | 'altar' | 'won' | 'lost';
+export type Screen = 'map' | 'fight' | 'reward' | 'shop' | 'pack' | 'camp' | 'relic' | 'cache' | 'altar' | 'won' | 'lost';
 
 /** A whole run, as plain data: it saves as JSON and loads back unchanged. */
 export interface RunState {
-  version: 1;
+  version: 2;
   seed: number;
   streams: Streams;
   heroId: HeroId;
@@ -52,7 +52,9 @@ export interface RunState {
   screen: Screen;
   fight: Fight | null;
   reward: { kind: string; base: number; interest: number; purse: number; hands: HandId[]; boss: boolean } | null;
-  shop: { offers: (string | null)[]; reroll: number; heal: number; nextMap: boolean } | null;
+  shop: { offers: (string | null)[]; reroll: number; heal: number; nextMap: boolean; pack: { cost: number; sold: boolean } } | null;
+  /** An opened Card pack: its rarity (0 Common, 1 Uncommon, 2 Rare) and the cards to pick one from. */
+  pack: { rarity: 0 | 1 | 2; cards: Card[] } | null;
   camp: { choices: HandId[] | null } | null;
   relic: { offers: string[] } | null;
   cache: { g: number } | null;
@@ -76,6 +78,9 @@ export type Action =
   | { t: 'relicPick'; i: number }
   | { t: 'altarBuy'; i: number }
   | { t: 'altarRemove'; cardId: number }
+  | { t: 'buyPack' }
+  | { t: 'packPick'; i: number }
+  | { t: 'packSkip' }
   | { t: 'leave' };
 
 /** Who a scoring step came from, for where the view shows it. */
@@ -103,6 +108,8 @@ export type GameEvent =
   | { t: 'sell'; item: string; value: number }
   | { t: 'reroll' }
   | { t: 'altar'; kind: 'add' | 'enh' | 'remove' }
+  | { t: 'packOpen'; rarity: 0 | 1 | 2; cards: Card[] }
+  | { t: 'packPick'; card: Card | null }
   | { t: 'newMap'; mapIndex: number; healed: number }
   | { t: 'screen'; to: Screen }
   | { t: 'won' }
@@ -168,11 +175,11 @@ export function newRun(tune: Tune, seed: number, heroId: HeroId): RunState {
   const levels = {} as Record<HandId, number>;
   HAND_IDS.forEach(h => { levels[h] = 1; });
   const s: RunState = {
-    version: 1, seed, streams: makeStreams(seed), heroId,
+    version: 2, seed, streams: makeStreams(seed), heroId,
     hp: tune[`${heroId}_hp`], maxHp: tune[`${heroId}_hp`], gold: tune.startGold,
     deck, nextCardId: id + 1, items: [], counters: {}, levels, mapIndex: 0,
     map: { rows: 0, nodes: [] }, nodeId: null, screen: 'map',
-    fight: null, reward: null, shop: null, camp: null, relic: null, cache: null, altar: null,
+    fight: null, reward: null, shop: null, pack: null, camp: null, relic: null, cache: null, altar: null,
     stats: { kills: 0, best: 0, score: 0, throws: 0, discards: 0 },
   };
   s.map = genMap(tune, s);
@@ -310,6 +317,7 @@ export function scoreThrow(tune: Tune, s: RunState, slots: number[], preview: bo
     let times = 1;
     if (has(s, 'lowblow') && c.r >= 2 && c.r <= 5) times++;
     if (has(s, 'mirror') && first) times += 2;
+    if (c.enh === 'resonant') times++;
     first = false;
     for (let t = 0; t < times; t++) {
       const who: StepWho = { t: 'card', i }, pre = t ? 'Again ' : '';
@@ -491,7 +499,7 @@ function genAltar(tune: Tune, s: RunState): AltarOffer[] {
 
 function toMap(s: RunState, ev: GameEvent[]): void {
   s.screen = 'map';
-  s.camp = null; s.relic = null; s.cache = null; s.altar = null; s.shop = null; s.reward = null;
+  s.camp = null; s.relic = null; s.cache = null; s.altar = null; s.shop = null; s.reward = null; s.pack = null;
   ev.push({ t: 'screen', to: 'map' });
 }
 
@@ -502,6 +510,19 @@ function heal(s: RunState, amount: number): number {
 function levelHand(s: RunState, id: HandId, ev: GameEvent[]): void {
   s.levels[id]++;
   ev.push({ t: 'level', hand: id, lv: s.levels[id] });
+}
+
+/** Opens a Card pack: its rarity from the pack stream, then cards that are upgraded more often the rarer it is. */
+function openPack(tune: Tune, s: RunState): NonNullable<RunState['pack']> {
+  const roll = next(s.streams, 'pack') * 100;
+  const rarity: 0 | 1 | 2 = roll < tune.packRareChance ? 2 : roll < tune.packRareChance + tune.packUncommonChance ? 1 : 0;
+  const upChance = [tune.packUpgradeCommon, tune.packUpgradeUncommon, tune.packUpgradeRare][rarity];
+  const cards: Card[] = [];
+  for (let i = 0; i < tune.packSize; i++) {
+    const enh = next(s.streams, 'pack') * 100 < upChance ? pick(s.streams, 'pack', rarity === 2 ? PACK_UPGRADES : UPGRADES) : null;
+    cards.push({ id: s.nextCardId++, r: intIn(s.streams, 'pack', 2, 14), s: pick(s.streams, 'pack', SUITS), enh, fog: false });
+  }
+  return { rarity, cards };
 }
 
 // ---- The step ----------------------------------------------------------------------------
@@ -563,7 +584,7 @@ export function step(tune: Tune, state: RunState, action: Action): StepResult {
       const id = s.reward!.hands[action.i];
       if (!id) bad();
       levelHand(s, id, ev);
-      s.shop = { offers: rollItems(s, 3, 0, 'shop'), reroll: tune.rerollCost, heal: tune.healCost, nextMap: s.reward!.boss };
+      s.shop = { offers: rollItems(s, 3, 0, 'shop'), reroll: tune.rerollCost, heal: tune.healCost, nextMap: s.reward!.boss, pack: { cost: tune.packCost, sold: false } };
       s.reward = null; s.screen = 'shop';
       ev.push({ t: 'screen', to: 'shop' });
       break;
@@ -662,6 +683,25 @@ export function step(tune: Tune, state: RunState, action: Action): StepResult {
       ev.push({ t: 'altar', kind: 'remove' });
       break;
     }
+    case 'buyPack': {
+      if (s.screen !== 'shop') bad();
+      const P = s.shop!.pack;
+      if (P.sold) bad();
+      if (s.gold < P.cost) return msg('Not enough gold');
+      s.gold -= P.cost; P.sold = true;
+      s.pack = openPack(tune, s); s.screen = 'pack';
+      ev.push({ t: 'packOpen', rarity: s.pack.rarity, cards: s.pack.cards.map(c => ({ ...c })) }, { t: 'screen', to: 'pack' });
+      break;
+    }
+    case 'packPick':
+    case 'packSkip': {
+      if (s.screen !== 'pack') bad();
+      let got: Card | null = null;
+      if (action.t === 'packPick') { got = s.pack!.cards[action.i]; if (!got) bad(); s.deck.push(got); }
+      s.pack = null; s.screen = 'shop';
+      ev.push({ t: 'packPick', card: got }, { t: 'screen', to: 'shop' });
+      break;
+    }
     case 'leave': {
       if (s.screen === 'shop') {
         if (s.shop!.nextMap) {
@@ -712,10 +752,12 @@ export function legalActions(tune: Tune, s: RunState): Action[] {
       S.offers.forEach((id, i) => { if (id && s.gold >= itemCost(tune, id) && s.items.length < tune.itemSlots) out.push({ t: 'buy', i }); });
       s.items.forEach((_, slot) => out.push({ t: 'sell', slot }));
       if (s.gold >= S.reroll) out.push({ t: 'reroll' });
+      if (!S.pack.sold && s.gold >= S.pack.cost) out.push({ t: 'buyPack' });
       if (s.gold >= S.heal && s.hp < s.maxHp) out.push({ t: 'heal' });
       out.push({ t: 'leave' });
       break;
     }
+    case 'pack': s.pack!.cards.forEach((_, i) => out.push({ t: 'packPick', i })); out.push({ t: 'packSkip' }); break;
     case 'camp':
       if (s.camp!.choices) s.camp!.choices.forEach((_, i) => out.push({ t: 'campPick', i }));
       else out.push({ t: 'campRest' }, { t: 'campTrain' });

@@ -63,6 +63,7 @@ is built.
 | 1 Rules split, seeds, bot, baseline | Done 2026-11-30 | `production/qa/bot/round-1-normal-baseline.md`: greedy bot 94.0% (90.7% to 96.2%) on Normal, against a 15% to 25% target; random bot 0.3% |
 | 2 Numbers-only retune | Done 2026-11-30 | `production/qa/bot/round-2-normal.md`: no-plan greedy bot 13.3% (9.9% to 17.6%), was 94%; random bot 0.0% |
 | 3 Portrait, touch, effects, saves | Done 2026-11-30 | `production/qa/evidence/round3/` (title, select, map, fight, shop at 390x844); browser test: a run survives a reload |
+| 4 Card packs, shiny cards, build families | Done 2026-11-30 | `production/qa/bot/round-4-normal.md`: best family 25.5% (20.0% to 32.0%), all 7 families 10% to 25.5%, random 0.0%, no-plan greedy 7.5%; `production/qa/evidence/round4/` (shop with pack, pack flipping, pack open) |
 
 Round 1 notes:
 *   The rules live in `src/game/engine.ts` behind `step(tune, state, action) -> { state, events }`. The view keeps drawing its own copy of the run until a step's events have played.
@@ -78,6 +79,16 @@ Round 3 notes:
 *   **Transitions:** every screen change plays a dithered wipe. Throws, hits, kills, level-ups and boss intros keep their effects from earlier rounds.
 *   **Saves:** the run is saved after every step in `rb.run`, and the title offers Continue. A save from a different version is set aside with a message. The game asks the browser to keep its storage (`navigator.storage.persist()`), and the title suggests adding it to the Home Screen when it isn't installed.
 *   **Not done:** the service worker still updates itself on its own. With saves after every step, a reload resumes the run, so no update prompt was added. Packs, shiny cards and the build families are round 4.
+
+Round 4 notes:
+*   **Card pack:** the shop sells one pack per visit ($5). It opens 3 cards and you keep one or skip. A pack is Common, Uncommon or Rare (60/30/10%). Rarer packs hold more upgraded cards, and only Rare packs can hold **Resonant** cards, which score twice.
+*   **Shiny cards:** every upgraded card has a light band that sweeps across it and a coloured top edge. Pack cards turn over one by one, and upgraded ones burst into sparkles.
+*   **Build families (7 of about 10):** Tide (flushes), Ladder (straights), Fang Pack (pairs), Court (face cards), Crystal (glass cannon), Hoard (gold into Mult), Trinity (three of a kind). They are defined in `src/game/families.ts`. Each has key items, hands, upgrades and sometimes a deck condition. One family bot per family plays toward it.
+*   **Retune:** the first family run was far too easy: Tide won 51% and Crystal 42.5%. The fix:
+    *   Bosses got more HP: 1900, 6000 and 18000.
+    *   Tide's retrigger dropped to x1.5.
+    *   Crystal dropped to x1.5 Mult, and its shatter chance rose to 35%.
+*   **Not done:** three more families to reach 10; the held-out seed sign-off waits for round 5's modes.
 
 Round 2 notes:
 *   **What changed:**
