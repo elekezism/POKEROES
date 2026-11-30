@@ -61,6 +61,7 @@ is built.
 | :--- | :--- | :--- |
 | 0 Grow and deploy setup | Done 2026-11-30 | `production/qa/evidence/grow-rulebreaker-bosses/grow.md`; offline phone build checked in headless Edge (`production/qa/evidence/round0-phone-offline.png`) |
 | 1 Rules split, seeds, bot, baseline | Done 2026-11-30 | `production/qa/bot/round-1-normal-baseline.md`: greedy bot 94.0% (90.7% to 96.2%) on Normal, against a 15% to 25% target; random bot 0.3% |
+| 2 Numbers-only retune | Done 2026-11-30 | `production/qa/bot/round-2-normal.md`: no-plan greedy bot 13.3% (9.9% to 17.6%), was 94%; random bot 0.0% |
 
 Round 1 notes:
 *   The rules live in `src/game/engine.ts` behind `step(tune, state, action) -> { state, events }`. The view keeps drawing its own copy of the run until a step's events have played.
@@ -68,6 +69,15 @@ Round 1 notes:
 *   The bot (`npm run bot`) played 600 runs in 26 seconds.
 *   The bot found an altar bug carried over from the prototype: removing a card that another offer would enhance. It is fixed.
 *   Round 2 is a numbers-only retune against this baseline. The game is far too easy for a player with no plan.
+
+Round 2 notes:
+*   **What changed:**
+    *   Bosses have more HP and attack: the Gatewarden 1500 HP and 36 attack, the Matron 4400 and 44, the Wyrm 13000 and 68.
+    *   Maps 2 and 3 scale harder (HP x6.0 and x19.0, attack x2.8 and x4.0), and so do later rows.
+    *   The economy is leaner: kill gold 3, 6 and 10, and interest capped at 2.
+    *   Hand levels add less.
+*   **The target this round:** a bot with no build plan should mostly lose. It now wins 13%, and the build families in round 4 must lift a planned bot into 15% to 25%.
+*   **Map 1:** the no-plan bot still clears it 99% of the time. Map 1 works as the on-ramp, and deaths now cluster on maps 2 and 3.
 
 ## Overview
 

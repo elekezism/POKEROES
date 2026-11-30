@@ -19,6 +19,9 @@ const opt = (name: string, fallback: string) => { const i = args.indexOf(`--${na
 const config = JSON.parse(readFileSync('data/config.json', 'utf8'));
 const tune: Tune = Object.fromEntries(Object.entries(config).filter(([, v]) => typeof v === 'object' && v !== null).map(([k, v]) => [k, (v as { value: number }).value]));
 
+// --set key=value,key=value overrides tuning values for this run only (for tuning experiments).
+for (const kv of opt('set', '').split(',').filter(Boolean)) { const [k, v] = kv.split('='); if (!(k in tune)) throw new Error(`Unknown tuning key ${k}`); tune[k] = Number(v); }
+const quiet = args.includes('--quiet');
 const seedArg = opt('seeds', 'tuning');
 const [from, to] = seedArg === 'tuning' ? [0, 999] : seedArg === 'heldout' ? [1_000_000, 1_000_299] : seedArg.split('-').map(Number);
 const heroArg = opt('hero', 'all');
@@ -58,4 +61,4 @@ mkdirSync(dirname(out), { recursive: true });
 const rep = report(records, { seeds: `${from}-${to}`, seconds, tune });
 writeFileSync(`${out}.json`, JSON.stringify({ summary: rep.summary, records }, null, 1));
 writeFileSync(`${out}.md`, rep.markdown);
-console.log(rep.markdown);
+if (quiet) { for (const [p, v] of Object.entries(rep.summary)) { const x = v as { winRate: number; medianTurns: number; reachedMap: number[] }; console.log(`${p}	win ${(x.winRate * 100).toFixed(1)}%	turns ${x.medianTurns}	map2 ${(x.reachedMap[1] * 100).toFixed(0)}%	map3 ${(x.reachedMap[2] * 100).toFixed(0)}%`); } } else console.log(rep.markdown);
