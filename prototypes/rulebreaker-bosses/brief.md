@@ -23,6 +23,7 @@ After play: REDESIGN THE GAME TO LOOK MORE MODERN
 After play: Light touch (keep the pixel art and the CRT; tidy the interface: type, spacing, gauges, buttons)
 After play: USE PLAYWRIGHT PLUGGIN TO REDESIGN ASSETS FOR THE GAME SO IT LOOKS MORE INTERESTING (Pixelwright; heroes first)
 After play: Yes, monsters next
+After play: Yes, backgrounds
 
 **Pitch:** Throw poker hands at dungeon monsters, and outplay each boss's twisted rule before its countdown hits zero.
 
@@ -37,7 +38,7 @@ After play: Yes, monsters next
 **Intent:** payoff builds *(from Balatro)*
 
 ## Look and references
-- Look: dark-fantasy pixel art, torch-lit stone dungeon, chunky monsters with distinct silhouettes; cards glow as they fan out and fly with a trail; CRT scanlines and dither over the whole screen. Palette: deep blue-black stone (ground), warm torch orange (light, hero), blood red (threat, monster HP), pale bone and gold (cards, accent); shadows cooler, light warmer. Art at 320×180 (2×2 logical pixels on a 640×360 screen), scaled up by whole numbers. Signature: the 5 thrown cards hang in a glowing arc above the hero's hand before they fly. Every figure drawn, no emoji, no plain circles. Heroes and all 13 monsters: hand-drawn sprites from the Pixelwright studio (assets/hero-*.png, assets/monster-*.png). Interface: Bahnschrift for numbers and labels, the serif for names and headers; chamfered obsidian panels, gradient gauges, buttons with key chips, points and Mult as pills.
+- Look: dark-fantasy pixel art, torch-lit stone dungeon, chunky monsters with distinct silhouettes; cards glow as they fan out and fly with a trail; CRT scanlines and dither over the whole screen. Palette: deep blue-black stone (ground), warm torch orange (light, hero), blood red (threat, monster HP), pale bone and gold (cards, accent); shadows cooler, light warmer. Art at 320×180 (2×2 logical pixels on a 640×360 screen), scaled up by whole numbers. Signature: the 5 thrown cards hang in a glowing arc above the hero's hand before they fly. Every figure drawn, no emoji, no plain circles. Heroes and all 13 monsters: hand-drawn sprites from the Pixelwright studio (assets/hero-*.png, assets/monster-*.png). Backdrop: a Pixelwright stone hall with a portcullis gate framing the monster, banner, chains and sconces (assets/backdrop-dungeon.png), lit in code by the two torches with dithered falloff. Interface: Bahnschrift for numbers and labels, the serif for names and headers; chamfered obsidian panels, gradient gauges, buttons with key chips, points and Mult as pills.
 - References: Doomdepths and Doomfields (the dark pixel dungeon, the branching map web, the acts), Balatro (hand ranks × points, Joker-style items, CRT glow, rule-changing bosses); references/ sketch (screen layout) and map screenshot (map shape).
 - View: 2D · Camera: static fight screen, the hero seen from behind at left, the monster facing them at top right.
 
