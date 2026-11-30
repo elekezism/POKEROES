@@ -51,6 +51,8 @@ export function report(records: RunRecord[], meta: { seeds: string; seconds: num
     lines.push('Where runs died (top 6): ' + topDeaths.map(([k, v]) => `${k}: ${v}`).join(', '), '');
     const fam: Record<string, number> = {};
     rs.forEach(r => r.families.forEach(f => { fam[f] = (fam[f] || 0) + 1; }));
+    const wonDual = rs.filter(r => r.won && r.families.length >= 2).length;
+    if (wins) lines.push(`Wins with two or more families put together: ${wonDual} of ${wins} (${pct(wonDual / wins)})`, '');
     if (Object.keys(fam).length) lines.push('Families put together by the end (share of runs): ' + Object.entries(fam).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${pct(v / n)}`).join(', '), '');
     const topPicks = Object.entries(picks).sort((a, b) => b[1] - a[1]).slice(0, 8);
     if (topPicks.length) lines.push('Most taken items: ' + topPicks.map(([k, v]) => `${k} ${v}`).join(', '), '');
@@ -60,7 +62,9 @@ export function report(records: RunRecord[], meta: { seeds: string; seconds: num
   const rand = summary.random as { winRate: number; range: number[] } | undefined;
   TARGET.normalBest = TARGETS[(meta.mode ?? 'normal').split(' ')[0]];
   const modeName = (meta.mode ?? 'normal').replace(/^./, c => c.toUpperCase());
-  if (best.length) {
+  const oathRun = (meta.mode ?? '').includes('oath');
+  if (best.length && oathRun) { const b = best.reduce((a, c) => (c.winRate > a.winRate ? c : a)); lines.push(`- Best planned bot: ${pct(b.winRate)} (range ${pct(b.range[0])} to ${pct(b.range[1])}). Oath runs have no target band; the Normal band does not apply.`); }
+  else if (best.length) {
     const b = best.reduce((a, c) => (c.winRate > a.winRate ? c : a));
     const inBand = b.range[1] >= TARGET.normalBest[0] && b.range[0] <= TARGET.normalBest[1];
     lines.push(`- Best planned bot on ${modeName}: ${pct(b.winRate)} (range ${pct(b.range[0])} to ${pct(b.range[1])}); target ${pct(TARGET.normalBest[0])} to ${pct(TARGET.normalBest[1])}: ${inBand ? 'within range' : b.winRate > TARGET.normalBest[1] ? 'MISSED, too easy' : 'MISSED, too hard'}`);

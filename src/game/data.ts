@@ -90,6 +90,7 @@ export const ITEM_RARITY: Record<string, Rarity> = {
   ringS: 0, ringC: 0, scatter: 2, glove: 1, lowblow: 1, mirror: 1, purse: 0, hoard: 1, vamp: 1, ironskin: 0,
   hourglass: 1, lastbreath: 1, glasseye: 1, hunter: 1, grudge: 1, die: 0, pocket: 1, bighands: 2, thornmail: 0,
   nullstone: 2,
+  royalseal: 1, lowtide: 1, spikedpurse: 1, glassladder: 1, crownedace: 1, gildedladder: 1, bonesaw: 1, ritecandle: 1,
 };
 
 /** Every item id, in catalogue order. */

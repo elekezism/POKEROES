@@ -72,6 +72,7 @@ is built.
 | 10 Finished builds pay off; shops steer toward the nearest build | Done 2026-11-30 | `production/qa/bot/round-10-heldout-{normal,brutal,hell}.md`: best family 26.0% / 13.7% / 2.7% against greedy 7.3% / 3.0% / 0.0%; 10 of 10 families at 5% on Normal, 8 of 10 on Brutal; rubric round 9: 41 of 70 (`production/qa/rubric-round-9.md`) |
 | 11 Rotating boss rules, no Chaos | Done 2026-11-30 | `production/qa/bot/round-11-heldout-{normal,brutal,hell}.md`: best family 18.0% / 9.3% / 3.3%, greedy 7.3% / 3.3% / 0.7%; 9 of 10 families at 5% on Normal; `production/qa/evidence/round11/` |
 | 12 Oaths, feats, more Codex unlocks, Daily Run | Done 2026-11-30 | `production/qa/bot/round-12-normal-oath-{1,3,5}.md`: best family on Normal 17.0% / 12.0% / 10.0%; `production/qa/evidence/round12/` |
+| 13 Bridge items and a two-family payoff | Done 2026-11-30 | `production/qa/bot/round-13-heldout-*.md`: best family 26.3% / 9.3% / 2.0%, greedy 9.0% / 4.0% / 0.7%; 10 of 10 families at 5% on Normal; 13.8% of Normal family-bot wins had two families; rubric round 12: 44 of 70 (`production/qa/rubric-round-12.md`) |
 
 Round 1 notes:
 *   The rules live in `src/game/engine.ts` behind `step(tune, state, action) -> { state, events }`. The view keeps drawing its own copy of the run until a step's events have played.
@@ -87,6 +88,28 @@ Round 3 notes:
 *   **Transitions:** every screen change plays a dithered wipe. Throws, hits, kills, level-ups and boss intros keep their effects from earlier rounds.
 *   **Saves:** the run is saved after every step in `rb.run`, and the title offers Continue. A save from a different version is set aside with a message. The game asks the browser to keep its storage (`navigator.storage.persist()`), and the title suggests adding it to the Home Screen when it isn't installed.
 *   **Not done:** the service worker still updates itself on its own. With saves after every step, a reload resumes the run, so no update prompt was added. Packs, shiny cards and the build families are round 4.
+
+Round 13 notes (the round 12 rubric scored 44 of 70: Balatro 61, Doomdepths and Doomfields 39; first change, build variety):
+*   **Six bridge items**, each listed in two families:
+    *   Royal Seal: Fang Pack and Court.
+    *   Low Tide: Tide and Gutter.
+    *   Spiked Purse: Hoard and Thornwall.
+    *   Glass Ladder: Crystal and Ladder.
+    *   Crowned Ace: Aces High and Court.
+    *   Gilded Ladder: Ladder and Hoard.
+*   **Two items that grow:**
+    *   Bone Saw: Mult per card Sundered. Listed in Gutter and Aces High.
+    *   Rite Candle: Mult per Rite cast. Listed in Trinity.
+*   **Two families at once:** each family's payoff becomes x1.75 (`familyDual`), or x2 with three key items.
+*   **Retune:**
+    *   The first measurement had 5 of 10 families under 5%.
+    *   Shop steering is now 45% (it was 50%; 35% was tried).
+    *   Monster HP is now 130% on Normal, 170% on Brutal and 145% on Hell.
+*   **Against the rubric's targets:**
+    *   Two-family wins were 13.8% on Normal (target 15%).
+    *   At Oath 5, 4 of 10 families reach 5% (target 5).
+    *   On Brutal, 4 of 10 families reach 5%.
+*   **Report fix:** Oath runs no longer compare against the Normal band.
 
 Round 12 notes (the round 9 rubric's second change, built on the owner's modes):
 *   **Oaths 1 to 5:** an opt-in ladder for each hero and mode. Each Oath keeps the ones below it.

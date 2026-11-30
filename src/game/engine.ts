@@ -358,10 +358,13 @@ export function scoreThrow(tune: Tune, s: RunState, slots: number[], preview: bo
       if (c.enh === 'runed') m += tune.enh_runed;
       if (has(s, 'ace') && c.r === 14) m += tune.it_aceMult;
       if (has(s, 'ring' + c.s)) m += tune.it_ring;
+      if (has(s, 'crownedace') && (c.r === 14 || isFace(c))) m += tune.it_crown;
+      if (has(s, 'lowtide') && ev.contains.flush && c.r <= 5) m += tune.it_lowtide;
       if (m) { mult += m; push(who, `+${m} Mult`, 'mult'); }
       if (c.enh === 'crystal') {
         mult *= tune.enh_crystal; push(who, `x${tune.enh_crystal} Mult`, 'xmult');
-        if (!preview && t === times - 1 && next(s.streams, 'combat') * 100 < tune.enh_crystalBreak) shatter.push(c);
+        const safe = has(s, 'glassladder') && ev.contains.straight;
+        if (!preview && !safe && t === times - 1 && next(s.streams, 'combat') * 100 < tune.enh_crystalBreak) shatter.push(c);
       }
       if (c.enh === 'gilded') { gold += tune.enh_gilded; push(who, `+$${tune.enh_gilded}`, 'gold'); }
     }
@@ -386,12 +389,19 @@ export function scoreThrow(tune: Tune, s: RunState, slots: number[], preview: bo
       case 'hunter': add(counter(s, 'hunter') * tune.it_hunter); break;
       case 'grudge': add(counter(s, 'grudge') * tune.it_grudge); break;
       case 'die': if (!preview && next(s.streams, 'combat') * 100 < tune.it_dieChance) times(tune.it_dieX); break;
+      case 'royalseal': times(tune.it_royal, (C.pair || C.twopair) && scoring.length > 0 && scoring.every(c => isFace(c))); break;
+      case 'spikedpurse': add(Math.floor(s.gold / tune.it_spikedPer), s.hp < s.maxHp / 2); break;
+      case 'glassladder': times(tune.it_glassladder, C.straight && scoring.some(c => c.enh === 'crystal')); break;
+      case 'gildedladder': if (C.straight) { gold += tune.it_gildedladder; push(who, `+$${tune.it_gildedladder}`, 'gold'); } break;
+      case 'bonesaw': add(counter(s, 'bonesaw') * tune.it_bonesaw); break;
+      case 'ritecandle': add((s.stats.rites ?? 0) * tune.it_candle); break;
     }
   });
   if (hid === 'gambler' && !preview && next(s.streams, 'combat') * 100 < tune.gambler_chance) { mult *= tune.gambler_x; push(H, `Lucky! x${f1(tune.gambler_x)} Mult`, 'xmult'); }
   // A finished build family pays off: its hands get xMult for the rest of the run (round 10).
-  for (const f of FAMILIES) if (f.hands.includes(ev.type) && assembled(f, s)) {
-    const x = f.items.filter(id => has(s, id)).length >= 3 ? tune.familyX3 : tune.familyX;
+  const built = FAMILIES.filter(f => assembled(f, s)), dual = built.length >= 2;
+  for (const f of built) if (f.hands.includes(ev.type)) {
+    const x = dual ? Math.max(tune.familyDual, f.items.filter(id => has(s, id)).length >= 3 ? tune.familyX3 : 0) : f.items.filter(id => has(s, id)).length >= 3 ? tune.familyX3 : tune.familyX;
     mult *= x; push({ t: 'hero' }, `${f.name.split(' (')[0]} build x${f1(x)} Mult`, 'xmult');
   }
   if (F.surge) { mult *= F.surge; push({ t: 'hero' }, `Surge x${f1(F.surge)} Mult`, 'xmult'); }
@@ -513,7 +523,7 @@ function rollItems(s: RunState, n: number, boost: number, stream: 'shop' | 'loot
 
 function gainItem(s: RunState, id: string): void {
   s.items.push(id);
-  if (id === 'hunter' || id === 'grudge') s.counters[id] = 0;
+  if (id === 'hunter' || id === 'grudge' || id === 'bonesaw') s.counters[id] = 0;
 }
 
 function genAltar(tune: Tune, s: RunState): AltarOffer[] {
@@ -643,7 +653,8 @@ export function step(tune: Tune, state: RunState, action: Action): StepResult {
       switch (id) {
         case 'sunder':
           if (s.deck.length - n < tune.minDeck) return msg(`Your deck can't go below ${tune.minDeck} cards`);
-          s.deck = s.deck.filter(c => !ids.includes(c.id)); action.slots.forEach(i => { F.slots[i] = null; }); break;
+          s.deck = s.deck.filter(c => !ids.includes(c.id)); action.slots.forEach(i => { F.slots[i] = null; });
+          if (has(s, 'bonesaw')) s.counters.bonesaw = counter(s, 'bonesaw') + n; break;
         case 'echo': copy = { ...card(s, ids[0]), id: s.nextCardId++, fog: false }; s.deck.push(copy); F.draw.push(copy.id); break;
         case 'shift': { const suit = card(s, ids[0]).s; ids.forEach(cid => { card(s, cid).s = suit; }); break; }
         case 'raise': ids.forEach(cid => { const c = card(s, cid); c.r = Math.min(14, c.r + 1); }); break;

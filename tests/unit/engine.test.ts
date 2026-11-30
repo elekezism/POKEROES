@@ -226,3 +226,17 @@ describe('Oaths', () => {
     expect(b.shop!.rite!.cost).toBe(tune.riteCost + tune.oathPrice);
   });
 });
+
+describe('bridge items', () => {
+  it('Crowned Ace adds it_crown Mult for a scored Ace', async () => {
+    const { scoreThrow } = await import('../../src/game/engine');
+    const s = newRun(tune, 21, 'knight');
+    const f = step(tune, s, legalActions(tune, s).find(a => a.t === 'enter')!).state;
+    const ace = f.deck.find(c => c.id === f.fight!.slots[0])!;
+    ace.r = 14; ace.enh = null; f.fight!.mon.rules = [];
+    const plain = scoreThrow(tune, f, [0], true);
+    const crowned = scoreThrow(tune, { ...f, items: ['crownedace'] }, [0], true);
+    const mult = (r: typeof plain) => r.steps.at(-1)!.mult;
+    expect(mult(crowned) - mult(plain)).toBe(tune.it_crown);
+  });
+});

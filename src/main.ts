@@ -567,6 +567,14 @@ const ITEM_LOOK = {
   bighands: ['Big Hands', 'glove', ['#b07a52', '#e0b088'], () => '+1 hand size'],
   thornmail: ['Thorn Mail', 'thorn', ['#3a6a3a', '#8ad07a'], () => `When hit, deal ${tune.it_thorn} x map number damage back`],
   nullstone: ['Nullstone', 'stone', ['#2a2a3a', '#8ae8ff'], () => 'Monster rules are ignored on your first throw each fight'],
+  royalseal: ['Royal Seal', 'mask', ['#e0b030', '#6a2a8a'], () => `x${tune.it_royal} Mult on a Pair or Two Pair made only of face cards`],
+  lowtide: ['Low Tide', 'drop', ['#2a6aa0', '#e8d090'], () => `+${tune.it_lowtide} Mult for each scored 2 to 5 in a Flush`],
+  spikedpurse: ['Spiked Purse', 'purse', ['#5a7a3a', '#ffd050'], () => `Below half HP: +1 Mult per $${tune.it_spikedPer} you hold`],
+  glassladder: ['Glass Ladder', 'ladder', ['#9ad8f0', '#ffffff'], () => `Crystal cards in a Straight never shatter, and the Straight gets x${tune.it_glassladder} Mult`],
+  crownedace: ['Crowned Ace', 'pendant', ['#ffd050', '#c02020'], () => `+${tune.it_crown} Mult for each scored Ace or face card`],
+  gildedladder: ['Gilded Ladder', 'ladder', ['#e0b030', '#8a5a1a'], () => `Straights give +$${tune.it_gildedladder}`],
+  bonesaw: ['Bone Saw', 'blade', ['#e8e0c8', '#8a2020'], () => `+${tune.it_bonesaw} Mult per card you have Sundered since taking it (now +${counter('bonesaw') * tune.it_bonesaw})`],
+  ritecandle: ['Rite Candle', 'drop', ['#ffd070', '#c070ff'], () => `+${tune.it_candle} Mult per Rite cast this run`],
 };
 const ITEMS = ENGINE_ITEM_IDS.map(id => { const [name, sh, c, desc] = ITEM_LOOK[id]; return { id, name, sh, c, rar: ENGINE_ITEM_RARITY[id], desc }; });
 const ITEM = Object.fromEntries(ITEMS.map(i => [i.id, i]));

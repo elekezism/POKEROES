@@ -30,19 +30,19 @@ const upgraded = (s: RunState, ups: Upgrade[]) => s.deck.filter(c => c.enh && up
 
 /** The build families: seven from round 4, three from round 6. */
 export const FAMILIES: Family[] = [
-  { id: 'tide', name: 'Tide (flushes)', items: ['tide', 'glove', 'ringH', 'ringD', 'ringS', 'ringC'], hands: ['flush'], upgrades: ['runed', 'resonant'],
+  { id: 'tide', name: 'Tide (flushes)', items: ['tide', 'glove', 'ringH', 'ringD', 'ringS', 'ringC', 'lowtide'], hands: ['flush'], upgrades: ['runed', 'resonant'],
     deck: { text: '40% or more of the deck in one suit', ok: s => suitShare(s).share >= 0.4 } },
-  { id: 'ladder', name: 'Ladder (straights)', items: ['ladder', 'glove', 'die'], hands: ['straight'], upgrades: ['serrated', 'runed', 'resonant'] },
-  { id: 'fangs', name: 'Fang Pack (pairs)', items: ['fangs', 'twin', 'lowblow'], hands: ['pair', 'twopair'], upgrades: ['runed', 'resonant'] },
-  { id: 'court', name: 'Court (face cards)', items: ['facepaint', 'mirror', 'glasseye'], hands: ['pair', 'twopair', 'three'], upgrades: ['serrated', 'runed'] },
-  { id: 'crystal', name: 'Crystal (glass cannon)', items: ['glasseye', 'die', 'whetstone'], hands: ['pair', 'twopair'], upgrades: ['crystal', 'resonant'],
+  { id: 'ladder', name: 'Ladder (straights)', items: ['ladder', 'glove', 'die', 'glassladder', 'gildedladder'], hands: ['straight'], upgrades: ['serrated', 'runed', 'resonant'] },
+  { id: 'fangs', name: 'Fang Pack (pairs)', items: ['fangs', 'twin', 'lowblow', 'royalseal'], hands: ['pair', 'twopair'], upgrades: ['runed', 'resonant'] },
+  { id: 'court', name: 'Court (face cards)', items: ['facepaint', 'mirror', 'glasseye', 'royalseal', 'crownedace'], hands: ['pair', 'twopair', 'three'], upgrades: ['serrated', 'runed'] },
+  { id: 'crystal', name: 'Crystal (glass cannon)', items: ['glasseye', 'die', 'whetstone', 'glassladder'], hands: ['pair', 'twopair'], upgrades: ['crystal', 'resonant'],
     deck: { text: '4 or more Crystal cards', ok: s => upgraded(s, ['crystal']) >= 4 } },
-  { id: 'hoard', name: 'Hoard (gold into Mult)', items: ['hoard', 'purse', 'whetstone'], hands: ['pair', 'twopair'], upgrades: ['gilded', 'resonant'],
+  { id: 'hoard', name: 'Hoard (gold into Mult)', items: ['hoard', 'purse', 'whetstone', 'spikedpurse', 'gildedladder'], hands: ['pair', 'twopair'], upgrades: ['gilded', 'resonant'],
     deck: { text: '4 or more Gilded cards', ok: s => upgraded(s, ['gilded']) >= 4 } },
-  { id: 'trinity', name: 'Trinity (three of a kind)', items: ['trinity', 'mirror', 'hunter'], hands: ['three', 'full', 'four'], upgrades: ['runed', 'resonant'] },
-  { id: 'aces', name: 'Aces High (aces and stray cards)', items: ['ace', 'scatter', 'whetstone'], hands: ['high', 'pair'], upgrades: ['serrated', 'runed'] },
-  { id: 'thorns', name: 'Thornwall (take hits, hit back)', items: ['thornmail', 'grudge', 'lastbreath', 'ironskin', 'vamp'], hands: ['pair', 'twopair'], upgrades: ['runed', 'resonant'] },
-  { id: 'gutter', name: 'Gutter (low cards)', items: ['lowblow', 'scatter', 'pocket'], hands: ['pair', 'twopair', 'three'], upgrades: ['runed', 'resonant'],
+  { id: 'trinity', name: 'Trinity (three of a kind)', items: ['trinity', 'mirror', 'hunter', 'ritecandle'], hands: ['three', 'full', 'four'], upgrades: ['runed', 'resonant'] },
+  { id: 'aces', name: 'Aces High (aces and stray cards)', items: ['ace', 'scatter', 'whetstone', 'crownedace', 'bonesaw'], hands: ['high', 'pair'], upgrades: ['serrated', 'runed'] },
+  { id: 'thorns', name: 'Thornwall (take hits, hit back)', items: ['thornmail', 'grudge', 'lastbreath', 'ironskin', 'vamp', 'spikedpurse'], hands: ['pair', 'twopair'], upgrades: ['runed', 'resonant'] },
+  { id: 'gutter', name: 'Gutter (low cards)', items: ['lowblow', 'scatter', 'pocket', 'lowtide', 'bonesaw'], hands: ['pair', 'twopair', 'three'], upgrades: ['runed', 'resonant'],
     deck: { text: '35% or more of the deck is 2s to 5s', ok: s => lowShare(s) >= 0.35 } },
 ];
 

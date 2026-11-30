@@ -79,3 +79,6 @@ holds no comments. The values themselves are in `data/config.json`.
 - familyOfferChance: % chance a shop's first item is a missing key item of the nearest build family
 - oathEliteHp: % elite HP at Oath 4 and above
 - oathPrice: extra $ on Rites and packs at Oath 5
+- it_crown, it_lowtide, it_royal, it_spikedPer, it_glassladder, it_gildedladder: the six bridge items (round 13)
+- it_bonesaw: +Mult per card destroyed with Sunder; it_candle: +Mult per Rite cast this run
+- familyDual: the payoff each family gives when two are put together in one run
