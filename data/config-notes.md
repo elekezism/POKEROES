@@ -84,3 +84,7 @@ holds no comments. The values themselves are in `data/config.json`.
 - familyDual: the payoff each family gives when two are put together in one run
 - bountyGold / bountyHardGold: gold for a met fight bounty, and the extra on Brutal and Hell
 - bountySwiftThrows: the most throws a 'swift' bounty allows
+- musicVol: music loudness under the master volume
+- juiceMassacre: damage as a multiple of the monster's max HP that counts as a Massacre
+- juiceHitstop: seconds the game freezes on a big throw
+- musicLift: tempo multiplier after a build payoff, for the rest of the fight

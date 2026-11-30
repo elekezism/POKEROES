@@ -114,6 +114,41 @@ function startAudio() {
   }
   if (audio.ac.state === 'suspended') audio.ac.resume();
 }
+// Music (round 15): each map has its own scale, tempo and arpeggio; a boss fight drops the bass an
+// octave and plays faster; a build payoff lifts the tempo for the rest of the fight. N toggles it.
+const MUSIC = [
+  { root: 110, scale: [0, 3, 5, 7, 10], bpm: 92, arp: [0, 2, 4, 2, 1, 3, 4, 3] },    // map 1: minor pentatonic
+  { root: 82.41, scale: [0, 1, 3, 5, 7, 8, 10], bpm: 100, arp: [0, 4, 2, 5, 1, 4, 6, 4] }, // map 2: phrygian
+  { root: 73.42, scale: [0, 2, 3, 5, 7, 8, 11], bpm: 108, arp: [0, 2, 4, 6, 4, 2, 5, 3] }, // map 3: harmonic minor
+];
+let music = { on: (() => { try { return localStorage.getItem('rb.music') !== 'off'; } catch { return true; } })(), next: 0, step: 0, gain: null, lift: 1 };
+function musicNote(freq, t, dur, type, vol) {
+  const o = audio.ac.createOscillator(), g = audio.ac.createGain();
+  o.type = type; o.frequency.setValueAtTime(freq, t);
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g).connect(music.gain); o.start(t); o.stop(t + dur + 0.02);
+}
+/** Schedules the next few music steps ahead of the audio clock. Called every update. */
+function musicTick() {
+  if (!audio || muted) return;
+  if (!music.gain) { music.gain = audio.ac.createGain(); music.gain.connect(audio.out); }
+  music.gain.gain.value = music.on ? tune.musicVol : 0;
+  if (!music.on) return;
+  const inRun = scene === 'play' && run, M = MUSIC[inRun ? Math.min(2, state.mapIndex) : 0];
+  const boss = inRun && state.fight && state.fight.mon && state.fight.mon.boss;
+  const spb = 60 / (M.bpm * (boss ? 1.18 : 1) * music.lift) / 2; // eighth notes
+  const now = audio.ac.currentTime;
+  if (music.next < now) music.next = now + 0.05;
+  while (music.next < now + 0.25) {
+    const k = music.step++, t = music.next, deg = M.arp[k % M.arp.length];
+    const hz = d => M.root * Math.pow(2, (M.scale[d % M.scale.length] + 12 * Math.floor(d / M.scale.length)) / 12);
+    if (k % 4 === 0) musicNote(hz(k % 16 < 8 ? 0 : 3) / (boss ? 2 : 1), t, spb * 3.6, 'triangle', 0.22);
+    musicNote(hz(deg + M.scale.length) , t, spb * 0.9, boss ? 'sawtooth' : 'square', inRun ? 0.05 : 0.03);
+    if (boss && k % 2 === 1) musicNote(hz(0) / 2, t, spb * 0.5, 'square', 0.06);
+    music.next += spb;
+  }
+}
+function setMusic(on) { music.on = on; try { localStorage.setItem('rb.music', on ? 'on' : 'off'); } catch { /* fine */ } }
 function setMuted(m) { muted = m; if (audio) audio.out.gain.value = m ? 0 : tune.volume; }
 addEventListener('tune', () => setMuted(muted));
 function tone(freq, dur, type = 'square', vol = 0.2, slide = 1, delay = 0) {
@@ -148,6 +183,8 @@ const sfx = {
   boss() { tone(55, 1.0, 'sawtooth', 0.15, 0.8); tone(82, 1.0, 'square', 0.06, 0.8); },
   win() { [262, 330, 392, 523, 659, 784].forEach((f, i) => tone(f, 0.25, 'triangle', 0.12, 1, i * 0.1)); },
   lose() { [392, 330, 262, 196, 131].forEach((f, i) => tone(f, 0.3, 'sawtooth', 0.1, 1, i * 0.15)); },
+  chord(tier) { const base = [262, 330, 392, 523, 659][Math.min(4, tier)]; [1, 1.26, 1.5, 2].forEach((m, i) => tone(base * m, 0.5, 'triangle', 0.11, 1.02, i * 0.05)); },
+  fanfare() { [523, 659, 784, 1047, 784, 1047].forEach((f, i) => tone(f, 0.18, 'square', 0.09, 1, i * 0.09)); tone(262, 0.9, 'triangle', 0.12); },
 };
 
 // ---- Pixel art: figures drawn in code, hardened to whole pixels, one dark outline, one shading model ----
@@ -808,6 +845,7 @@ function stepPos(s) {
   return { x: MON_X - 40 + vr() * 80, y: MON_Y - 30 + vr() * 40 };
 }
 function applyStep(s, k) {
+  if (/ build x/.test(s.text)) music.lift = tune.musicLift; // a build payoff lifts the music for the rest of the fight
   const F = state.fight; F.disp.pts = s.pts; F.disp.mult = s.mult;
   const p = stepPos(s);
   const col = s.kind === 'pts' ? '#7ac8ff' : s.kind === 'mult' || s.kind === 'xmult' ? '#ff5a4a' : s.kind === 'gold' ? '#ffd040' : s.kind === 'bad' ? '#a0a0a0' : '#fff';
@@ -820,7 +858,7 @@ function play(evs) {
   let T = 0, end = null;
   for (const e of evs) {
     switch (e.t) {
-      case 'fightStart': after(T, () => {
+      case 'fightStart': music.lift = 1; after(T, () => {
         sync(); state.banner = null;
         const m = state.fight.mon;
         if (m.boss) { banner(m.name, m.rules.map(r => RULES[r.id].name).join('  +  ')); sfx.boss(); }
@@ -857,7 +895,18 @@ function play(evs) {
           const last = e.steps[e.steps.length - 1];
           F.disp.dmg = e.dmg; F.disp.pts = last.pts; F.disp.mult = last.mult;
           m.hp = e.monHpAfter; m.flash = e.dmg > 0 ? 0.35 : 0;
-          popup(MON_X, MON_Y - 10, e.dmg > 0 ? String(e.dmg) : 'No damage', e.dmg > 0 ? '#ffe070' : '#a0a0a0', e.dmg > 0 ? Math.min(34, 18 + Math.log10(e.dmg + 1) * 5) : 14, 1.3);
+          const ratio = e.dmg / m.maxHp, prof = loadProfile(), record = e.dmg > 0 && e.dmg > (prof.bestThrow || 0);
+          const tier = (ratio >= tune.juiceMassacre ? 2 : ratio >= 1 ? 1 : 0) + (record ? 1 : 0);
+          if (record) { prof.bestThrow = e.dmg; saveProfile(prof); }
+          popup(MON_X, MON_Y - 10, e.dmg > 0 ? fmt(e.dmg) : 'No damage', tier >= 2 ? '#ffffff' : e.dmg > 0 ? '#ffe070' : '#a0a0a0', e.dmg > 0 ? Math.min(tier ? 56 : 34, 18 + Math.log10(e.dmg + 1) * 5 + tier * 8) : 14, tier ? 1.8 : 1.3);
+          if (tier) {
+            state.hitstop = tune.juiceHitstop; sfx.chord(tier);
+            const label = ratio >= tune.juiceMassacre ? 'MASSACRE' : ratio >= 1 ? 'OVERKILL' : '';
+            if (label) popup(MON_X - 40, MON_Y - 64, label, ratio >= tune.juiceMassacre ? '#ff5030' : '#ffb040', 18, 1.6);
+            if (record && (prof.bestThrow > 1000 || state.kills > 0)) banner('NEW BEST THROW', fmt(e.dmg));
+            burst(302, 432, 30, ['#ff3020', '#ff8a30', '#ffe070'], 160, 3); // the Mult chip catches fire
+            if (tier >= 2) state.flash = { col: '#ffe070', t: 0.3, dur: 0.3 };
+          }
           if (e.dmg > 0) { shake(3 + Math.log10(e.dmg + 1) * 2.5); sfx.hit(e.dmg > m.maxHp * 0.3); burst(MON_X, MON_Y, 14, ['#ffe070', '#ff8a30', '#ffffff'], 140); }
           if (e.gold) { state.gold += e.gold; sfx.coin(); }
           e.shatterIds.forEach(() => popup(MON_X - 60, MON_Y + 50, 'Crystal shattered', '#9ad8f0', 10));
@@ -901,7 +950,8 @@ function play(evs) {
         if (e.rite === 'surge') burst(W / 2, 470, 40, [R.col, '#ffffff', '#ffe070'], 180, 3);
         if (F) F.sel = [];
       }); T += 0.35; break;
-      case 'packOpen': after(T, () => { state.packT = state.t; sfx.level(); });
+      case 'packOpen': after(T, () => { state.packT = state.t; sfx.level(); if (e.rarity === 2) { sfx.fanfare(); state.flash = { col: '#ffd050', t: 0.45, dur: 0.45 }; } });
+        e.cards.forEach((c, i) => { if (c.enh === 'resonant') after(T + PACK_REVEAL + i * PACK_STEP + 0.12, () => { sfx.fanfare(); state.flash = { col: '#c070ff', t: 0.35, dur: 0.35 }; }); });
         e.cards.forEach((c, i) => { if (c.enh) after(T + PACK_REVEAL + i * PACK_STEP + 0.12, () => { const p = packCardPos(i); burst(p.x + PACK_W / 2, p.y + PACK_H / 2, c.enh === 'resonant' ? 40 : 24, [ENH[c.enh].col, '#ffffff', '#ffe070'], 140, 2); sfx.coin(); }); });
         break;
       case 'packPick': after(T, () => { if (e.card) { sfx.level(); popup(W / 2, 330, 'Added to your deck', '#ffe070', 13, 1.2); } else sfx.click(); }); break;
@@ -1172,6 +1222,8 @@ const standalone = () => matchMedia('(display-mode: fullscreen)').matches || mat
 
 // ---- Scenes ----------------------------------------------------------------------------
 function commonUpdate(dt) {
+  musicTick();
+  if (state.hitstop > 0) { state.hitstop -= dt; return; }
   state.t += dt; animT += dt;
   while (tasks.length && tasks[0].at <= animT) tasks.shift().fn();
   state.popups = state.popups.filter(p => (p.t += dt) < p.life);
@@ -1245,7 +1297,7 @@ const scenes = {
       dtext('Rulebreaker', W / 2, 236, 38, '#ffcf70'); dtext('Bosses', W / 2, 276, 38, '#ffcf70');
       para('Throw poker hands. Break the monsters who break the rules.', W / 2, 318, 300, 12, '#e8d0b0', 16, 'center');
       text('Tap cards to raise them, then throw', W / 2, 370, 10, '#c8b498', 'center', true, false);
-      text('Keys: 1-8 raise, D discard, Space throw, M mute', W / 2, 386, 9, '#a89880', 'center', true, false);
+      text('Keys: 1-8 raise, D discard, Space throw, M mute, N music', W / 2, 386, 9, '#a89880', 'center', true, false);
       state.canContinue = !!(state.canContinueChecked ? state.canContinue : (state.canContinueChecked = true, (() => { try { return !!localStorage.getItem(RUN_KEY); } catch { return false; } })()));
       if (state.canContinue) button(70, 440, 220, 38, 'Continue run', continueRun, { size: 14, key: 'C', col: '#c4562a' });
       button(70, state.canContinue ? 490 : 450, 220, 38, state.canContinue ? 'New run' : 'Begin', toSelect, { size: 14, key: 'Enter', col: state.canContinue ? '#5a2e2a' : '#c4562a' });
@@ -1670,6 +1722,7 @@ function drawRoom() {
 // ---- Loop: fixed step, frame time clamped ---------------------------------------------
 function step() {
   if (pressed('KeyM')) { setMuted(!muted); hit.delete('KeyM'); }
+  if (pressed('KeyN')) { setMusic(!music.on); hit.delete('KeyN'); }
   if (clicks.length && scene === 'play' && tasks.length && tasks[tasks.length - 1].at - animT > 0.3) {
     // Tap to skip: play every pending step of the animation now.
     clicks.length = 0; animT = tasks[tasks.length - 1].at;
@@ -1677,6 +1730,8 @@ function step() {
   if (clicks.length) { const c = clicks.shift(); clicks.length = 0;
     for (let i = ui.length - 1; i >= 0; i--) { const b = ui[i]; if (c.x >= b.x && c.x < b.x + b.w && c.y >= b.y && c.y < b.y + b.h) { if (b.act) { b.act(); ui = []; } break; } } }
   if (state && state.trans && (state.trans.t += STEP) > state.trans.dur) state.trans = null;
+  if (state && state.flash && (state.flash.t -= STEP) <= 0) state.flash = null;
+  if (scene !== 'play') musicTick();
   scenes[scene].update(STEP); hit.clear();
 }
 let last, acc = 0, ALPHA = 1;
@@ -1689,7 +1744,9 @@ function tick() {
 }
 function drawFrame() {
   ui = []; ctx.setTransform(SCALE, 0, 0, SCALE, 0, 0); ctx.imageSmoothingEnabled = false;
-  clear('#07050a'); scenes[scene].draw(); drawTransition(); drawTooltip();
+  clear('#07050a'); scenes[scene].draw();
+  if (state && state.flash) { ctx.save(); ctx.globalAlpha = 0.45 * state.flash.t / state.flash.dur; rect(0, 0, W, H, state.flash.col); ctx.restore(); }
+  drawTransition(); drawTooltip();
   if (crt) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(crt, 0, 0); ctx.setTransform(SCALE, 0, 0, SCALE, 0, 0); }
 }
 function frame() { tick(); requestAnimationFrame(frame); }
