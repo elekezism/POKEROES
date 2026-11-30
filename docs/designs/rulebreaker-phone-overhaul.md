@@ -62,6 +62,7 @@ is built.
 | 0 Grow and deploy setup | Done 2026-11-30 | `production/qa/evidence/grow-rulebreaker-bosses/grow.md`; offline phone build checked in headless Edge (`production/qa/evidence/round0-phone-offline.png`) |
 | 1 Rules split, seeds, bot, baseline | Done 2026-11-30 | `production/qa/bot/round-1-normal-baseline.md`: greedy bot 94.0% (90.7% to 96.2%) on Normal, against a 15% to 25% target; random bot 0.3% |
 | 2 Numbers-only retune | Done 2026-11-30 | `production/qa/bot/round-2-normal.md`: no-plan greedy bot 13.3% (9.9% to 17.6%), was 94%; random bot 0.0% |
+| 3 Portrait, touch, effects, saves | Done 2026-11-30 | `production/qa/evidence/round3/` (title, select, map, fight, shop at 390x844); browser test: a run survives a reload |
 
 Round 1 notes:
 *   The rules live in `src/game/engine.ts` behind `step(tune, state, action) -> { state, events }`. The view keeps drawing its own copy of the run until a step's events have played.
@@ -69,6 +70,14 @@ Round 1 notes:
 *   The bot (`npm run bot`) played 600 runs in 26 seconds.
 *   The bot found an altar bug carried over from the prototype: removing a card that another offer would enhance. It is fixed.
 *   Round 2 is a numbers-only retune against this baseline. The game is far too easy for a player with no plan.
+
+Round 3 notes:
+*   **Portrait layout (360 x 640):** every screen is laid out for a phone in portrait: title, hero select, map, fight, reward, shop, campfire, Reliquary, treasure, Card Altar, the hand levels and the end screens.
+*   **Desktop:** the game is letterboxed and scales by whole numbers on big screens. On phones it fits the screen exactly.
+*   **Touch:** a tap acts when the finger lifts. Holding for 0.4 s shows a tooltip instead of acting.
+*   **Transitions:** every screen change plays a dithered wipe. Throws, hits, kills, level-ups and boss intros keep their effects from earlier rounds.
+*   **Saves:** the run is saved after every step in `rb.run`, and the title offers Continue. A save from a different version is set aside with a message. The game asks the browser to keep its storage (`navigator.storage.persist()`), and the title suggests adding it to the Home Screen when it isn't installed.
+*   **Not done:** the service worker still updates itself on its own. With saves after every step, a reload resumes the run, so no update prompt was added. Packs, shiny cards and the build families are round 4.
 
 Round 2 notes:
 *   **What changed:**

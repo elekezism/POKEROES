@@ -18,7 +18,7 @@ import { hashSeed } from './game/rng';
 
 // ---- Built to be checked ----------------------------------------------------------------
 const STEP = 1 / 60;
-const W = 640, H = 360;          // logical size; art pixels are 2x2 logical pixels
+const W = 360, H = 640;          // logical size; art pixels are 2x2 logical pixels
 const PIXEL = true;
 const FONT = "'Palatino Linotype','Book Antiqua',Georgia,serif";
 const TITLE = 'Rulebreaker Bosses';
@@ -35,7 +35,7 @@ const ctx = canvas.getContext('2d');
 let SCALE = 1, crt = null;
 function fit() {
   const k = Math.min(innerWidth / W, innerHeight / H);
-  const s = k >= 1 ? Math.floor(k) : k;
+  const s = k >= 2 ? Math.floor(k) : k; // phones fit exactly; big screens scale by whole numbers
   const r = s * (devicePixelRatio || 1);
   SCALE = r;
   canvas.width = Math.round(W * r); canvas.height = Math.round(H * r);
@@ -90,7 +90,14 @@ addEventListener('keydown', e => {
 addEventListener('keyup', e => down.delete(e.code));
 const mouse = { x: -99, y: -99 }, clicks = [];
 function toLogical(e) { const b = canvas.getBoundingClientRect(); return { x: (e.clientX - b.left) * W / b.width, y: (e.clientY - b.top) * H / b.height }; }
-canvas.addEventListener('pointerdown', e => { startAudio(); const p = toLogical(e); mouse.x = p.x; mouse.y = p.y; clicks.push(p); });
+// Touch: a tap acts on release; holding 0.4 s shows the tooltip instead (no hover on phones).
+let pointerKind = 'mouse', pressing = false, pressAt = 0, pressPos = null;
+canvas.addEventListener('pointerdown', e => {
+  startAudio(); const p = toLogical(e); mouse.x = p.x; mouse.y = p.y; pointerKind = e.pointerType || 'mouse';
+  if (pointerKind === 'mouse') clicks.push(p); else { pressing = true; pressAt = clock.now(); pressPos = p; }
+});
+canvas.addEventListener('pointerup', () => { if (pressing) { pressing = false; if (clock.now() - pressAt < 0.4) clicks.push(pressPos); } });
+canvas.addEventListener('pointercancel', () => { pressing = false; });
 canvas.addEventListener('pointermove', e => { const p = toLogical(e); mouse.x = p.x; mouse.y = p.y; });
 addEventListener('blur', () => down.clear());
 
@@ -590,7 +597,7 @@ function startRun(hi) {
   state.mode = 'map'; state.fight = null; state.tut = true;
   sync();
   banner(MAPS[0].name, 'Map 1 of ' + tune.mapCount + ': choose a room');
-  scene = 'play';
+  scene = 'play'; transition(); saveRun();
 }
 const CARDS_V = {};
 function vcard(c) {
@@ -599,7 +606,7 @@ function vcard(c) {
   else { v.r = c.r; v.s = c.s; v.enh = c.enh; v.fog = c.fog; }
   return v;
 }
-function nodeView(n) { return { ...n, x: 222 + n.c * 49 + n.jx, y: 336 - n.r * 31 }; }
+function nodeView(n) { return { ...n, x: 30 + n.c * 75 + n.jx, y: 522 - n.r * 46 }; }
 function sync() {
   const r = run; if (!r) return;
   const prevMode = state.mode;
@@ -645,7 +652,7 @@ function sync() {
     }),
     picking: prevMode === 'altar' && state.altar ? state.altar.picking : false,
   } : null;
-  if (r.screen !== prevMode) state.sel = 0;
+  if (r.screen !== prevMode) { state.sel = 0; if (prevMode) transition(); }
 }
 function banner(text, sub = '') { state.banner = { text, sub, t: 0 }; }
 function popup(x, y, s, col = '#fff', size = 12, life = 0.9) { state.popups.push({ x, y, s, col, size, t: 0, life }); }
@@ -662,9 +669,9 @@ const ROOM_INFO = {
 function hasRule(id) { const F = state.fight; return !!(F && F.mon && F.mon.rules.some(r => r.id === id)); }
 
 // ---- Playing a step's events as effects ---------------------------------------------------
-const HX0 = 172, HY = 306, CW = 34, CH = 48, MON_X = 500, MON_Y = 120, DECK_X = 592, DECK_Y = 304;
-function slotPos(i, n) { const sp = n > 1 ? Math.min(36, (288 - CW) / (n - 1)) : 0; return { x: HX0 + i * sp, y: HY }; }
-function arcPos(k, n) { const o = k - (n - 1) / 2; return { x: 108 + o * 30, y: 124 + o * o * 4, rot: o * 0.13 }; }
+const CW = 34, CH = 48, MON_X = 226, MON_Y = 178, DECK_X = 300, DECK_Y = 660, HY = 506, ARC_X = 92, ARC_Y = 214;
+function slotPos(i, n) { const sp = n > 1 ? Math.min(42, (336 - CW) / (n - 1)) : 0; return { x: 12 + i * sp, y: HY }; }
+function arcPos(k, n) { const o = k - (n - 1) / 2; return { x: ARC_X + o * 30, y: ARC_Y + o * o * 4, rot: o * 0.13 }; }
 function tip(s) { if (state.fight) { state.fight.tip = s; state.fight.tipT = 2.2; } sfx.bad(); }
 function shopMsg(s) { state.msg = { s, t: 2 }; sfx.bad(); }
 /** Sends an action to the rules engine and plays what happened. */
@@ -674,17 +681,18 @@ function act(action) {
   try { res = engineStep(tune, run, action); } catch (e) { console.warn(String(e && e.message || e)); return; }
   if (res.events.length === 1 && res.events[0].t === 'msg') { if (state.mode === 'fight') tip(res.events[0].text); else shopMsg(res.events[0].text); return; }
   run = res.state;
+  saveRun();
   play(res.events);
 }
 function hurtVisual(d, why = '') {
   state.hurt = 0.3; shake(4 + d / 4); sfx.hurt();
-  popup(80, 220, `-${d}${why ? ' ' + why : ''}`, '#ff4040', 16, 1.1);
-  burst(80, 240, 10, ['#ff3030', '#a01818'], 90);
+  popup(70, 300, `-${d}${why ? ' ' + why : ''}`, '#ff4040', 16, 1.1);
+  burst(70, 320, 10, ['#ff3030', '#a01818'], 90);
 }
 function stepPos(s) {
   if (s.who.t === 'item') { const p = itemSlotPos(s.who.slot); return { x: p.x + 15, y: p.y - 6 }; }
-  if (s.who.t === 'hero') return { x: 80, y: 196 };
-  if (s.who.t === 'rule') return { x: 150, y: 70 };
+  if (s.who.t === 'hero') return { x: 70, y: 280 };
+  if (s.who.t === 'rule') return { x: 180, y: 80 };
   return { x: MON_X - 40 + vr() * 80, y: MON_Y - 30 + vr() * 40 };
 }
 function applyStep(s, k) {
@@ -741,7 +749,7 @@ function play(evs) {
           if (e.dmg > 0) { shake(3 + Math.log10(e.dmg + 1) * 2.5); sfx.hit(e.dmg > m.maxHp * 0.3); burst(MON_X, MON_Y, 14, ['#ffe070', '#ff8a30', '#ffffff'], 140); }
           if (e.gold) { state.gold += e.gold; sfx.coin(); }
           e.shatterIds.forEach(() => popup(MON_X - 60, MON_Y + 50, 'Crystal shattered', '#9ad8f0', 10));
-          if (e.heal > 0) { state.hp = e.hpAfter; popup(560, 206, `+${e.heal} HP`, '#70e070', 11); }
+          if (e.heal > 0) { state.hp = e.hpAfter; popup(100, 572, `+${e.heal} HP`, '#70e070', 11); }
           events.push({ type: 'throw', hand: e.hand, dmg: e.dmg });
           state.tut = false;
         });
@@ -767,8 +775,8 @@ function play(evs) {
         events.push({ type: 'kill', kind: m.kind });
       }); T += 1.0; break;
       case 'reward': after(T, () => sfx.coin()); break;
-      case 'level': after(T, () => { sfx.level(); popup(320, 200, `${HAND_NAME[e.hand]} is now Lv${e.lv}`, '#ffe070', 14, 1.4); }); break;
-      case 'heal': after(T, () => { sfx.level(); if (e.amount > 0) popup(560, 206, `+${e.amount} HP`, '#70e070', 11); }); break;
+      case 'level': after(T, () => { sfx.level(); popup(W / 2, 380, `${HAND_NAME[e.hand]} is now Lv${e.lv}`, '#ffe070', 14, 1.4); }); break;
+      case 'heal': after(T, () => { sfx.level(); if (e.amount > 0) popup(100, 572, `+${e.amount} HP`, '#70e070', 11); }); break;
       case 'buy': sfx.coin(); break;
       case 'sell': sfx.coin(); popup(mouse.x, mouse.y - 10, `+$${e.value}`, '#ffd040', 11); break;
       case 'reroll': sfx.click(); break;
@@ -866,6 +874,7 @@ function bar(x, y, w, h, frac, fg, ghost = 0) {
 }
 function pill(x, y, w, h, col, s, ink = '#fff', size = 12) { ctx.beginPath(); ctx.roundRect(x, y, w, h, 4); ctx.fillStyle = col; ctx.fill(); text(s, x + w / 2, y + h / 2 + 1, size, ink, 'center', false, true); }
 function drawTooltip() {
+  if (pointerKind !== 'mouse' && !(pressing && clock.now() - pressAt >= 0.4)) return;
   for (let i = ui.length - 1; i >= 0; i--) { const b = ui[i]; if (b.tip && hot(b.x, b.y, b.w, b.h)) {
     const lines = wrap(b.tip, 180, 9); const w = 196, h = lines.length * 12 + 10;
     let x = Math.min(W - w - 4, mouse.x + 10), y = mouse.y - h - 8; if (y < 4) y = mouse.y + 16;
@@ -907,7 +916,9 @@ function drawCard(c, x, y, o = {}) {
   ctx.restore();
 }
 function cardTip(c) { if (c.fog) return 'Face down (Fog). It turns over when thrown or discarded.'; const n = `${rankLabel(c.r)} of ${SUIT_NAME[c.s]}: ${cardPts(c.r)} points`; return c.enh ? `${n}. ${ENH[c.enh].name}: ${ENH[c.enh].desc()}` : n; }
-function itemSlotPos(i) { return { x: 470 + i * 40, y: 246 }; }
+// ---- Portrait layout (360 x 640). Design: docs/designs/rulebreaker-phone-overhaul.md (round 3) ----
+const PANEL_Y = 566; // the bottom panel: HP, gold, items
+function itemSlotPos(i) { return { x: 190 + i * 40, y: PANEL_Y + 8 }; }
 function drawItemIcon(it, x, y, s = 3) { const d = ITEM[it.id]; drawMask(d.sh, x, y, s, d.c[0], d.c[1], '#ffffff'); }
 function drawItemSlots(sellable) {
   for (let i = 0; i < tune.itemSlots && i < 4; i++) {
@@ -916,10 +927,68 @@ function drawItemSlots(sellable) {
     rect(p.x, p.y, 34, 34, '#0a060c'); rect(p.x + 2, p.y + 2, 30, 30, fl ? '#7a5a2a' : '#22181e');
     if (it) { const d = ITEM[it.id]; rect(p.x + 2, p.y + 2, 30, 2, RAR_COL[d.rar]); drawItemIcon(it, p.x + 5, p.y + 5);
       const v = Math.floor(itemCost(d) * tune.sellPct / 100);
-      reg(p.x, p.y, 34, 34, sellable ? () => sellItem(i) : null, `${d.name} (${RAR[d.rar]}): ${d.desc()}${sellable ? `. Click to sell for $${v}` : ''}`); }
+      reg(p.x, p.y, 34, 34, sellable ? () => sellItem(i) : null, `${d.name} (${RAR[d.rar]}): ${d.desc()}${sellable ? `. Tap to sell for $${v}` : ''}`); }
     else { rect(p.x + 14, p.y + 16, 6, 2, '#3a2a30'); }
   }
 }
+/** The bottom panel every run screen shares: HP, gold, items, and the hand-levels button. */
+function drawStatusPanel(sellable, F) {
+  panel(6, PANEL_Y, 348, 68);
+  text('HP', 16, PANEL_Y + 13, 10, '#ff8a7a', 'left'); text(`${Math.max(0, state.hp)} / ${state.maxHp}`, 176, PANEL_Y + 13, 10, '#fff', 'right');
+  bar(16, PANEL_Y + 22, 160, 9, state.hp / state.maxHp, state.hp < state.maxHp * 0.3 ? '#e04030' : '#30a040');
+  drawMask('coin', 16, PANEL_Y + 40, 2, '#c8901a', '#ffd050'); text(`$${state.gold}`, 30, PANEL_Y + 45, 11, '#ffd050', 'left');
+  if (F) { text(`Deck ${F.draw.length} · Used ${F.pile.length}`, 176, PANEL_Y + 45, 9, '#c8b498', 'right', true, false); }
+  else text(`Deck ${state.deck.length}`, 176, PANEL_Y + 45, 9, '#c8b498', 'right', true, false);
+  button(16, PANEL_Y + 53, 72, 12, 'Hand levels', () => { state.levelsOpen = !state.levelsOpen; }, { size: 8, col: '#3a2e3a' });
+  if (sellable) text('Tap an item to sell it', 270, PANEL_Y + 52, 8, '#a89880', 'center', true, false);
+  drawItemSlots(sellable);
+}
+
+// ---- Backdrop: the Pixelwright hall, framed so the gate and the monster sit centre-right ----
+const SCENE_DX = -280, SCENE_DY = 30;
+function backdrop(t, dim = 0) {
+  bg('fight');
+  ctx.save(); ctx.translate(SCENE_DX, SCENE_DY); ctx.drawImage(BG.fight, 0, 0, 640, 360); drawTorches(t); ctx.restore();
+  rect(0, 0, W, SCENE_DY, '#0d0a12');
+  const g = ctx.createLinearGradient(0, SCENE_DY + 330, 0, H); g.addColorStop(0, 'rgba(13,10,18,0)'); g.addColorStop(0.15, '#0d0a12'); g.addColorStop(1, '#07050a');
+  ctx.fillStyle = g; ctx.fillRect(0, SCENE_DY + 330, W, H - SCENE_DY - 330);
+  if (dim) rect(0, 0, W, H, `rgba(8,4,12,${dim})`);
+}
+
+// ---- Screen transitions: a dithered wipe on every screen change (design: effects) ----
+function transition() { state.trans = { t: 0, dur: 0.38 }; }
+function drawTransition() {
+  const tr = state && state.trans; if (!tr) return;
+  const p = Math.min(1, tr.t / tr.dur), edge = p * (H + 48) - 24;
+  rect(0, Math.max(0, edge + 24), W, H, '#07050a');
+  for (let y = Math.max(0, Math.floor(edge / 4) * 4); y < edge + 24 && y < H; y += 4) {
+    const k = (y - edge) / 24;
+    for (let x = 0; x < W; x += 4) if (BAYER[(y / 4) & 3][(x / 4) & 3] / 16 < k) rect(x, y, 4, 4, '#07050a');
+  }
+}
+
+// ---- Saves: the run after every step, the profile with the run counter ----
+const RUN_KEY = 'rb.run', RUN_VERSION = 1;
+function saveRun() { try { if (run && run.screen !== 'won' && run.screen !== 'lost') localStorage.setItem(RUN_KEY, JSON.stringify({ version: RUN_VERSION, run })); else localStorage.removeItem(RUN_KEY); } catch { state.msg = { s: 'Could not save: storage is full or blocked', t: 2 }; } }
+function loadRun() {
+  let raw = null;
+  try { raw = localStorage.getItem(RUN_KEY); } catch { return null; }
+  if (!raw) return null;
+  try {
+    const sv = JSON.parse(raw);
+    if (sv && sv.version === RUN_VERSION && sv.run && sv.run.version === 1) return sv.run;
+  } catch { /* unreadable: set aside below */ }
+  try { localStorage.removeItem(RUN_KEY); } catch { /* ignore */ }
+  state.msg = { s: 'This run was saved by a different version and can\'t be continued', t: 3 };
+  return null;
+}
+function continueRun() {
+  const saved = loadRun(); if (!saved) return;
+  run = saved; state.mode = null; state.fight = null; state.tut = false;
+  sync(); scene = 'play'; transition();
+  banner('Welcome back', `${MAPS[run.mapIndex].name}, map ${run.mapIndex + 1} of ${tune.mapCount}`);
+}
+const standalone = () => matchMedia('(display-mode: fullscreen)').matches || matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 
 // ---- Scenes ----------------------------------------------------------------------------
 function commonUpdate(dt) {
@@ -939,7 +1008,7 @@ function fightUpdate(dt) {
   const n = F.slots.length;
   F.slots.forEach((c, i) => { if (!c) return; const k = F.sel.indexOf(i);
     const tgt = k >= 0 ? arcPos(k, F.sel.length) : { ...slotPos(i, n), rot: 0 };
-    const lift = k < 0 && F.phase === 'choose' && hot(c.x, c.y - 6, CW, CH + 6) ? -6 : 0;
+    const lift = k < 0 && F.phase === 'choose' && hot(c.x, c.y - 6, CW, CH + 6) && pointerKind === 'mouse' ? -6 : 0;
     const e = Math.min(1, dt * 14); c.x += (tgt.x - c.x) * e; c.y += (tgt.y + lift - c.y) * e; c.rot += (tgt.rot - c.rot) * e; });
   F.air = F.air.filter(a => {
     a.t += dt;
@@ -964,54 +1033,63 @@ function navKeys(count) {
   if (pressed('ArrowRight') || pressed('ArrowDown')) { state.sel = (state.sel + 1) % count; sfx.click(); }
   if (pressed('ArrowLeft') || pressed('ArrowUp')) { state.sel = (state.sel + count - 1) % count; sfx.click(); }
 }
+function toSelect() { scene = 'select'; state.sel = 0; sfx.click(); transition(); }
 const scenes = {
   figures: {
     update(dt) { state.t += dt; },
     draw() {
-      bg('fight');
+      backdrop(0, 0.3);
       const all = HERO_KEYS.concat(MONSTER_KEYS);
-      all.forEach((k, i) => { const col = i % 6, row = Math.floor(i / 6); const x = 10 + col * 105, y = 6 + row * 118;
-        const s = sprite(k); const sc = s.h > 70 ? 1 : 1; ctx.drawImage(s.img, x + 4, y, s.w * sc, s.h * sc);
-        text(FIG[k].name, x + 44, y + 104, 9, '#f0e2c8'); });
+      all.forEach((k, i) => { const col = i % 3, row = Math.floor(i / 3); const x = 8 + col * 118, y = 4 + row * 105;
+        const s = sprite(k); ctx.drawImage(s.img, x + 12, y, s.w, s.h);
+        text(FIG[k].name, x + 54, y + 96, 9, '#f0e2c8'); });
     },
   },
   title: {
     update(dt) {
       state.t += dt; state.parts = state.parts.filter(p => { p.t += dt; p.x += p.vx * dt; p.y += p.vy * dt; return p.t < p.life; });
-      if (vr() < 0.3) state.parts.push({ x: 100 + vr() * 440, y: 362, vx: (vr() - 0.5) * 10, vy: -20 - vr() * 30, t: 0, life: 4, c: vr() < 0.5 ? '#ff8a30' : '#ffd050', s: 2 });
-      if (pressed('Enter') || pressed('Space')) { scene = 'select'; state.sel = 0; sfx.click(); }
+      if (vr() < 0.3) state.parts.push({ x: 20 + vr() * 320, y: 642, vx: (vr() - 0.5) * 10, vy: -20 - vr() * 30, t: 0, life: 6, c: vr() < 0.5 ? '#ff8a30' : '#ffd050', s: 2 });
+      if (pressed('KeyC') && state.canContinue) continueRun();
+      else if (pressed('Enter') || pressed('Space')) toSelect();
     },
     draw() {
-      bg('fight'); drawTorches(state.t); rect(0, 0, W, H, 'rgba(8,4,12,0.45)');
+      backdrop(state.t, 0.45);
       state.parts.forEach(p => rect(Math.round(p.x / 2) * 2, Math.round(p.y / 2) * 2, 2, 2, p.c));
       const demo = [[14, 'S'], [14, 'H'], [14, 'D'], [13, 'C'], [13, 'S']];
-      demo.forEach(([r, s], k) => { const o = k - 2; drawCard({ r, s, enh: null, fog: false }, 320 - 17 + o * 38, 70 + o * o * 6 + Math.sin(state.t * 2 + k) * 3, { rot: o * 0.12, glow: true }); });
-      dtext(TITLE, 320, 170, 40, '#ffcf70');
-      text('Throw poker hands. Break the monsters who break the rules.', 320, 200, 12, '#e8d0b0', 'center', true, false);
-      CONTROLS.forEach((c, i) => text(c, 320, 238 + i * 16, 10, '#c8b498', 'center', true, false));
-      button(250, 300, 140, 30, 'Begin  (Enter)', () => { scene = 'select'; state.sel = 0; sfx.click(); }, { size: 13 });
+      demo.forEach(([r, s], k) => { const o = k - 2; drawCard({ r, s, enh: null, fog: false }, W / 2 - 17 + o * 38, 120 + o * o * 6 + Math.sin(state.t * 2 + k) * 3, { rot: o * 0.12, glow: true }); });
+      dtext('Rulebreaker', W / 2, 236, 38, '#ffcf70'); dtext('Bosses', W / 2, 276, 38, '#ffcf70');
+      para('Throw poker hands. Break the monsters who break the rules.', W / 2, 318, 300, 12, '#e8d0b0', 16, 'center');
+      text('Tap cards to raise them, then throw', W / 2, 370, 10, '#c8b498', 'center', true, false);
+      text('Keys: 1-8 raise, D discard, Space throw, M mute', W / 2, 386, 9, '#a89880', 'center', true, false);
+      state.canContinue = !!(state.canContinueChecked ? state.canContinue : (state.canContinueChecked = true, (() => { try { return !!localStorage.getItem(RUN_KEY); } catch { return false; } })()));
+      if (state.canContinue) button(70, 440, 220, 38, 'Continue run', continueRun, { size: 14, key: 'C', col: '#c4562a' });
+      button(70, state.canContinue ? 490 : 450, 220, 38, state.canContinue ? 'New run' : 'Begin', toSelect, { size: 14, key: 'Enter', col: state.canContinue ? '#5a2e2a' : '#c4562a' });
+      if (!standalone()) para('Add this game to your Home Screen to play offline and keep your saves.', W / 2, 560, 300, 9, '#8a7a6a', 12, 'center');
+      if (state.msg) { panel(20, 600, 320, 24, 'rgba(60,14,14,0.95)', '#c04030'); text(state.msg.s, W / 2, 612, 9, '#ffe0d0'); }
     },
   },
   select: {
     update(dt) {
       state.t += dt; navKeys(HEROES.length);
+      if (state.msg && (state.msg.t -= dt) <= 0) state.msg = null;
       if (pressed('Enter') || pressed('Space')) { sfx.level(); startRun(state.sel); }
     },
     draw() {
-      bg('fight'); drawTorches(state.t); rect(0, 0, W, H, 'rgba(8,4,12,0.5)');
-      dtext('Choose your hero', 320, 18, 18, '#ffcf70');
+      backdrop(state.t, 0.55);
+      dtext('Choose your hero', W / 2, 20, 18, '#ffcf70');
       HEROES.forEach((h, i) => {
-        const x = 8 + i * 126, y = 32, w = 122, sel = state.sel === i;
-        panel(x, y, w, 320, sel ? 'rgba(54,30,24,0.95)' : 'rgba(18,13,22,0.9)', sel ? '#e0a040' : '#4a3630');
-        ctx.save(); ctx.beginPath(); ctx.rect(x + 2, y + 2, w - 4, 128); ctx.clip(); drawSprite(h.id, x + 2, y + 6 + (sel ? Math.round(Math.sin(state.t * 3)) * 2 : 0)); ctx.restore();
-        let yy = y + 142; dtext(FIG[h.id].name, x + w / 2, yy, 13, '#ffe0a0'); yy += 13; text(h.title, x + w / 2, yy, 9, '#c8b498', 'center', true, false); yy += 15;
-        text(`HP ${tune[h.id + '_hp']}`, x + 8, yy, 10, '#ff7a6a', 'left'); text(`Discards ${tune.discardsPerTurn + tune[h.id + '_disc']}`, x + w - 8, yy, 10, '#8ac8ff', 'right'); yy += 15;
-        Object.entries(h.bonus).forEach(([hand, key]) => { text(`${HAND_NAME[hand]} +${tune[key]} Mult`, x + 8, yy, 9, '#ffb070', 'left', true, false); yy += 12; });
-        yy += 4; text(h.ability, x + 8, yy, 10, '#e0c0ff', 'left'); yy += 12;
-        para(h.desc(), x + 8, yy, w - 16, 9, '#e0d4c0', 11);
-        reg(x, y, w, 290, () => { if (state.sel === i) { sfx.level(); startRun(i); } else { state.sel = i; sfx.click(); } });
-        button(x + 10, y + 292, w - 20, 22, sel ? 'Start run' : 'Pick', () => { state.sel = i; sfx.level(); startRun(i); }, { col: sel ? '#8a3a1e' : '#4a2a24' });
+        const x = 8, y = 38 + i * 108, w = 344, hh = 102, sel = state.sel === i;
+        panel(x, y, w, hh, sel ? 'rgba(54,30,24,0.95)' : 'rgba(18,13,22,0.9)', sel ? '#e0a040' : '#4a3630');
+        ctx.save(); ctx.beginPath(); ctx.rect(x + 3, y + 3, 96, hh - 6); ctx.clip(); drawSprite(h.id, x - 12, y + 2 + (sel ? Math.round(Math.sin(state.t * 3)) * 2 : 0)); ctx.restore();
+        const tx = x + 108;
+        dtext(FIG[h.id].name, tx, y + 14, 13, '#ffe0a0', 'left'); text(h.title, x + w - 10, y + 14, 9, '#c8b498', 'right', true, false);
+        text(`HP ${tune[h.id + '_hp']}`, tx, y + 31, 10, '#ff7a6a', 'left'); text(`Discards ${tune.discardsPerTurn + tune[h.id + '_disc']}`, tx + 60, y + 31, 10, '#8ac8ff', 'left');
+        text(Object.entries(h.bonus).map(([hand, key]) => `${HAND_NAME[hand]} +${tune[key]}`).join(', ') + ' Mult', tx, y + 46, 9, '#ffb070', 'left', true, false);
+        text(h.ability, tx, y + 62, 10, '#e0c0ff', 'left');
+        para(h.desc(), tx, y + 77, w - 116, 9, '#e0d4c0', 11);
+        reg(x, y, w, hh, () => { if (state.sel === i) { sfx.level(); startRun(i); } else { state.sel = i; sfx.click(); } });
       });
+      button(70, 588, 220, 40, `Start with ${FIG[HEROES[state.sel].id].name}`, () => { sfx.level(); startRun(state.sel); }, { size: 13, key: 'Enter', col: '#c4562a' });
     },
   },
   play: {
@@ -1036,28 +1114,28 @@ const scenes = {
       ctx.restore();
       state.popups.forEach(p => { const k = p.t / p.life; ctx.globalAlpha = k > 0.7 ? (1 - k) / 0.3 : 1; text(p.s, p.x, p.y - k * 26 - (p.t < 0.1 ? (0.1 - p.t) * 40 : 0), p.size, p.col); ctx.globalAlpha = 1; });
       if (state.banner) { const b = state.banner, a = Math.min(1, b.t * 4, (2.4 - b.t) * 3);
-        ctx.globalAlpha = Math.max(0, a); rect(0, 126, W, 58, 'rgba(8,4,10,0.85)'); rect(0, 126, W, 2, '#c08030'); rect(0, 182, W, 2, '#c08030');
-        dtext(b.text, 320, 148, 22, '#ffcf70'); text(b.sub, 320, 170, 11, '#e8d0b0', 'center', true, false); ctx.globalAlpha = 1; }
-      if (state.msg) { const w = 300; panel(170, 8, w, 22, 'rgba(60,14,14,0.95)', '#c04030'); text(state.msg.s, 320, 19, 10, '#ffe0d0'); }
+        ctx.globalAlpha = Math.max(0, a); rect(0, 250, W, 62, 'rgba(8,4,10,0.88)'); rect(0, 250, W, 2, '#c08030'); rect(0, 310, W, 2, '#c08030');
+        dtext(b.text, W / 2, 273, 20, '#ffcf70'); text(b.sub, W / 2, 296, 10, '#e8d0b0', 'center', true, false); ctx.globalAlpha = 1; }
+      if (state.msg) { panel(20, 6, 320, 24, 'rgba(60,14,14,0.95)', '#c04030'); text(state.msg.s, W / 2, 18, 9, '#ffe0d0'); }
       if (state.levelsOpen) drawLevels();
-      text(muted ? 'Muted (M)' : '', 634, 352, 8, '#a09080', 'right', true, false);
+      if (muted) text('Muted (M)', W - 6, H - 6, 8, '#a09080', 'right', true, false);
     },
   },
   over: {
-    update(dt) { state.t += dt; if (pressed('Enter') || pressed('KeyR')) { reset(); scene = 'title'; } },
+    update(dt) { state.t += dt; if (pressed('Enter') || pressed('KeyR')) { reset(); scene = 'title'; transition(); } },
     draw() { scenes.play.draw(); endPanel('You have fallen', '#ff6a5a', 'Enter: try again with any hero'); },
   },
   results: {
-    update(dt) { state.t += dt; if (pressed('Enter')) { reset(); scene = 'title'; } },
+    update(dt) { state.t += dt; if (pressed('Enter')) { reset(); scene = 'title'; transition(); } },
     draw() { scenes.play.draw(); endPanel('Victory', '#ffd060', 'Enter: play another run'); },
   },
 };
 function endPanel(title, col, foot) {
-  rect(0, 0, W, H, 'rgba(6,2,8,0.72)'); panel(150, 70, 340, 220, 'rgba(18,10,16,0.96)', col);
-  dtext(title, 320, 102, 26, col); text(state.gained, 320, 130, 11, '#f0e0c8', 'center', true, false);
+  rect(0, 0, W, H, 'rgba(6,2,8,0.72)'); panel(20, 150, 320, 300, 'rgba(18,10,16,0.96)', col);
+  dtext(title, W / 2, 190, 26, col); para(state.gained, W / 2, 222, 290, 11, '#f0e0c8', 14, 'center');
   const rows = [['Hero', HEROES_NAME()], ['Maps cleared', String(state.mapIndex + (scene === 'results' ? 1 : 0)) + ' of ' + tune.mapCount], ['Monsters slain', String(state.kills)], ['Best throw', String(state.best)], ['Total damage', String(state.score)]];
-  rows.forEach(([a, b], i) => { text(a, 200, 160 + i * 18, 11, '#c8b498', 'left', true, false); text(b, 440, 160 + i * 18, 11, '#ffe0a0', 'right'); });
-  button(240, 256, 160, 24, foot.split(':')[1].trim(), () => { reset(); scene = 'title'; }, { key: 'Enter' });
+  rows.forEach(([a, b], i) => { text(a, 50, 268 + i * 22, 11, '#c8b498', 'left', true, false); text(b, 310, 268 + i * 22, 11, '#ffe0a0', 'right'); });
+  button(70, 392, 220, 36, foot.split(':')[1].trim(), () => { reset(); scene = 'title'; transition(); }, { key: 'Enter', size: 12 });
 }
 
 // ---- Drawing: fight --------------------------------------------------------------------
@@ -1069,13 +1147,13 @@ function drawMonster(m) {
   const s = sprite(m.kind);
   const fly = m.kind === 'bat' || m.kind === 'wraith';
   const bob = Math.round(Math.sin(state.t * (fly ? 4 : 2)) * (fly ? 3 : 1)) * 2;
-  const lx = m.lunge > 0 ? -Math.sin((0.45 - m.lunge) / 0.45 * Math.PI) * 60 : 0;
-  const x = MON_X - s.w + lx, y = MON_Y - s.h + bob;
+  const lx = m.lunge > 0 ? -Math.sin((0.45 - m.lunge) / 0.45 * Math.PI) * 40 : 0;
+  const ly = m.lunge > 0 ? Math.sin((0.45 - m.lunge) / 0.45 * Math.PI) * 40 : 0;
+  const x = MON_X - s.w + lx, y = MON_Y - s.h + bob + ly;
   for (let i = -s.w + 8; i < s.w - 8; i += 2) rect(MON_X + i, MON_Y + s.h - 4 + (fly ? 16 : 0), 2, 4, 'rgba(0,0,0,0.35)');
   if (m.dying) { const k = Math.min(1, m.dying / 0.7); ctx.globalAlpha = 1 - k; drawSprite(m.kind, x, y + k * 20, { flash: 1 }); ctx.globalAlpha = 1; return; }
   drawSprite(m.kind, x, y, { flash: m.flash * 3 });
-  // countdown badge above its head
-  const bx = MON_X + s.w - 24, by = MON_Y - s.h - 4, urgent = m.cd === 1;
+  const bx = Math.min(W - 34, MON_X + s.w - 20), by = Math.max(112, MON_Y - s.h - 6), urgent = m.cd === 1;
   const pulse = urgent ? Math.round(Math.sin(state.t * 10)) * 2 : 0;
   chamfer(bx - 1 - pulse, by - 1 - pulse, 28 + pulse * 2, 28 + pulse * 2, 6); ctx.fillStyle = urgent ? '#b0242e' : '#3a2230'; ctx.fill();
   ctx.strokeStyle = urgent ? '#ff8a7a' : T.edge; ctx.lineWidth = 1; ctx.stroke();
@@ -1084,102 +1162,93 @@ function drawMonster(m) {
 }
 function drawFight() {
   const F = state.fight, m = F.mon;
-  bg('fight'); drawTorches(state.t);
+  backdrop(state.t);
   drawMonster(m);
-  drawHeroFigure(4, 196);
-  // monster HP and rules: top left
+  drawHeroFigure(-18, 262);
+  // monster HP and rules: top
   const rh = m.rules.length * 15;
-  panel(10, 8, 300, 62 + rh);
-  dtext(m.name, 20, 22, 15, m.boss ? '#ff8a6a' : m.elite ? '#ffb070' : T.bone, 'left');
-  if (m.boss || m.elite) { const tag = m.boss ? 'Boss' : 'Big monster'; setFont(9, true); const tw = ctx.measureText(tag).width + 12; pill(300 - tw, 15, tw, 14, m.boss ? '#8a1f2a' : '#6a3a1e', tag, '#ffe0d0', 9); }
-  bar(20, 34, 280, 12, m.hp / m.maxHp, '#d0303e', m.shownHp / m.maxHp);
-  text(`${Math.max(0, Math.ceil(m.hp))} / ${m.maxHp}`, 294, 40.5, 9, '#fff', 'right', true, true);
+  panel(6, 6, 348, 62 + rh);
+  dtext(m.name, 16, 20, 15, m.boss ? '#ff8a6a' : m.elite ? '#ffb070' : T.bone, 'left');
+  if (m.boss || m.elite) { const tag = m.boss ? 'Boss' : 'Big monster'; setFont(9, true); const tw = ctx.measureText(tag).width + 12; pill(344 - tw, 13, tw, 14, m.boss ? '#8a1f2a' : '#6a3a1e', tag, '#ffe0d0', 9); }
+  else text(`${MAPS[state.mapIndex].name}, room ${state.node.r + 1}`, 344, 20, 8, '#a89880', 'right', true, false);
+  bar(16, 32, 328, 12, m.hp / m.maxHp, '#d0303e', m.shownHp / m.maxHp);
+  text(`${Math.max(0, Math.ceil(m.hp))} / ${m.maxHp}`, 338, 38.5, 9, '#fff', 'right', true, true);
   const urgent = m.cd === 1;
-  text(urgent ? `Attacks after your next throw for ${m.atk}` : `Attacks in ${m.cd} throws for ${m.atk}`, 20, 58, 10, urgent ? '#ff7a6a' : '#e0c8a8', 'left', true, urgent);
+  text(urgent ? `Attacks after your next throw for ${m.atk}` : `Attacks in ${m.cd} throws for ${m.atk}`, 16, 56, 10, urgent ? '#ff7a6a' : '#e0c8a8', 'left', true, urgent);
   const nulOn = has('nullstone') && F.throws === 0;
   m.rules.forEach((r, i) => {
-    const y = 70 + i * 15;
-    ctx.beginPath(); ctx.roundRect(20, y - 6, 280, 13, 3); ctx.fillStyle = nulOn ? 'rgba(120,120,140,0.12)' : 'rgba(255,138,61,0.12)'; ctx.fill();
-    rect(20, y - 6, 2, 13, nulOn ? '#6a6a7a' : T.ember);
-    text(RULES[r.id].name, 28, y + 0.5, 9, nulOn ? '#8a8a9a' : '#ffb27a', 'left', false, true);
+    const y = 68 + i * 15;
+    ctx.beginPath(); ctx.roundRect(16, y - 6, 328, 13, 3); ctx.fillStyle = nulOn ? 'rgba(120,120,140,0.12)' : 'rgba(255,138,61,0.12)'; ctx.fill();
+    rect(16, y - 6, 2, 13, nulOn ? '#6a6a7a' : T.ember);
+    text(RULES[r.id].name, 24, y + 0.5, 9, nulOn ? '#8a8a9a' : '#ffb27a', 'left', false, true);
     setFont(9, true); const nw = ctx.measureText(RULES[r.id].name).width;
-    text(`${RULES[r.id].desc(r)}${nulOn ? ' (Nullstone)' : ''}`, 34 + nw, y + 0.5, 9, nulOn ? '#8a8a9a' : '#e8d8c0', 'left', false, false);
-    reg(20, y - 6, 280, 13, null, `Monster rule. ${RULES[r.id].desc(r)}.`);
+    text(`${RULES[r.id].desc(r)}${nulOn ? ' (Nullstone)' : ''}`, 30 + nw, y + 0.5, 9, nulOn ? '#8a8a9a' : '#e8d8c0', 'left', false, false);
+    reg(16, y - 6, 328, 13, null, `Monster rule. ${RULES[r.id].desc(r)}.`);
   });
-  text(`${MAPS[state.mapIndex].name}  ·  room ${state.node.r + 1}`, 632, 12, 9, '#a89880', 'right', true, false);
-  // preview: hand name left, points x Mult as pills, damage in gold
-  panel(172, 226, 288, 34);
+  // preview
+  const PY = 418;
+  panel(6, PY, 348, 36);
   const selCards = F.sel.map(i => F.slots[i]);
   const scoreLine = (pts, mult, right, rc) => {
-    let xr = 452; if (right) { text(right, xr, 243, 12, rc, 'right', true, true); setFont(12, true); xr -= ctx.measureText(right).width + 10; }
+    let xr = 344; if (right) { text(right, xr, PY + 18, 12, rc, 'right', true, true); setFont(12, true); xr -= ctx.measureText(right).width + 10; }
     setFont(12, true); const mt = fmt(mult), pt = String(Math.round(pts));
     const mw = ctx.measureText(mt).width + 12, pw = ctx.measureText(pt).width + 12;
-    pill(xr - mw, 235, mw, 16, '#c42f3d', mt); text('×', xr - mw - 7, 243.5, 11, T.muted, 'center', false, true);
-    pill(xr - mw - 14 - pw, 235, pw, 16, T.mana, pt, '#0b1a26');
+    pill(xr - mw, PY + 10, mw, 16, '#c42f3d', mt); text('×', xr - mw - 7, PY + 18.5, 11, T.muted, 'center', false, true);
+    pill(xr - mw - 14 - pw, PY + 10, pw, 16, T.mana, pt, '#0b1a26');
   };
   if (F.phase === 'resolve' || F.phase === 'dead') {
-    const d = F.disp; dtext(d.name, 182, 243, 12, T.bone, 'left');
+    const d = F.disp; dtext(d.name, 16, PY + 18, 12, T.bone, 'left');
     scoreLine(d.pts, d.mult, d.dmg !== null ? `= ${d.dmg}` : '', T.gold);
   } else if (selCards.length) {
     const p = scoreThrow(selCards, true); const lv = state.levels[p.ev.type];
     const hidden = selCards.some(c => c.fog);
-    dtext(HAND_NAME[p.ev.type], 182, 237, 12, '#ffe0a0', 'left');
-    text(`Lv${lv}, ${p.scoring.length} card${p.scoring.length > 1 ? 's' : ''} score`, 182, 251, 8, T.muted, 'left', false, false);
+    dtext(HAND_NAME[p.ev.type], 16, PY + 12, 12, '#ffe0a0', 'left');
+    text(`Lv${lv}, ${p.scoring.length} card${p.scoring.length > 1 ? 's' : ''} score`, 16, PY + 27, 8, T.muted, 'left', false, false);
     const last = p.steps[p.steps.length - 1];
     scoreLine(last.pts, last.mult, hidden ? '≈ ?' : `≈ ${p.dmg}`, T.gold);
-  } else text(state.tut ? 'Click cards (or 1-8) to raise up to 5 above your hand. Only cards that make the hand deal damage.' : 'Raise up to 5 cards. Throw them, or discard and draw new ones.', 316, 243, 9, '#c8b498', 'center', true, false);
-  if (F.tipT > 0) text(F.tip, 316, 218, 10, '#ff9a80', 'center', true, true);
+  } else para(state.tut ? 'Tap cards to raise up to 5 above your hand. Only cards that make the hand deal damage.' : 'Raise up to 5 cards. Throw them, or discard and draw new ones.', W / 2, PY + (state.tut ? 12 : 18), 330, 9, '#c8b498', 12, 'center');
+  if (F.tipT > 0) text(F.tip, W / 2, PY - 10, 10, '#ff9a80', 'center', true, true);
   const can = F.phase === 'choose' && !busy();
-  button(172, 266, 112, 30, `Discard (${F.disc})`, doDiscard, { key: 'D', disabled: !can || !F.disc || !F.sel.length, col: '#3a3f66', tip: `Throw away the raised cards and draw new ones. ${F.disc} left this turn; the monster does not act.` });
+  button(6, 460, 128, 36, `Discard (${F.disc})`, doDiscard, { key: 'D', disabled: !can || !F.disc || !F.sel.length, col: '#3a3f66', size: 12, tip: `Throw away the raised cards and draw new ones. ${F.disc} left this turn; the monster does not act.` });
   const greedyBad = hasRule('greedy') && !(has('nullstone') && F.throws === 0) && F.sel.length && F.sel.length !== 5;
-  button(292, 266, 168, 30, greedyBad ? 'Greedy: throw 5' : 'Throw', doThrow, { key: 'Space', disabled: !can || !F.sel.length || greedyBad, col: '#c4562a', size: 13, tip: 'Throw the raised cards at the monster. Its countdown ticks after every throw.' });
-  // hand row: one recessed tray, dashed ghosts where a card has been raised or thrown
+  button(142, 460, 212, 36, greedyBad ? 'Greedy: throw 5' : 'Throw', doThrow, { key: 'Space', disabled: !can || !F.sel.length || greedyBad, col: '#c4562a', size: 14, tip: 'Throw the raised cards at the monster. Its countdown ticks after every throw.' });
+  // hand row
   const n = F.slots.length;
-  chamfer(166, 300, 296, 58, 6); ctx.fillStyle = 'rgba(10,7,14,0.72)'; ctx.fill(); ctx.strokeStyle = '#2c2330'; ctx.lineWidth = 1; ctx.stroke();
+  chamfer(6, HY - 6, 348, 60, 6); ctx.fillStyle = 'rgba(10,7,14,0.72)'; ctx.fill(); ctx.strokeStyle = '#2c2330'; ctx.lineWidth = 1; ctx.stroke();
   ctx.save(); ctx.setLineDash([2, 2]); ctx.strokeStyle = 'rgba(239,228,204,0.2)';
   for (let i = 0; i < n; i++) if (!F.slots[i] || F.sel.includes(i)) { const p = slotPos(i, n); ctx.beginPath(); ctx.roundRect(p.x + 0.5, p.y + 0.5, CW - 1, CH - 1, 2); ctx.stroke(); }
   ctx.restore();
   F.slots.forEach((c, i) => { if (!c || F.sel.includes(i)) return; drawCard(c, c.x, c.y, { rot: c.rot }); reg(c.x, c.y, CW, CH, () => toggleCard(i), cardTip(c)); });
-  // raised arc above the hero's hand: the signature
-  if (F.sel.length) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; const g = ctx.createRadialGradient(110, 150, 4, 110, 150, 90); g.addColorStop(0, 'rgba(255,170,70,0.25)'); g.addColorStop(1, 'rgba(255,120,40,0)'); ctx.fillStyle = g; ctx.fillRect(10, 60, 200, 180); ctx.restore(); }
+  // the raised arc above the hero's hand
+  if (F.sel.length) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; const g = ctx.createRadialGradient(ARC_X + 17, ARC_Y + 30, 4, ARC_X + 17, ARC_Y + 30, 100); g.addColorStop(0, 'rgba(255,170,70,0.25)'); g.addColorStop(1, 'rgba(255,120,40,0)'); ctx.fillStyle = g; ctx.fillRect(ARC_X - 110, ARC_Y - 80, 260, 220); ctx.restore(); }
   F.sel.forEach((i, k) => { const c = F.slots[i]; if (!c) return; const bobY = Math.sin(state.t * 3 + k) * 1.5; drawCard(c, c.x, c.y + bobY, { rot: c.rot, glow: true }); reg(c.x, c.y, CW, CH, () => toggleCard(i), cardTip(c)); });
   F.air.forEach(a => {
     if (a.mode === 'hang' || a.mode === 'fly') drawCard(a.c, a.c.x, a.c.y, { rot: a.c.rot, glow: true, glowCol: a.scoring ? '#ffd060' : '#8a8a9a', dim: a.mode === 'fly' && !a.scoring });
     else if (a.mode === 'fizzle') drawCard(a.c, a.c.x, a.c.y, { rot: a.c.rot, alpha: 1 - a.t / 0.45, dim: true });
     else if (a.mode === 'burn') drawCard(a.c, a.c.x, a.c.y, { alpha: 1 - a.t / 0.45, tint: `rgba(255,110,30,${Math.min(0.8, a.t * 2)})` });
   });
-  drawRightPanel(F);
-}
-function drawRightPanel(F) {
-  panel(464, 198, 172, 158);
-  text('HP', 472, 208, 10, '#ff8a7a', 'left'); text(`${Math.max(0, state.hp)} / ${state.maxHp}`, 628, 208, 10, '#fff', 'right');
-  bar(472, 216, 156, 10, state.hp / state.maxHp, state.hp < state.maxHp * 0.3 ? '#e04030' : '#30a040');
-  text('Items', 472, 237, 10, '#e0c890', 'left'); text(`${state.items.length}/${tune.itemSlots}`, 628, 237, 9, '#a89880', 'right', true, false);
-  drawItemSlots(false);
-  drawMask('coin', 472, 287, 2, '#c8901a', '#ffd050'); text(`$${state.gold}`, 486, 292, 11, '#ffd050', 'left');
-  if (F) {
-    text(`Discards ${F.disc}`, 540, 292, 9, '#8ac8ff', 'left', true, false);
-    text(`Deck ${F.draw.length}`, 472, 312, 9, '#c8b498', 'left', true, false);
-    text(`Used ${F.pile.length}`, 472, 326, 9, '#c8b498', 'left', true, false);
-    text('L: hand levels', 472, 342, 8, '#8a7a6a', 'left', true, false);
-    drawCard({ fog: true }, DECK_X, DECK_Y);
-    reg(DECK_X, DECK_Y, CW, CH, null, `${F.draw.length} cards left to draw. Used cards are shuffled back in when it runs out.`);
-  }
+  drawStatusPanel(false, F);
 }
 function drawLevels() {
-  panel(180, 40, 280, 196, 'rgba(10,8,14,0.97)', '#c08030');
-  dtext('Hand levels', 320, 54, 14, '#ffcf70');
-  HAND_IDS.forEach((id, i) => { const y = 72 + i * 15, lv = state.levels[id], hb = heroBonus(id);
-    text(HAND_NAME[id], 192, y, 10, '#f0e0c8', 'left', true, false); text(`Lv${lv}`, 330, y, 10, '#ffe0a0', 'right');
-    text(`${handPts(id, lv)} + cards  x  ${handMult(id, lv) + hb}${hb ? '*' : ''}`, 448, y, 9, '#c8b498', 'right', true, false); });
-  text('* includes your hero bonus.  L to close', 320, 226, 8, '#a89880', 'center', true, false);
-  reg(180, 40, 280, 196, () => { state.levelsOpen = false; });
+  panel(20, 150, 320, 230, 'rgba(10,8,14,0.97)', '#c08030');
+  dtext('Hand levels', W / 2, 168, 14, '#ffcf70');
+  HAND_IDS.forEach((id, i) => { const y = 190 + i * 17, lv = state.levels[id], hb = heroBonus(id);
+    text(HAND_NAME[id], 32, y, 10, '#f0e0c8', 'left', true, false); text(`Lv${lv}`, 170, y, 10, '#ffe0a0', 'right');
+    text(`${handPts(id, lv)} + cards  x  ${handMult(id, lv) + hb}${hb ? '*' : ''}`, 328, y, 9, '#c8b498', 'right', true, false); });
+  text('* includes your hero bonus. Tap to close', W / 2, 366, 8, '#a89880', 'center', true, false);
+  reg(20, 150, 320, 230, () => { state.levelsOpen = false; });
 }
 
 // ---- Drawing: map ----------------------------------------------------------------------
 function drawMap() {
-  const M = state.map; bg('map'); drawTorches(state.t, [{ x: 30, y: 30 }, { x: 290, y: 30 }]);
-  panel(196, 8, 248, 344, 'rgba(26,24,32,0.9)', '#3a3440');
+  const M = state.map; backdrop(state.t, 0.6);
+  // top: hero, name, map
+  panel(6, 6, 348, 58);
+  ctx.save(); ctx.beginPath(); ctx.rect(8, 8, 60, 54); ctx.clip(); drawSprite(state.hero.id, -22, -30); ctx.restore();
+  dtext(HEROES_NAME(), 76, 20, 13, '#ffe0a0', 'left');
+  text(`${state.hero.ability}: ${state.hero.desc()}`, 76, 36, 8, '#d8c0e8', 'left', true, false);
+  dtext(MAPS[state.mapIndex].name, 344, 52, 11, '#ffcf70', 'right'); text(`Map ${state.mapIndex + 1} of ${tune.mapCount}`, 76, 52, 9, '#c8b498', 'left', true, false);
+  panel(6, 70, 348, 490, 'rgba(26,24,32,0.82)', '#3a3440');
   const R = reachable(); const pulse = (Math.sin(state.t * 5) + 1) / 2;
   ctx.save(); ctx.setLineDash([2, 4]); ctx.lineWidth = 2;
   M.nodes.forEach(n => n.next.forEach(id => { const b = M.nodes[id]; const lit = n.visited && (b.visited || (state.node === n));
@@ -1187,7 +1256,7 @@ function drawMap() {
   ctx.restore();
   M.nodes.forEach(n => {
     const info = ROOM_INFO[n.type], can = R.includes(n), sel = can && R[state.sel] === n;
-    const rad = n.type === 'boss' ? 16 : 11;
+    const rad = n.type === 'boss' ? 17 : 13;
     if (can) { rect(n.x - rad - 3, n.y - rad - 3, (rad + 3) * 2, (rad + 3) * 2, `rgba(255,190,80,${0.2 + pulse * 0.35})`); }
     ctx.fillStyle = '#0a060c'; ctx.beginPath(); ctx.arc(n.x, n.y, rad + 2, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = n.visited ? '#3a3238' : info.col; ctx.beginPath(); ctx.arc(n.x, n.y, rad, 0, Math.PI * 2); ctx.fill();
@@ -1195,126 +1264,100 @@ function drawMap() {
     const s = n.type === 'boss' ? 3 : 2; drawMask(info.icon, n.x - 3.5 * s, n.y - 3.5 * s, s, n.visited ? '#6a6068' : info.col, n.visited ? '#4a4048' : '#fff0c0');
     if (sel) { rect(n.x - rad - 4, n.y + rad + 4, (rad + 4) * 2, 2, '#ffe070'); }
     if (state.node === n) { rect(n.x - 3, n.y - rad - 10, 6, 6, '#ffe070'); rect(n.x - 1, n.y - rad - 4, 2, 2, '#ffe070'); }
-    reg(n.x - rad, n.y - rad, rad * 2, rad * 2, can ? () => enterNode(n) : null, `${info.name}${can ? ': click to enter' : n.visited ? ' (visited)' : ''}`);
+    reg(n.x - rad - 4, n.y - rad - 4, rad * 2 + 8, rad * 2 + 8, can ? () => enterNode(n) : null, `${info.name}${can ? ': tap to enter' : n.visited ? ' (visited)' : ''}`);
   });
-  // left: hero and hands
-  panel(6, 8, 184, 344);
-  ctx.save(); ctx.beginPath(); ctx.rect(8, 10, 180, 96); ctx.clip(); drawSprite(state.hero.id, 36, 14); ctx.restore();
-  dtext(HEROES_NAME(), 98, 116, 13, '#ffe0a0'); text(`${state.hero.ability}: ${state.hero.desc()}`, 98, 130, 8, '#d8c0e8', 'center', true, false);
-  text('HP', 14, 148, 10, '#ff8a7a', 'left'); text(`${state.hp} / ${state.maxHp}`, 182, 148, 10, '#fff', 'right'); bar(14, 156, 168, 8, state.hp / state.maxHp, '#30a040');
-  drawMask('coin', 14, 172, 2, '#c8901a', '#ffd050'); text(`$${state.gold}`, 28, 177, 11, '#ffd050', 'left');
-  text(`Deck ${state.deck.length}`, 182, 177, 10, '#c8b498', 'right', true, false);
-  text('Hand levels', 14, 196, 10, '#e0c890', 'left');
-  HAND_IDS.forEach((id, i) => { const y = 210 + i * 13, lv = state.levels[id];
-    text(HAND_NAME[id], 14, y, 9, lv > 1 ? '#ffe0a0' : '#c8b498', 'left', true, false); text(`Lv${lv}  x${handMult(id, lv) + heroBonus(id)}`, 182, y, 9, lv > 1 ? '#ffe0a0' : '#a89880', 'right', true, false); });
-  // right: map, items, legend
-  panel(450, 8, 184, 344);
-  dtext(MAPS[state.mapIndex].name, 542, 22, 13, '#ffcf70'); text(`Map ${state.mapIndex + 1} of ${tune.mapCount}`, 542, 36, 9, '#c8b498', 'center', true, false);
-  text('Choose a lit room', 542, 54, 10, '#f0e0c8'); text('Click it, or arrows + Enter', 542, 67, 8, '#a89880', 'center', true, false);
-  const types = ['fight', 'elite', 'heal', 'artifact', 'gold', 'altar', 'boss'];
-  types.forEach((t, i) => { const y = 86 + i * 18, info = ROOM_INFO[t]; drawMask(info.icon, 462, y - 7, 2, info.col, '#fff0c0'); text(info.name, 484, y, 9, '#e0d0b8', 'left', true, false); });
-  text('Items', 462, 222, 10, '#e0c890', 'left');
-  for (let i = 0; i < tune.itemSlots && i < 4; i++) { const x = 462 + i * 42, y = 232, it = state.items[i]; rect(x, y, 36, 36, '#0a060c'); rect(x + 2, y + 2, 32, 32, '#22181e');
-    if (it) { const d = ITEM[it.id]; rect(x + 2, y + 2, 32, 2, RAR_COL[d.rar]); drawItemIcon(it, x + 6, y + 6); reg(x, y, 36, 36, null, `${d.name}: ${d.desc()}`); } }
-  text('Monsters grow stronger', 542, 290, 9, '#c8b498', 'center', true, false); text('the deeper you go.', 542, 302, 9, '#c8b498', 'center', true, false);
-  text('L: hand levels   M: mute', 542, 336, 8, '#8a7a6a', 'center', true, false);
+  text('Tap a lit room', W / 2, 82, 9, '#c8b498', 'center', true, false);
+  drawStatusPanel(false, null);
 }
 
 // ---- Drawing: reward, shop and rooms ---------------------------------------------------
 function optionPanel(i, x, y, w, h, title, draw, act, key, o = {}) {
-  const on = !o.disabled && (hot(x, y, w, h) || state.sel === i && o.kb);
+  const on = !o.disabled && (hot(x, y, w, h) && pointerKind === 'mouse' || state.sel === i && o.kb);
   panel(x, y, w, h, on ? 'rgba(58,34,26,0.96)' : 'rgba(18,13,22,0.94)', on ? '#e0a040' : o.edge || '#4a3630');
-  dtext(title, x + w / 2, y + 15, 12, o.disabled ? '#7a7070' : '#ffe0a0'); if (key) keyChip(key, x + w - 6, y + 13);
+  dtext(title, o.titleX !== undefined ? x + o.titleX : x + w / 2, y + 15, 12, o.disabled ? '#7a7070' : '#ffe0a0', o.titleX !== undefined ? 'left' : 'center'); if (key) keyChip(key, x + w - 6, y + 13);
   draw(x, y, w, h);
   if (!o.disabled) reg(x, y, w, h, act, o.tip);
 }
-function roomHeader(t, sub) { dtext(t, 320, 26, 20, '#ffcf70'); if (sub) text(sub, 320, 46, 10, '#e0d0b8', 'center', true, false); }
+function roomHeader(t, sub) { dtext(t, W / 2, 26, 20, '#ffcf70'); if (sub) para(sub, W / 2, 48, 320, 10, '#e0d0b8', 13, 'center'); }
+/** An item offer as a wide row: icon left, name, rarity and text, price on the right. */
+function itemRow(i, y, it, priceText, priceCol, act) {
+  optionPanel(i, 12, y, 336, 96, it.name, (X, Y) => {
+    drawMask(it.sh, X + 14, Y + 30, 4, it.c[0], it.c[1]);
+    text(RAR[it.rar], X + 96, Y + 30, 8, RAR_COL[it.rar], 'left', true, false);
+    para(it.desc(), X + 96, Y + 46, 170, 9, '#e8dcc4', 12, 'left');
+    text(priceText, X + 324, Y + 72, 14, priceCol, 'right');
+  }, act, String(i + 1), { edge: RAR_COL[it.rar], titleX: 96 });
+}
 function drawRoom() {
-  bg('fight'); drawTorches(state.t); rect(0, 0, W, H, 'rgba(8,4,12,0.55)');
+  backdrop(state.t, 0.6);
   const md = state.mode;
   if (md === 'reward') {
     const Rw = state.reward;
     roomHeader('Victory', 'Gold earned, and one hand grows stronger');
-    let gy = 64; Rw.lines.forEach(([a, v]) => { text(a, 250, gy, 10, '#e0d0b8', 'left', true, false); text(`+$${v}`, 390, gy, 10, '#ffd050', 'right'); gy += 13; });
-    text('Level up a hand:', 320, gy + 12, 12, '#f0e0c8');
-    Rw.hands.forEach((id, i) => { const x = 86 + i * 160, y = gy + 26, lv = state.levels[id];
-      optionPanel(i, x, y, 148, 120, HAND_NAME[id], (X, Y) => {
-        text(`Lv${lv}  >  Lv${lv + 1}`, X + 74, Y + 36, 12, '#fff');
-        text(`Points +${tune[`h_${id}_lvpts`]}`, X + 74, Y + 60, 11, '#7ac8ff'); text(`Mult +${tune[`h_${id}_lvmult`]}`, X + 74, Y + 76, 11, '#ff6a5a');
-        text(`now ${handPts(id, lv)} + cards x ${handMult(id, lv) + heroBonus(id)}`, X + 74, Y + 100, 8, '#a89880', 'center', true, false);
+    let gy = 78; Rw.lines.forEach(([a, v]) => { text(a, 70, gy, 10, '#e0d0b8', 'left', true, false); text(`+$${v}`, 290, gy, 10, '#ffd050', 'right'); gy += 15; });
+    text('Level up a hand:', W / 2, gy + 14, 12, '#f0e0c8');
+    Rw.hands.forEach((id, i) => { const y = gy + 32 + i * 100, lv = state.levels[id];
+      optionPanel(i, 12, y, 336, 90, HAND_NAME[id], (X, Y) => {
+        text(`Lv${lv}  >  Lv${lv + 1}`, X + 168, Y + 38, 12, '#fff');
+        text(`Points +${tune[`h_${id}_lvpts`]}`, X + 110, Y + 58, 11, '#7ac8ff'); text(`Mult +${tune[`h_${id}_lvmult`]}`, X + 226, Y + 58, 11, '#ff6a5a');
+        text(`now ${handPts(id, lv)} + cards x ${handMult(id, lv) + heroBonus(id)}`, X + 168, Y + 76, 8, '#a89880', 'center', true, false);
       }, () => chooseReward(i), String(i + 1), { kb: true, tip: `Level ${HAND_NAME[id]} up` });
     });
-    drawItemsBottom(false);
+    drawStatusPanel(false, null);
   } else if (md === 'shop') {
     const S = state.shop;
     roomHeader('Bone Market', 'Spend gold on items, a reroll or healing');
-    S.offers.forEach((it, i) => { const x = 60 + i * 176, y = 60;
-      if (!it) { panel(x, y, 164, 150, 'rgba(18,13,22,0.6)'); text('Sold', x + 82, y + 75, 12, '#6a6060'); return; }
-      const cost = itemCost(it), afford = state.gold >= cost;
-      optionPanel(i, x, y, 164, 150, it.name, (X, Y) => {
-        drawMask(it.sh, X + 70, Y + 26, 3, it.c[0], it.c[1]); text(RAR[it.rar], X + 82, Y + 60, 8, RAR_COL[it.rar], 'center', true, false);
-        para(it.desc(), X + 82, Y + 76, 148, 9, '#e8dcc4', 11, 'center');
-        text(`$${cost}`, X + 82, Y + 136, 13, afford ? '#ffd050' : '#a05040');
-      }, () => buyItem(i), String(i + 1), { edge: RAR_COL[it.rar] });
+    S.offers.forEach((it, i) => { const y = 70 + i * 104;
+      if (!it) { panel(12, y, 336, 96, 'rgba(18,13,22,0.6)'); text('Sold', W / 2, y + 48, 12, '#6a6060'); return; }
+      const cost = itemCost(it);
+      itemRow(i, y, it, `$${cost}`, state.gold >= cost ? '#ffd050' : '#a05040', () => buyItem(i));
     });
-    button(60, 220, 160, 28, `Reroll  $${S.reroll}`, reroll, { key: 'R', col: '#3a3f66', tip: 'New items. The price rises each time in this shop.' });
-    button(240, 220, 160, 28, `Heal +${tune.healAmount}  $${S.heal}`, buyHeal, { key: 'H', col: '#2f6a3a', tip: `Restore ${tune.healAmount} HP` });
-    button(420, 220, 160, 28, S.nextMap ? 'Descend deeper' : 'Back to the map', leaveShop, { key: 'Enter' });
-    drawItemsBottom(true);
+    button(12, 386, 164, 36, `Reroll  $${S.reroll}`, reroll, { key: 'R', col: '#3a3f66', size: 12, tip: 'New items. The price rises each time in this shop.' });
+    button(184, 386, 164, 36, `Heal +${tune.healAmount}  $${S.heal}`, buyHeal, { key: 'H', col: '#2f6a3a', size: 12, tip: `Restore ${tune.healAmount} HP` });
+    button(12, 430, 336, 40, S.nextMap ? 'Descend deeper' : 'Back to the map', leaveShop, { key: 'Enter', size: 13 });
+    drawStatusPanel(true, null);
   } else if (md === 'camp') {
     const C = state.camp;
     roomHeader('Campfire', C.choices ? 'Train: pick a hand to level up' : 'Rest, or train a hand');
     if (!C.choices) {
-      optionPanel(0, 150, 80, 160, 130, 'Rest', (X, Y) => { drawMask('heal', X + 66, Y + 30, 4, '#e0a030', '#fff0c0'); text(`Heal ${tune.restHealPct}% HP`, X + 80, Y + 100, 11, '#70e070'); }, campRest, '1');
-      optionPanel(1, 330, 80, 160, 130, 'Train', (X, Y) => { drawMask('fight', X + 66, Y + 30, 4, '#c8642a', '#fff0c0'); text('Level up a hand', X + 80, Y + 100, 11, '#ffe0a0'); }, campTrain, '2');
+      optionPanel(0, 12, 80, 336, 130, 'Rest', (X, Y) => { drawMask('heal', X + 150, Y + 36, 5, '#e0a030', '#fff0c0'); text(`Heal ${tune.restHealPct}% HP`, X + 168, Y + 112, 11, '#70e070'); }, campRest, '1');
+      optionPanel(1, 12, 222, 336, 130, 'Train', (X, Y) => { drawMask('fight', X + 150, Y + 36, 5, '#c8642a', '#fff0c0'); text('Level up a hand', X + 168, Y + 112, 11, '#ffe0a0'); }, campTrain, '2');
     } else C.choices.forEach((id, i) => { const lv = state.levels[id];
-      optionPanel(i, 86 + i * 160, 80, 148, 110, HAND_NAME[id], (X, Y) => { text(`Lv${lv}  >  Lv${lv + 1}`, X + 74, Y + 40, 12, '#fff'); text(`+${tune[`h_${id}_lvpts`]} points  +${tune[`h_${id}_lvmult`]} Mult`, X + 74, Y + 66, 10, '#ffb070'); }, () => campPick(i), String(i + 1)); });
-    drawItemsBottom(false);
+      optionPanel(i, 12, 80 + i * 100, 336, 90, HAND_NAME[id], (X, Y) => { text(`Lv${lv}  >  Lv${lv + 1}`, X + 168, Y + 42, 12, '#fff'); text(`+${tune[`h_${id}_lvpts`]} points  +${tune[`h_${id}_lvmult`]} Mult`, X + 168, Y + 66, 10, '#ffb070'); }, () => campPick(i), String(i + 1)); });
+    drawStatusPanel(false, null);
   } else if (md === 'relic') {
     roomHeader('Reliquary', 'Take one artifact for free');
-    state.relic.offers.forEach((it, i) => { const x = 60 + i * 176;
-      optionPanel(i, x, 60, 164, 150, it.name, (X, Y) => { drawMask(it.sh, X + 70, Y + 26, 3, it.c[0], it.c[1]); text(RAR[it.rar], X + 82, Y + 60, 8, RAR_COL[it.rar], 'center', true, false); para(it.desc(), X + 82, Y + 76, 148, 9, '#e8dcc4', 11, 'center'); text('Free', X + 82, Y + 136, 12, '#70e070'); }, () => relicPick(i), String(i + 1), { edge: RAR_COL[it.rar] });
-    });
-    button(240, 222, 160, 26, 'Leave it', toMap, { key: 'Enter', col: '#4a3038' });
-    drawItemsBottom(true);
+    state.relic.offers.forEach((it, i) => itemRow(i, 70 + i * 104, it, 'Free', '#70e070', () => relicPick(i)));
+    button(12, 392, 336, 40, 'Leave it', toMap, { key: 'Enter', col: '#4a3038', size: 13 });
+    drawStatusPanel(true, null);
   } else if (md === 'cache') {
     roomHeader('Treasure', 'A forgotten hoard');
-    drawMask('gold', 292, 90, 8, '#c8901a', '#ffd050'); text(`+$${state.cache.g}`, 320, 170, 22, '#ffd050');
-    button(240, 210, 160, 28, 'Take it', toMap, { key: 'Enter' });
-    drawItemsBottom(false);
+    drawMask('gold', W / 2 - 28, 150, 8, '#c8901a', '#ffd050'); text(`+$${state.cache.g}`, W / 2, 240, 22, '#ffd050');
+    button(70, 290, 220, 40, 'Take it', toMap, { key: 'Enter', size: 13 });
+    drawStatusPanel(false, null);
   } else if (md === 'altar') {
     const A = state.altar;
     if (A.picking) {
-      roomHeader('Card Altar', `Remove a card for $${tune.altarRemoveCost}  (Esc to go back)`);
+      roomHeader('Card Altar', `Tap a card to remove it for $${tune.altarRemoveCost}`);
       const sorted = state.deck.slice().sort((a, b) => SUITS.indexOf(a.s) - SUITS.indexOf(b.s) || a.r - b.r);
-      sorted.forEach((c, i) => { const col = i % 15, row = Math.floor(i / 15); const x = 22 + col * 40, y = 60 + row * 54; if (y > 300) return;
-        drawCard(c, x, y - (hot(x, y, CW, CH) ? 3 : 0)); reg(x, y, CW, CH, () => altarRemove(c), cardTip(c) + '. Click to remove it.'); });
-      button(250, 322, 140, 24, 'Back', () => { A.picking = false; }, { key: 'Esc', col: '#4a3038' });
+      sorted.forEach((c, i) => { const col = i % 8, row = Math.floor(i / 8); const x = 12 + col * 42, y = 66 + row * 52; if (y > 520) return;
+        drawCard(c, x, y); reg(x, y, CW, CH, () => altarRemove(c), cardTip(c) + '. Tap to remove it.'); });
+      button(70, 588, 220, 38, 'Back', () => { A.picking = false; }, { key: 'Esc', col: '#4a3038', size: 13 });
     } else {
-      roomHeader('Card Altar', `Change your deck for gold   ·   Deck: ${state.deck.length} cards`);
-      A.offers.forEach((o, i) => { const x = 22 + i * 152, y = 64;
+      roomHeader('Card Altar', `Change your deck for gold. Deck: ${state.deck.length} cards`);
+      A.offers.forEach((o, i) => { const y = 70 + i * 92;
         const title = o.kind === 'add' ? 'Add a card' : o.kind === 'enh' ? `${ENH[o.enh].name}` : 'Remove a card';
-        optionPanel(i, x, y, 142, 170, o.done ? 'Done' : title, (X, Y) => {
-          if (o.kind === 'add') { drawCard(o.card, X + 54, Y + 28); text(o.card.enh ? ENH[o.card.enh].name : 'Plain', X + 71, Y + 92, 9, o.card.enh ? ENH[o.card.enh].col : '#c8b498'); para(o.card.enh ? ENH[o.card.enh].desc() : 'A new card for your deck', X + 71, Y + 108, 128, 8, '#e0d4c0', 10, 'center'); }
-          else if (o.kind === 'enh') { drawCard(o.card, X + 30, Y + 28); text('>', X + 71, Y + 52, 12, '#fff'); drawCard({ ...o.card, enh: o.enh, fog: false }, X + 78, Y + 28); para(ENH[o.enh].desc(), X + 71, Y + 96, 128, 8, '#e0d4c0', 10, 'center'); }
-          else { drawMask('altar', X + 57, Y + 32, 4, '#4aa0d0', '#e8dcc4'); para('Pick any card to remove. A leaner deck draws your best hands more often.', X + 71, Y + 96, 128, 8, '#e0d4c0', 10, 'center'); }
-          text(o.done ? '' : `$${o.cost}`, X + 71, Y + 156, 12, state.gold >= o.cost ? '#ffd050' : '#a05040');
-        }, () => altarBuy(i), String(i + 1), { disabled: o.done });
+        optionPanel(i, 12, y, 336, 86, o.done ? 'Done' : title, (X, Y) => {
+          if (o.kind === 'add') { drawCard(o.card, X + 14, Y + 26); text(o.card.enh ? ENH[o.card.enh].name : 'Plain', X + 64, Y + 40, 9, o.card.enh ? ENH[o.card.enh].col : '#c8b498', 'left'); para(o.card.enh ? ENH[o.card.enh].desc() : 'A new card for your deck', X + 64, Y + 56, 200, 9, '#e0d4c0', 11); }
+          else if (o.kind === 'enh') { drawCard(o.card, X + 10, Y + 26); text('>', X + 52, Y + 50, 12, '#fff'); drawCard({ ...o.card, enh: o.enh, fog: false }, X + 60, Y + 26); para(ENH[o.enh].desc(), X + 104, Y + 44, 160, 9, '#e0d4c0', 11); }
+          else { drawMask('altar', X + 14, Y + 30, 4, '#4aa0d0', '#e8dcc4'); para('Pick any card to remove. A leaner deck draws your best hands more often.', X + 64, Y + 40, 200, 9, '#e0d4c0', 11); }
+          text(o.done ? '' : `$${o.cost}`, X + 324, Y + 70, 13, state.gold >= o.cost ? '#ffd050' : '#a05040', 'right');
+        }, () => altarBuy(i), String(i + 1), { disabled: o.done, titleX: 64 });
       });
-      button(240, 246, 160, 26, 'Leave', toMap, { key: 'Enter', col: '#4a3038' });
+      button(12, 442, 336, 40, 'Leave', toMap, { key: 'Enter', col: '#4a3038', size: 13 });
     }
-    if (!A.picking) drawItemsBottom(false);
+    if (!A.picking) drawStatusPanel(false, null);
   }
-}
-function drawItemsBottom(sellable) {
-  panel(150, 282, 340, 72);
-  text('HP', 160, 294, 9, '#ff8a7a', 'left'); text(`${state.hp}/${state.maxHp}`, 296, 294, 9, '#fff', 'right'); bar(160, 302, 136, 7, state.hp / state.maxHp, '#30a040');
-  drawMask('coin', 160, 318, 2, '#c8901a', '#ffd050'); text(`$${state.gold}`, 174, 323, 12, '#ffd050', 'left');
-  text(sellable ? 'Click an item to sell it' : 'Your items', 160, 342, 8, '#a89880', 'left', true, false);
-  for (let i = 0; i < tune.itemSlots && i < 4; i++) { const x = 312 + i * 42, y = 290, it = state.items[i];
-    rect(x, y, 36, 36, '#0a060c'); rect(x + 2, y + 2, 32, 32, '#22181e');
-    if (it) { const d = ITEM[it.id], v = Math.floor(itemCost(d) * tune.sellPct / 100); rect(x + 2, y + 2, 32, 2, RAR_COL[d.rar]); drawItemIcon(it, x + 6, y + 6);
-      reg(x, y, 36, 36, sellable ? () => sellItem(i) : null, `${d.name}: ${d.desc()}${sellable ? `. Click to sell for $${v}` : ''}`); } }
 }
 
 // ---- Loop: fixed step, frame time clamped ---------------------------------------------
@@ -1322,6 +1365,7 @@ function step() {
   if (pressed('KeyM')) { setMuted(!muted); hit.delete('KeyM'); }
   if (clicks.length) { const c = clicks.shift(); clicks.length = 0;
     for (let i = ui.length - 1; i >= 0; i--) { const b = ui[i]; if (c.x >= b.x && c.x < b.x + b.w && c.y >= b.y && c.y < b.y + b.h) { if (b.act) { b.act(); ui = []; } break; } } }
+  if (state && state.trans && (state.trans.t += STEP) > state.trans.dur) state.trans = null;
   scenes[scene].update(STEP); hit.clear();
 }
 let last, acc = 0, ALPHA = 1;
@@ -1334,7 +1378,7 @@ function tick() {
 }
 function drawFrame() {
   ui = []; ctx.setTransform(SCALE, 0, 0, SCALE, 0, 0); ctx.imageSmoothingEnabled = false;
-  clear('#07050a'); scenes[scene].draw(); drawTooltip();
+  clear('#07050a'); scenes[scene].draw(); drawTransition(); drawTooltip();
   if (crt) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(crt, 0, 0); ctx.setTransform(SCALE, 0, 0, SCALE, 0, 0); }
 }
 function frame() { tick(); requestAnimationFrame(frame); }
@@ -1360,3 +1404,5 @@ scene = params.get('scene') || 'title';
 last = clock.now();
 if (manual) drawFrame();
 else { requestAnimationFrame(frame); setInterval(timer, 50); }
+
+try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch { /* not offered */ }

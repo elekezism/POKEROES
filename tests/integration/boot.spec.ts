@@ -46,3 +46,41 @@ test('a scripted throw damages the first monster, and the same seed repeats it e
   expect(first.hpAfter).toBeLessThan(first.hpBefore);
   expect(await run()).toEqual(first);
 });
+
+test('a run in a fight survives a page reload and continues where it was', async ({ page }) => {
+  await open(page, 'manual=1&seed=7');
+  const before = await page.evaluate(() => {
+    const g = window.game!;
+    for (const k of ['Enter', 'Enter', 'Enter']) { g.press(k); g.step(); }
+    g.step(5);
+    const s = g.state as { mode: string; hp: number; fight: { mon: { hp: number }; slots: ({ r: number } | null)[] } };
+    return { mode: s.mode, hp: s.hp, mon: s.fight.mon.hp, hand: s.fight.slots.map(c => (c ? c.r : 0)) };
+  });
+  await page.reload();
+  await expect.poll(() => page.evaluate(() => typeof window.game?.step)).toBe('function');
+  const after = await page.evaluate(() => {
+    const g = window.game!;
+    g.step(2); g.press('KeyC'); g.step(5);
+    const s = g.state as { mode: string; hp: number; fight: { mon: { hp: number }; slots: ({ r: number } | null)[] } };
+    return { scene: g.scene, mode: s.mode, hp: s.hp, mon: s.fight.mon.hp, hand: s.fight.slots.map(c => (c ? c.r : 0)) };
+  });
+  expect(after.scene).toBe('play');
+  expect({ mode: after.mode, hp: after.hp, mon: after.mon, hand: after.hand }).toEqual(before);
+});
+
+test('the same seed repeats a scripted throw exactly', async ({ page }) => {
+  async function run(): Promise<unknown> {
+    await open(page, 'manual=1&seed=7');
+    return page.evaluate(() => {
+      const g = window.game!;
+      for (const k of ['Enter', 'Enter', 'Enter']) { g.press(k); g.step(); }
+      g.step(5);
+      for (const k of ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Space']) { g.press(k); g.step(); }
+      g.step(300);
+      const s = g.state as { mode: string; hp: number; fight: { mon: { hp: number } } | null };
+      return { mode: s.mode, hp: s.hp, mon: s.fight ? s.fight.mon.hp : 0 };
+    });
+  }
+  const first = await run();
+  expect(await run()).toEqual(first);
+});
