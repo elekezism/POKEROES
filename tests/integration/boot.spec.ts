@@ -32,6 +32,7 @@ test('a scripted throw damages the first monster, and the same seed repeats it e
       const g = window.game!;
       const s = () => g.state as { mode: string; fight: { mon: { hp: number }; slots: ({ r: number } | null)[] } };
       for (const k of ['Enter', 'Enter', 'Enter']) { g.press(k); g.step(); }
+      g.step(5); // the room's entry effect plays before the fight shows
       const hpBefore = s().fight.mon.hp;
       const hand = s().fight.slots.map(c => (c ? c.r : 0));
       for (const k of ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Space']) { g.press(k); g.step(); }

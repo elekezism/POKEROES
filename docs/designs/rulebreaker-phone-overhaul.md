@@ -55,6 +55,20 @@ is built.
     Hell exists.
 *   **View (M4):** the screen keeps drawing the previous state until the effects have played.
 
+## Round log
+
+| Round | State | Evidence |
+| :--- | :--- | :--- |
+| 0 Grow and deploy setup | Done 2026-11-30 | `production/qa/evidence/grow-rulebreaker-bosses/grow.md`; offline phone build checked in headless Edge (`production/qa/evidence/round0-phone-offline.png`) |
+| 1 Rules split, seeds, bot, baseline | Done 2026-11-30 | `production/qa/bot/round-1-normal-baseline.md`: greedy bot 94.0% (90.7% to 96.2%) on Normal, against a 15% to 25% target; random bot 0.3% |
+
+Round 1 notes:
+*   The rules live in `src/game/engine.ts` behind `step(tune, state, action) -> { state, events }`. The view keeps drawing its own copy of the run until a step's events have played.
+*   Each run draws from six seeded streams (`src/game/rng.ts`). The seed comes from a random per-device base and a run counter in `rb.profile`, or from `?seed=` for checks.
+*   The bot (`npm run bot`) played 600 runs in 26 seconds.
+*   The bot found an altar bug carried over from the prototype: removing a card that another offer would enhance. It is fixed.
+*   Round 2 is a numbers-only retune against this baseline. The game is far too easy for a player with no plan.
+
 ## Overview
 
 Rulebreaker Bosses is a roguelite where you throw poker hands at dungeon monsters. Each monster

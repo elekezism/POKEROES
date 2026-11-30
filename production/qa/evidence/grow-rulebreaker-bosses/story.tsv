@@ -1,0 +1,179 @@
+browser	/c/Program Files (x86)/Microsoft/Edge/Application/msedge.exe
+time	2026-11-30 17:57:25
+render	cheap
+ua	HeadlessChrome/158.0.0.0
+scene	0	title
+state	0	title	{"t":0,"score":0,"gained":"","mode":"title","items":[],"counters":{},"popups":[],"parts":[],"shake":0,"sel":0,"levelsOpen":false,"banner":null}
+scene	1	select
+state	1	select	{"t":0.02,"score":0,"gained":"","mode":"title","items":[],"counters":{},"popups":[],"parts":[],"shake":0,"sel":0,"levelsOpen":false,"banner":null}
+saved	4	localstorage	rb.profile
+scene	5	play
+state	5	play	{"t":0.08,"score":0,"gained":"","mode":"map","items":[],"counters":{},"popups":[],"parts":[],"shake":0,"sel":0,"levelsOpen":false,"banner":{"text":"The Gnawing Crypt","sub":"Map 1 of 3: choose a room"
+playinput	8	Enter
+console	6821	[ProtocolLaunch] handler constructed; wiring port events.
+frame	3481	1628f848
+frame	3482	d9f4b2d
+frame	3483	140964ae
+frame	3484	fa16b15b
+frame	3485	4b2eaf0f
+frame	3486	dac98659
+frame	3487	d4f7f3a1
+frame	3488	320d1ffb
+frame	3489	70a239b2
+frame	3490	18cb0ed1
+frame	3491	fec64630
+frame	3492	5d678660
+frame	3493	912792f4
+frame	3494	ec09a90b
+frame	3495	eddadd0d
+frame	3496	4c6cbdcf
+frame	3497	c7991f58
+frame	3498	d9120c3a
+frame	3499	be4e7300
+frame	3500	da5ec7ab
+frame	3501	629ec772
+frame	3502	9d4131b7
+frame	3503	93c243e3
+frame	3504	ffb561bc
+frame	3505	56901058
+frame	3506	75a1aac5
+frame	3507	4744b54b
+frame	3508	c582d522
+frame	3509	d60f497e
+frame	3510	98da8b0
+frame	3511	5b2d54f5
+frame	3512	94e1bec0
+frame	3513	bbe40c5
+frame	3514	6ad2897e
+frame	3515	654e6ee4
+frame	3516	62cc58ce
+frame	3517	b6710beb
+frame	3518	3c1d74f4
+frame	3519	286ea3f0
+frame	3520	d0de907a
+frame	3521	79dd2f47
+frame	3522	d7bf94f9
+frame	3523	36d6d537
+frame	3524	30eb8dc8
+frame	3525	96f0a584
+frame	3526	bb94904
+frame	3527	8eb16be6
+frame	3528	19937379
+frame	3529	3c3a3214
+frame	3530	f2897146
+frame	3531	f6ea82e9
+frame	3532	e808cd7
+frame	3533	81efaa80
+frame	3534	468cf9a2
+frame	3535	da64161b
+frame	3536	fc18ec60
+frame	3537	941773a1
+frame	3538	3d9df388
+frame	3539	6d024ec3
+frame	3540	ed26dad9
+frame	3541	747d593
+frame	3542	b8beedf1
+frame	3543	942cae9a
+frame	3544	b1ad2fbc
+frame	3545	1a30bb11
+frame	3546	feeb3272
+frame	3547	3a7d0bdd
+frame	3548	aee6e282
+frame	3549	f62fbec9
+frame	3550	11c8510b
+frame	3551	ee755327
+frame	3552	eca1ff91
+frame	3553	d3cb7275
+frame	3554	8dac43fb
+frame	3555	3694b3b3
+frame	3556	8dd79b1
+frame	3557	953c18ca
+frame	3558	6f64699a
+frame	3559	8014a72
+frame	3560	23dd9f26
+frame	3561	b394695c
+frame	3562	390a74da
+frame	3563	fc0d4535
+frame	3564	94660989
+frame	3565	4ac79df7
+frame	3566	4f2bd84a
+frame	3567	aee8690b
+frame	3568	c54c15f4
+frame	3569	70fad5b8
+frame	3570	17f3e5db
+frame	3571	9d0c46c3
+frame	3572	20659336
+frame	3573	48c84c49
+frame	3574	cda40128
+frame	3575	d874cd1e
+frame	3576	ed139a92
+frame	3577	503fe4f1
+frame	3578	f667db08
+frame	3579	58de02c
+frame	3580	43ddccc5
+frame	3581	8de0654f
+frame	3582	ad0ca58c
+frame	3583	e0039fdf
+frame	3584	4644559
+frame	3585	5aee2394
+frame	3586	eb0565f1
+frame	3587	89f1a754
+frame	3588	e2987325
+frame	3589	34d11c30
+frame	3590	afce2e46
+frame	3591	c8e177b3
+frame	3592	66d31cb2
+frame	3593	70e120a2
+frame	3594	f215da88
+frame	3595	88f0a114
+frame	3596	c7192ac1
+frame	3597	cf606cbf
+frame	3598	90c8ff1
+frame	3599	1cd354d0
+frame	3600	7dfd211c
+state	3600	play	{"t":60,"score":48,"gained":"","mode":"fight","items":[],"counters":{},"popups":[],"parts":[],"shake":0,"sel":0,"levelsOpen":false,"banner":null,"fight":{"mon":{"flash":0,"lunge":0,"dying":0,"shownHp"
+digits	log	10px Bahnschrift, "DIN Alternate", "Segoe UI", "Helvetica Neue", Arial, sans-serif	proportional	3
+digits	log	600 13px Bahnschrift, "DIN Alternate", "Segoe UI", "Helvetica Neue", Arial, sans-serif	proportional	3
+digits	log	600 9px Bahnschrift, "DIN Alternate", "Segoe UI", "Helvetica Neue", Arial, sans-serif	proportional	2
+digits	log	600 10px Bahnschrift, "DIN Alternate", "Segoe UI", "Helvetica Neue", Arial, sans-serif	proportional	3
+digits	log	9px Bahnschrift, "DIN Alternate", "Segoe UI", "Helvetica Neue", Arial, sans-serif	proportional	2
+digits	log	8px Bahnschrift, "DIN Alternate", "Segoe UI", "Helvetica Neue", Arial, sans-serif	proportional	2
+digits	log	600 12px Bahnschrift, "DIN Alternate", "Segoe UI", "Helvetica Neue", Arial, sans-serif	proportional	3
+digits	log	600 11px Bahnschrift, "DIN Alternate", "Segoe UI", "Helvetica Neue", Arial, sans-serif	proportional	2
+digits	log	bold 11px "Palatino Linotype", "Book Antiqua", Georgia, serif	tabular	0
+digits	log	600 12px "Palatino Linotype", "Book Antiqua", Georgia, serif	tabular	0
+digits	log	600 23.207px Bahnschrift, "DIN Alternate", "Segoe UI", "Helvetica Neue", Arial, sans-serif	proportional	5
+digits	log	600 16px Bahnschrift, "DIN Alternate", "Segoe UI", "Helvetica Neue", Arial, sans-serif	proportional	4
+digits	log	600 23.3959px Bahnschrift, "DIN Alternate", "Segoe UI", "Helvetica Neue", Arial, sans-serif	proportional	5
+digits	log	600 22.7712px Bahnschrift, "DIN Alternate", "Segoe UI", "Helvetica Neue", Arial, sans-serif	proportional	5
+loop	log	none	no loop() step was marked
+first	log	none	no state.beat
+pressure	none	the game set no number state.margin in play
+steptime	3600	0.010	4.400
+frametime	60	3.5	91.3	60	1	1
+done	3600	play	stop	60.0	1794
+measured	1280x720
+text	play	canvas	1121,128,1131,146	36.0	6.69	inside	1
+text	play	canvas	42,33,156,53	42.0	14.61	inside	Gnawer
+text	play	canvas	534,74,586,90	24.0	15.58	inside	22 / 45
+text	play	canvas	40,110,344,128	27.0	7.24	inside	Attacks after your next throw for 5
+text	play	canvas	58,132,102,146	24.0	8.71	inside	Leech
+text	play	canvas	118,132,336,150	24.0	10.72	inside	Heals itself when it hits you
+text	play	canvas	1036,17,1262,35	24.0	3.02	inside	The Gnawing Crypt  ·  room 1
+text	play	canvas	377,479,889,497	24.0	9.34	inside	Raise up to 5 cards. Throw them, or discard and draw new one
+text	play	canvas	540,557,546,567	18.0	11.76	inside	D
+text	play	canvas	390,552,496,574	30.0	3.17	inside	Discard (3)
+text	play	canvas	862,557,898,569	18.0	11.76	inside	Space
+text	play	canvas	689,554,761,572	36.0	3.17	inside	Throw
+text	play	canvas	946,410,970,424	27.0	8.20	inside	HP
+text	play	canvas	1198,408,1256,426	27.0	18.44	inside	50 / 70
+text	play	canvas	946,468,994,482	27.0	11.48	inside	Items
+text	play	canvas	1232,467,1254,483	24.0	6.68	inside	0/4
+text	play	canvas	972,574,994,594	30.0	12.85	inside	$4
+text	play	canvas	1082,577,1164,591	24.0	10.52	inside	Discards 3
+text	play	canvas	946,617,1006,631	24.0	9.32	inside	Deck 25
+text	play	canvas	946,645,1008,659	24.0	9.34	inside	Used 19
+text	play	canvas	946,679,1038,691	24.0	4.54	inside	L: hand levels
+screen	3600	play	4630a4e5	drawn
+uncaught	0
+shot	/e/game-studio/production/qa/evidence/grow-rulebreaker-bosses/story.png	338412

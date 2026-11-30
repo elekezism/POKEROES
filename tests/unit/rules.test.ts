@@ -11,7 +11,7 @@ const tune: Record<string, number> = Object.fromEntries(
 
 let id = 0;
 /** A card factory: rank and suit, everything else neutral. */
-const card = (r: number, s: Suit): Card => ({ id: ++id, r, s, enh: null, x: 0, y: 0, rot: 0, fog: false });
+const card = (r: number, s: Suit): Card => ({ id: ++id, r, s, enh: null, fog: false });
 
 describe('evaluate', () => {
   it('scores only the pair inside a five-card throw', () => {

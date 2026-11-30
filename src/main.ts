@@ -5,7 +5,10 @@ import '../assets/monsters.js';
 import '../assets/backdrop.js';
 import { CONFIG, tune } from './config';
 import { params, manual, clock, seedFrom, audioContext, install } from './hook';
-import { HAND_IDS, HAND_NAME, rankLabel, cardPts, isFace, fmt, evaluate, handMult as handMultOf, handPts as handPtsOf } from './game/hands';
+import { HAND_IDS, HAND_NAME, rankLabel, cardPts, isFace, fmt, handMult as handMultOf, handPts as handPtsOf } from './game/hands';
+import { HEROES as ENGINE_HEROES, ITEM_IDS as ENGINE_ITEM_IDS, ITEM_RARITY as ENGINE_ITEM_RARITY, SUITS as ENGINE_SUITS } from './game/data';
+import { newRun as engineNewRun, step as engineStep, reachable as engineReachable, scoreThrow as engineScoreThrow, heroBonus as engineHeroBonus, itemCost as engineItemCost } from './game/engine';
+import { hashSeed } from './game/rng';
 // The game: the one-shot's script, carried over as it was. The grow step splits it
 // by what the code does and moves it to TypeScript.
 
@@ -22,13 +25,6 @@ const TITLE = 'Rulebreaker Bosses';
 const CONTROLS = ['Mouse: pick cards, rooms and buttons', '1-8: raise a card   D: discard   Space: throw',
   'L: hand levels   M: mute'];
 const CHEAP = params.get('render') === 'cheap';
-let seed;
-function rng() { // mulberry32; every gameplay random call reads this, never Math.random
-  seed = (seed + 0x6D2B79F5) | 0;
-  let t = Math.imul(seed ^ (seed >>> 15), seed | 1);
-  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-}
 let vseed = 7; // visual-only randomness (sparks, shake, brick texture), never gameplay
 function vr() { vseed = (Math.imul(vseed, 1664525) + 1013904223) >>> 0; return vseed / 4294967296; }
 const events = [];
@@ -480,8 +476,8 @@ function drawTorches(t, list = TORCHES) {
   }
 }
 
-// ---- Game data -------------------------------------------------------------------------
-const SUITS = ['S', 'H', 'D', 'C'];
+// ---- View data: names, descriptions and colours. The rules and numbers live in src/game/. ----
+const SUITS = ENGINE_SUITS;
 const SUIT_NAME = { S: 'Spades', H: 'Hearts', D: 'Diamonds', C: 'Clubs' };
 const SUIT_COL = { S: '#2a2438', H: '#b02028', D: '#c8401c', C: '#24403a' };
 const handMult = (id, lv) => handMultOf(tune, id, lv);
@@ -492,16 +488,15 @@ const ENH = {
   crystal: { name: 'Crystal', col: '#9ad8f0', desc: () => `x${tune.enh_crystal} Mult when scored, ${tune.enh_crystalBreak}% to shatter` },
   gilded: { name: 'Gilded', col: '#e0b030', desc: () => `+$${tune.enh_gilded} when scored` },
 };
-const ENH_IDS = Object.keys(ENH);
-
-const HEROES = [
-  { id: 'knight', title: 'The Knight', bonus: { pair: 'knight_pair', twopair: 'knight_twopair' }, ability: 'Bulwark', desc: () => `Monster hits deal ${tune.knight_block}% less damage.` },
-  { id: 'rogue', title: 'The Rogue', bonus: { straight: 'rogue_straight' }, ability: 'Ambush', desc: () => `First throw of each fight deals x${tune.rogue_ambush} damage.` },
-  { id: 'witch', title: 'The Witch', bonus: { flush: 'witch_flush' }, ability: 'Hexcraft', desc: () => `Each discard adds +${tune.witch_hex} points to your next throw.` },
-  { id: 'brute', title: 'The Brute', bonus: { three: 'brute_three', four: 'brute_four' }, ability: 'Bloodrage', desc: () => `+1 Mult for every ${tune.brute_rage} HP missing.` },
-  { id: 'gambler', title: 'The Gambler', bonus: { high: 'gambler_high', full: 'gambler_full' }, ability: 'Loaded Dice', desc: () => `${tune.gambler_chance}% chance a throw's Mult is x${tune.gambler_x}.` },
-];
-const heroBonus = type => { const k = state.hero.bonus[type]; return k ? tune[k] : 0; };
+const HERO_TEXT = {
+  knight: { title: 'The Knight', ability: 'Bulwark', desc: () => `Monster hits deal ${tune.knight_block}% less damage.` },
+  rogue: { title: 'The Rogue', ability: 'Ambush', desc: () => `First throw of each fight deals x${tune.rogue_ambush} damage.` },
+  witch: { title: 'The Witch', ability: 'Hexcraft', desc: () => `Each discard adds +${tune.witch_hex} points to your next throw.` },
+  brute: { title: 'The Brute', ability: 'Bloodrage', desc: () => `+1 Mult for every ${tune.brute_rage} HP missing.` },
+  gambler: { title: 'The Gambler', ability: 'Loaded Dice', desc: () => `${tune.gambler_chance}% chance a throw's Mult is x${tune.gambler_x}.` },
+};
+const HEROES = ENGINE_HEROES.map(h => ({ id: h.id, bonus: h.bonus, ...HERO_TEXT[h.id] }));
+const heroBonus = type => engineHeroBonus(tune, state.hero.id, type);
 
 const RULES = {
   deadSuit: { name: 'Dead Suit', desc: r => `${SUIT_NAME[r.suit]} score 0 points` },
@@ -518,82 +513,139 @@ const RULES = {
   noRepeat: { name: 'Echo', desc: () => 'Repeating your last hand type deals 0' },
   chaos: { name: 'Rulebreaker', desc: () => 'Takes a new rule every turn' },
 };
-const POOL_MILD = ['deadSuit', 'thorns', 'leech', 'armor'];
-const POOL_MED = ['faceless', 'fog', 'cramped', 'clumsy', 'spite'];
-const POOL_HARSH = ['weary', 'greedy', 'noRepeat'];
-const MAPS = [
-  { name: 'The Gnawing Crypt', kinds: ['gnawer', 'bat', 'slime', 'skeleton'], elites: ['ogre'], boss: 'warden' },
-  { name: 'The Webbed Deep', kinds: ['spider', 'ghoul', 'skeleton', 'bat'], elites: ['ogre', 'golem'], boss: 'matron' },
-  { name: 'The Ashen Throne', kinds: ['wraith', 'hound', 'spider', 'ghoul'], elites: ['golem', 'ogre'], boss: 'wyrm' },
-];
-const BOSS_RULES = { warden: ['armor', 'fog'], matron: ['noRepeat', 'leech'], wyrm: ['chaos', 'spite'] };
+const MAPS = [{ name: 'The Gnawing Crypt' }, { name: 'The Webbed Deep' }, { name: 'The Ashen Throne' }];
 
 const RAR = ['Common', 'Uncommon', 'Rare'];
 const RAR_COL = ['#a8a090', '#5ab0e0', '#e0a030'];
-const ITEMS = [
-  { id: 'whetstone', name: 'Whetstone', sh: 'blade', c: ['#a8b0c0', '#6a4a2a'], rar: 0, desc: () => `+${tune.it_whetstone} Mult` },
-  { id: 'fangs', name: 'Pair of Fangs', sh: 'fang', c: ['#e8e0c8', '#a02020'], rar: 0, desc: () => `+${tune.it_fangs} Mult if the hand contains a Pair` },
-  { id: 'twin', name: 'Twin Daggers', sh: 'blade', c: ['#d0d4e0', '#3a6a9a'], rar: 0, desc: () => `+${tune.it_twin} Mult if the hand contains Two Pair` },
-  { id: 'trinity', name: 'Trinity Skull', sh: 'skull', c: ['#e8e0c8', '#a02020'], rar: 1, desc: () => `x${tune.it_trinity} Mult if the hand contains Three of a Kind` },
-  { id: 'ladder', name: 'Bone Ladder', sh: 'ladder', c: ['#e8e0c8', '#8a8270'], rar: 1, desc: () => `x${tune.it_ladder} Mult if the hand contains a Straight` },
-  { id: 'tide', name: 'Tide Charm', sh: 'drop', c: ['#3a8ad0', '#a8e0ff'], rar: 1, desc: () => `x${tune.it_tide} Mult if the hand contains a Flush` },
-  { id: 'facepaint', name: 'War Paint', sh: 'mask', c: ['#d0c0a0', '#a02020'], rar: 0, desc: () => `Face cards score +${tune.it_face} points` },
-  { id: 'ace', name: 'Ace Pendant', sh: 'pendant', c: ['#d0a040', '#a02030'], rar: 1, desc: () => `Aces score +${tune.it_acePts} points and +${tune.it_aceMult} Mult` },
-  { id: 'ringH', name: 'Blood Ring', sh: 'ring', c: ['#c8a040', '#d02030'], rar: 0, desc: () => `Scored Hearts give +${tune.it_ring} Mult` },
-  { id: 'ringD', name: 'Ember Ring', sh: 'ring', c: ['#c8a040', '#e08020'], rar: 0, desc: () => `Scored Diamonds give +${tune.it_ring} Mult` },
-  { id: 'ringS', name: 'Night Ring', sh: 'ring', c: ['#c8a040', '#6a70a8'], rar: 0, desc: () => `Scored Spades give +${tune.it_ring} Mult` },
-  { id: 'ringC', name: 'Moss Ring', sh: 'ring', c: ['#c8a040', '#3a9a4a'], rar: 0, desc: () => `Scored Clubs give +${tune.it_ring} Mult` },
-  { id: 'scatter', name: 'Scattershot', sh: 'arrow', c: ['#c8ccd4', '#a02020'], rar: 2, desc: () => 'Every thrown card scores, not only the hand' },
-  { id: 'glove', name: 'Four-Fingered Glove', sh: 'glove', c: ['#8a5a3a', '#d0a040'], rar: 1, desc: () => 'Straights and Flushes need only 4 cards' },
-  { id: 'lowblow', name: 'Low Blow', sh: 'fist', c: ['#b07a52', '#5a3a22'], rar: 1, desc: () => 'Scored 2s, 3s, 4s and 5s score twice' },
-  { id: 'mirror', name: 'Mirror Shard', sh: 'shard', c: ['#b8d8f0', '#ffffff'], rar: 1, desc: () => 'The first scored card scores 3 times' },
-  { id: 'purse', name: 'Coin Purse', sh: 'purse', c: ['#8a5a3a', '#d0a040'], rar: 0, desc: () => `+$${tune.it_purse} after each kill` },
-  { id: 'hoard', name: 'Hoard Idol', sh: 'idol', c: ['#d0a040', '#ff4030'], rar: 1, desc: () => `+1 Mult for every $${tune.it_hoard} you hold` },
-  { id: 'vamp', name: 'Vampire Tooth', sh: 'tooth', c: ['#e8e0c8', '#a02020'], rar: 1, desc: () => `Heal ${tune.it_vamp}% of damage dealt (up to ${tune.it_vampMax})` },
-  { id: 'ironskin', name: 'Iron Skin', sh: 'shield', c: ['#8a96a8', '#4a5262'], rar: 0, desc: () => `Monster hits deal ${tune.it_iron} less damage` },
-  { id: 'hourglass', name: 'Hourglass', sh: 'hourglass', c: ['#6a4a2a', '#e0c070'], rar: 1, desc: () => 'Monsters attack 1 turn later' },
-  { id: 'lastbreath', name: 'Last Breath', sh: 'heart', c: ['#a02030', '#ff8080'], rar: 1, desc: () => `x${tune.it_last} Mult while below ${tune.it_lastPct}% HP` },
-  { id: 'glasseye', name: 'Glass Eye', sh: 'eye', c: ['#e8e8f0', '#3a8ad0'], rar: 1, desc: () => `x${tune.it_eye} Mult` },
-  { id: 'hunter', name: "Hunter's Mark", sh: 'mark', c: ['#a02020', '#e8e0c8'], rar: 1, desc: () => `+${tune.it_hunter} Mult per kill since you took it (now +${counter('hunter')})` },
-  { id: 'grudge', name: 'Grudge Stone', sh: 'stone', c: ['#5a5a6a', '#ff4030'], rar: 1, desc: () => `+${tune.it_grudge} Mult per hit you take (now +${counter('grudge')})` },
-  { id: 'die', name: "Gambler's Die", sh: 'die', c: ['#e8e0c8', '#1a1a1a'], rar: 0, desc: () => `${tune.it_dieChance}% chance: x${tune.it_dieX} Mult` },
-  { id: 'pocket', name: 'Extra Pocket', sh: 'bag', c: ['#6a4a2a', '#d0a040'], rar: 1, desc: () => '+1 discard each turn' },
-  { id: 'bighands', name: 'Big Hands', sh: 'glove', c: ['#b07a52', '#e0b088'], rar: 2, desc: () => '+1 hand size' },
-  { id: 'thornmail', name: 'Thorn Mail', sh: 'thorn', c: ['#3a6a3a', '#8ad07a'], rar: 0, desc: () => `When hit, deal ${tune.it_thorn} x map number damage back` },
-  { id: 'nullstone', name: 'Nullstone', sh: 'stone', c: ['#2a2a3a', '#8ae8ff'], rar: 2, desc: () => 'Monster rules are ignored on your first throw each fight' },
-];
+const ITEM_LOOK = {
+  whetstone: ['Whetstone', 'blade', ['#a8b0c0', '#6a4a2a'], () => `+${tune.it_whetstone} Mult`],
+  fangs: ['Pair of Fangs', 'fang', ['#e8e0c8', '#a02020'], () => `+${tune.it_fangs} Mult if the hand contains a Pair`],
+  twin: ['Twin Daggers', 'blade', ['#d0d4e0', '#3a6a9a'], () => `+${tune.it_twin} Mult if the hand contains Two Pair`],
+  trinity: ['Trinity Skull', 'skull', ['#e8e0c8', '#a02020'], () => `x${tune.it_trinity} Mult if the hand contains Three of a Kind`],
+  ladder: ['Bone Ladder', 'ladder', ['#e8e0c8', '#8a8270'], () => `x${tune.it_ladder} Mult if the hand contains a Straight`],
+  tide: ['Tide Charm', 'drop', ['#3a8ad0', '#a8e0ff'], () => `x${tune.it_tide} Mult if the hand contains a Flush`],
+  facepaint: ['War Paint', 'mask', ['#d0c0a0', '#a02020'], () => `Face cards score +${tune.it_face} points`],
+  ace: ['Ace Pendant', 'pendant', ['#d0a040', '#a02030'], () => `Aces score +${tune.it_acePts} points and +${tune.it_aceMult} Mult`],
+  ringH: ['Blood Ring', 'ring', ['#c8a040', '#d02030'], () => `Scored Hearts give +${tune.it_ring} Mult`],
+  ringD: ['Ember Ring', 'ring', ['#c8a040', '#e08020'], () => `Scored Diamonds give +${tune.it_ring} Mult`],
+  ringS: ['Night Ring', 'ring', ['#c8a040', '#6a70a8'], () => `Scored Spades give +${tune.it_ring} Mult`],
+  ringC: ['Moss Ring', 'ring', ['#c8a040', '#3a9a4a'], () => `Scored Clubs give +${tune.it_ring} Mult`],
+  scatter: ['Scattershot', 'arrow', ['#c8ccd4', '#a02020'], () => 'Every thrown card scores, not only the hand'],
+  glove: ['Four-Fingered Glove', 'glove', ['#8a5a3a', '#d0a040'], () => 'Straights and Flushes need only 4 cards'],
+  lowblow: ['Low Blow', 'fist', ['#b07a52', '#5a3a22'], () => 'Scored 2s, 3s, 4s and 5s score twice'],
+  mirror: ['Mirror Shard', 'shard', ['#b8d8f0', '#ffffff'], () => 'The first scored card scores 3 times'],
+  purse: ['Coin Purse', 'purse', ['#8a5a3a', '#d0a040'], () => `+$${tune.it_purse} after each kill`],
+  hoard: ['Hoard Idol', 'idol', ['#d0a040', '#ff4030'], () => `+1 Mult for every $${tune.it_hoard} you hold`],
+  vamp: ['Vampire Tooth', 'tooth', ['#e8e0c8', '#a02020'], () => `Heal ${tune.it_vamp}% of damage dealt (up to ${tune.it_vampMax})`],
+  ironskin: ['Iron Skin', 'shield', ['#8a96a8', '#4a5262'], () => `Monster hits deal ${tune.it_iron} less damage`],
+  hourglass: ['Hourglass', 'hourglass', ['#6a4a2a', '#e0c070'], () => 'Monsters attack 1 turn later'],
+  lastbreath: ['Last Breath', 'heart', ['#a02030', '#ff8080'], () => `x${tune.it_last} Mult while below ${tune.it_lastPct}% HP`],
+  glasseye: ['Glass Eye', 'eye', ['#e8e8f0', '#3a8ad0'], () => `x${tune.it_eye} Mult`],
+  hunter: ["Hunter's Mark", 'mark', ['#a02020', '#e8e0c8'], () => `+${tune.it_hunter} Mult per kill since you took it (now +${counter('hunter')})`],
+  grudge: ['Grudge Stone', 'stone', ['#5a5a6a', '#ff4030'], () => `+${tune.it_grudge} Mult per hit you take (now +${counter('grudge')})`],
+  die: ["Gambler's Die", 'die', ['#e8e0c8', '#1a1a1a'], () => `${tune.it_dieChance}% chance: x${tune.it_dieX} Mult`],
+  pocket: ['Extra Pocket', 'bag', ['#6a4a2a', '#d0a040'], () => '+1 discard each turn'],
+  bighands: ['Big Hands', 'glove', ['#b07a52', '#e0b088'], () => '+1 hand size'],
+  thornmail: ['Thorn Mail', 'thorn', ['#3a6a3a', '#8ad07a'], () => `When hit, deal ${tune.it_thorn} x map number damage back`],
+  nullstone: ['Nullstone', 'stone', ['#2a2a3a', '#8ae8ff'], () => 'Monster rules are ignored on your first throw each fight'],
+};
+const ITEMS = ENGINE_ITEM_IDS.map(id => { const [name, sh, c, desc] = ITEM_LOOK[id]; return { id, name, sh, c, rar: ENGINE_ITEM_RARITY[id], desc }; });
 const ITEM = Object.fromEntries(ITEMS.map(i => [i.id, i]));
-const itemCost = it => [tune.costCommon, tune.costUncommon, tune.costRare][it.rar];
+const itemCost = it => engineItemCost(tune, it.id);
 const has = id => state.items && state.items.some(i => i.id === id);
 const counter = id => (state && state.counters && state.counters[id]) || 0;
+const handLabel = text => { const [type, lv] = text.split('|'); return `${HAND_NAME[type]} Lv${lv}`; };
 
-// ---- Cards and hands -------------------------------------------------------------------
-let cardId = 0;
-function newCard(r, s, enh = null) { return { id: ++cardId, r, s, enh, x: 0, y: 0, rot: 0, fog: false }; }
-function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
-function pick(a) { return a[Math.floor(rng() * a.length)]; }
-
-// ---- Run state -------------------------------------------------------------------------
-let scene, state;
+// ---- The run: the engine's state is the truth; the view draws a copy that catches up -------
+// The view copy (state) is synced from the engine (run) only once the effects of a step have
+// played, so the screen never shows a result before its animation (design M4).
+let scene, state, run = null;
 let tasks = [], animT = 0;
 function after(sec, fn) { tasks.push({ at: animT + sec, fn }); tasks.sort((a, b) => a.at - b.at); }
 const busy = () => tasks.length > 0;
 function reset() {
-  seed = seedFrom(CONFIG.seed);
-  tasks = []; animT = 0;
+  tasks = []; animT = 0; run = null;
+  for (const k in CARDS_V) delete CARDS_V[k];
   state = { t: 0, score: 0, gained: '', mode: 'title', items: [], counters: {}, popups: [], parts: [], shake: 0, sel: 0, levelsOpen: false, banner: null };
 }
-function newRun(hi) {
+const PROFILE_KEY = 'rb.profile';
+function loadProfile() {
+  let p = null;
+  try { p = JSON.parse(localStorage.getItem(PROFILE_KEY) || 'null'); } catch { p = null; }
+  if (!p || typeof p.base !== 'number') {
+    const a = new Uint32Array(1); crypto.getRandomValues(a);
+    p = { version: 1, base: a[0], runCounter: 0 };
+  }
+  return p;
+}
+function saveProfile(p) { try { localStorage.setItem(PROFILE_KEY, JSON.stringify(p)); } catch { /* private mode: runs still play */ } }
+/** The seed for a new run: ?seed= for checks and replays, otherwise this device's next run. */
+function nextRunSeed() {
+  if (params.get('seed')) return seedFrom(0) >>> 0;
+  const p = loadProfile(); const s = hashSeed(p.base, p.runCounter++); saveProfile(p); return s;
+}
+function startRun(hi) {
   const h = HEROES[hi];
-  const deck = []; for (const s of SUITS) for (let r = 2; r <= 14; r++) deck.push(newCard(r, s));
-  const levels = {}; HAND_IDS.forEach(id => levels[id] = 1);
-  Object.assign(state, {
-    hero: h, maxHp: tune[`${h.id}_hp`], hp: tune[`${h.id}_hp`], gold: tune.startGold, items: [], counters: {}, deck, levels,
-    mapIndex: 0, kills: 0, best: 0, score: 0, tut: true, fight: null, shop: null, node: null,
-  });
-  state.map = genMap(0); state.mode = 'map'; state.sel = 0;
+  run = engineNewRun(tune, nextRunSeed(), h.id);
+  state.mode = 'map'; state.fight = null; state.tut = true;
+  sync();
   banner(MAPS[0].name, 'Map 1 of ' + tune.mapCount + ': choose a room');
   scene = 'play';
+}
+const CARDS_V = {};
+function vcard(c) {
+  let v = CARDS_V[c.id];
+  if (!v) v = CARDS_V[c.id] = { id: c.id, r: c.r, s: c.s, enh: c.enh, fog: c.fog, x: DECK_X, y: DECK_Y, rot: 0 };
+  else { v.r = c.r; v.s = c.s; v.enh = c.enh; v.fog = c.fog; }
+  return v;
+}
+function nodeView(n) { return { ...n, x: 222 + n.c * 49 + n.jx, y: 336 - n.r * 31 }; }
+function sync() {
+  const r = run; if (!r) return;
+  const prevMode = state.mode;
+  state.hero = HEROES.find(h => h.id === r.heroId);
+  state.hp = r.hp; state.maxHp = r.maxHp; state.gold = r.gold;
+  state.items = r.items.map(id => ({ id })); state.counters = { ...r.counters }; state.levels = { ...r.levels };
+  state.deck = r.deck.map(vcard); state.mapIndex = r.mapIndex;
+  state.kills = r.stats.kills; state.best = r.stats.best; state.score = r.stats.score;
+  const nodes = r.map.nodes.map(nodeView); state.map = { nodes, rows: r.map.rows };
+  state.node = r.nodeId === null ? null : nodes[r.nodeId];
+  state.mode = r.screen;
+  if (r.fight) {
+    const f = r.fight, fresh = !state.fight || prevMode !== 'fight';
+    if (fresh) state.fight = { mon: null, air: [], sel: [], disp: null, tip: '', tipT: 0, slots: [] };
+    const F = state.fight;
+    const before = new Set(F.slots.filter(Boolean).map(c => c.id));
+    F.slots = f.slots.map(id => {
+      if (id === null) return null;
+      const c = vcard(r.deck.find(d => d.id === id));
+      if (fresh || !before.has(id)) { c.x = DECK_X; c.y = DECK_Y; c.rot = 0; }
+      return c;
+    });
+    F.draw = f.draw.slice(); F.pile = f.pile.slice(); F.throws = f.throws; F.lastType = f.lastType; F.hex = f.hex; F.disc = f.disc;
+    F.phase = 'choose';
+    const m = f.mon, vm = !fresh && F.mon ? F.mon : { flash: 0, lunge: 0, dying: 0, shownHp: m.hp };
+    F.mon = Object.assign(vm, { ...m, name: FIG[m.kind].name, rules: m.rules.map(x => ({ ...x })) });
+    F.sel = F.sel.filter(i => F.slots[i]);
+  } else if (r.screen !== 'fight') state.fight = null;
+  state.reward = r.reward ? {
+    lines: [[`Kill: ${FIG[r.reward.kind].name}`, r.reward.base], ['Interest', r.reward.interest]].concat(r.reward.purse ? [['Coin Purse', r.reward.purse]] : []),
+    hands: r.reward.hands.slice(), boss: r.reward.boss,
+  } : null;
+  state.shop = r.shop ? { offers: r.shop.offers.map(id => (id ? ITEM[id] : null)), reroll: r.shop.reroll, heal: r.shop.heal, nextMap: r.shop.nextMap } : null;
+  state.camp = r.camp ? { choices: r.camp.choices ? r.camp.choices.slice() : null } : null;
+  state.relic = r.relic ? { offers: r.relic.offers.map(id => ITEM[id]) } : null;
+  state.cache = r.cache ? { g: r.cache.g } : null;
+  state.altar = r.altar ? {
+    offers: r.altar.offers.map(o => {
+      // An offered card that was removed at this altar is gone: its offer shows as done.
+      const held = o.kind === 'enh' ? r.deck.find(d => d.id === o.cardId) : null;
+      const card = o.kind === 'add' ? { ...o.card } : held ? vcard(held) : o.kind === 'enh' ? { id: -1, r: 2, s: 'S', enh: null, fog: false } : null;
+      return { kind: o.kind, enh: o.enh, cost: o.cost, done: o.done || (o.kind === 'enh' && !held), card };
+    }),
+    picking: prevMode === 'altar' && state.altar ? state.altar.picking : false,
+  } : null;
+  if (r.screen !== prevMode) state.sel = 0;
 }
 function banner(text, sub = '') { state.banner = { text, sub, t: 0 }; }
 function popup(x, y, s, col = '#fff', size = 12, life = 0.9) { state.popups.push({ x, y, s, col, size, t: 0, life }); }
@@ -601,226 +653,39 @@ function burst(x, y, n, cols, spd = 120, size = 2) {
   for (let i = 0; i < n; i++) { const a = vr() * Math.PI * 2, v = spd * (0.3 + vr()); state.parts.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 40, t: 0, life: 0.5 + vr() * 0.6, c: cols[i % cols.length], s: size }); }
 }
 function shake(n) { state.shake = Math.min(tune.shakeMax, Math.max(state.shake, n)); }
-
-// ---- Map: a branching web of rooms, boss at the top ------------------------------------
-function roomType(r, rows) {
-  if (r <= 1) return 'fight';
-  if (r === rows - 1) return rng() < 0.6 ? 'heal' : 'altar';
-  const roll = rng() * 100; let acc = 0;
-  for (const [t, p] of [['elite', tune.pElite], ['heal', tune.pHeal], ['artifact', tune.pArtifact], ['gold', tune.pGold], ['altar', tune.pAltar]]) { acc += p; if (roll < acc) return t; }
-  return 'fight';
-}
-function genMap(mi) {
-  const rows = tune.mapRows, nodes = [], byRow = [];
-  for (let r = 0; r < rows; r++) {
-    const count = r === 0 ? 3 : 2 + Math.floor(rng() * 3);
-    const cols = shuffle([0, 1, 2, 3, 4]).slice(0, count).sort((a, b) => a - b);
-    byRow[r] = cols.map(c => { const n = { id: nodes.length, r, c, type: roomType(r, rows), next: [], visited: false, x: 222 + c * 49 + Math.round((rng() - 0.5) * 12), y: 336 - r * 31 }; nodes.push(n); return n; });
-  }
-  if (!byRow.slice(2).some(row => row.some(n => n.type === 'elite'))) { const row = byRow[3] || byRow[2]; if (row) row[0].type = 'elite'; }
-  const boss = { id: nodes.length, r: rows, c: 2, type: 'boss', next: [], visited: false, x: 320, y: 336 - rows * 31 }; nodes.push(boss);
-  for (let r = 0; r < rows - 1; r++) {
-    const A = byRow[r], B = byRow[r + 1];
-    A.forEach(a => {
-      const sorted = B.slice().sort((p, q) => Math.abs(p.c - a.c) - Math.abs(q.c - a.c));
-      a.next.push(sorted[0].id);
-      if (sorted[1] && Math.abs(sorted[1].c - a.c) <= 1 && rng() < 0.55) a.next.push(sorted[1].id);
-    });
-    B.forEach(b => { if (!A.some(a => a.next.includes(b.id))) { const a = A.slice().sort((p, q) => Math.abs(p.c - b.c) - Math.abs(q.c - b.c))[0]; a.next.push(b.id); } });
-  }
-  byRow[rows - 1].forEach(a => a.next.push(boss.id));
-  return { nodes, rows, mi };
-}
-function reachable() {
-  const m = state.map;
-  if (!state.node) return m.nodes.filter(n => n.r === 0);
-  return state.node.next.map(id => m.nodes[id]);
-}
-function enterNode(n) {
-  if (busy()) return;
-  sfx.click(); n.visited = true; state.node = n; state.sel = 0;
-  if (n.type === 'fight' || n.type === 'elite' || n.type === 'boss') startFight(n);
-  else if (n.type === 'heal') { state.mode = 'camp'; state.camp = { choices: null }; }
-  else if (n.type === 'artifact') { state.mode = 'relic'; state.relic = { offers: rollItems(3, 1) }; }
-  else if (n.type === 'gold') { const g = tune.goldRoomMin + Math.floor(rng() * (tune.goldRoomMax - tune.goldRoomMin + 1)); state.gold += g; state.mode = 'cache'; state.cache = { g }; sfx.coin(); }
-  else if (n.type === 'altar') { state.mode = 'altar'; state.altar = genAltar(); }
-}
 const ROOM_INFO = {
   fight: { name: 'Monster', col: '#c8642a', icon: 'fight' }, elite: { name: 'Big Monster', col: '#d03030', icon: 'elite' },
   heal: { name: 'Campfire', col: '#e0a030', icon: 'heal' }, artifact: { name: 'Reliquary', col: '#9a6ae0', icon: 'artifact' },
   gold: { name: 'Treasure', col: '#e0c040', icon: 'gold' }, altar: { name: 'Card Altar', col: '#4aa0d0', icon: 'altar' },
   boss: { name: 'Boss', col: '#ff3030', icon: 'boss' },
 };
+function hasRule(id) { const F = state.fight; return !!(F && F.mon && F.mon.rules.some(r => r.id === id)); }
 
-// ---- Monsters --------------------------------------------------------------------------
-function makeRule(id) {
-  const r = { id };
-  if (id === 'deadSuit') r.suit = pick(SUITS);
-  if (id === 'armor') r.v = tune.armorBase + tune.armorPerMap * state.mapIndex;
-  return r;
-}
-function makeMonster(node) {
-  const mi = state.mapIndex, M = MAPS[mi];
-  let kind, rules = [];
-  if (node.type === 'boss') { kind = M.boss; rules = BOSS_RULES[kind].map(makeRule); if (kind === 'wyrm') rules.push(makeRule(pick(POOL_MED.concat(POOL_HARSH).filter(x => x !== 'spite')))); }
-  else if (node.type === 'elite') { kind = pick(M.elites); rules = [makeRule(pick(POOL_MED.concat(POOL_HARSH))), makeRule(pick(POOL_MILD))]; }
-  else {
-    kind = mi === 0 && node.r === 0 ? 'gnawer' : pick(M.kinds);
-    const pool = mi === 0 && node.r < 2 ? POOL_MILD : mi === 0 ? POOL_MILD.concat(POOL_MED) : POOL_MILD.concat(POOL_MED, POOL_HARSH);
-    rules = [makeRule(pick(pool))];
-  }
-  const boss = node.type === 'boss';
-  const hpMul = boss ? 1 : [1, tune.map2Hp / 100, tune.map3Hp / 100][mi] * (1 + node.r * tune.rowHpGrowth / 100);
-  const atkMul = boss ? 1 : [1, tune.map2Atk / 100, tune.map3Atk / 100][mi] * (1 + node.r * tune.rowAtkGrowth / 100);
-  const hp = Math.round(tune[`${kind}_hp`] * hpMul), atk = Math.max(1, Math.round(tune[`${kind}_atk`] * atkMul));
-  const cdMax = tune[`${kind}_cd`] + (has('hourglass') ? 1 : 0);
-  return { kind, name: FIG[kind].name, hp, maxHp: hp, shownHp: hp, atk, cdMax, cd: cdMax, rules, boss, elite: node.type === 'elite', flash: 0, lunge: 0, dying: 0 };
-}
-function hasRule(id) { const F = state.fight; return !!(F && F.mon.rules.some(r => r.id === id)); }
-
-// ---- Fight -----------------------------------------------------------------------------
+// ---- Playing a step's events as effects ---------------------------------------------------
 const HX0 = 172, HY = 306, CW = 34, CH = 48, MON_X = 500, MON_Y = 120, DECK_X = 592, DECK_Y = 304;
-function handSize() { return tune.handSize + (has('bighands') ? 1 : 0) - (hasRule('cramped') ? 1 : 0); }
-function discardsPerTurn() { const base = Math.max(0, tune.discardsPerTurn + tune[`${state.hero.id}_disc`] + (has('pocket') ? 1 : 0)); return hasRule('clumsy') ? Math.min(1, base) : base; }
 function slotPos(i, n) { const sp = n > 1 ? Math.min(36, (288 - CW) / (n - 1)) : 0; return { x: HX0 + i * sp, y: HY }; }
 function arcPos(k, n) { const o = k - (n - 1) / 2; return { x: 108 + o * 30, y: 124 + o * o * 4, rot: o * 0.13 }; }
-function startFight(node) {
-  const mon = makeMonster(node);
-  state.fight = { mon, draw: shuffle(state.deck.slice()), pile: [], slots: [], sel: [], air: [], throws: 0, lastType: null, hex: 0, disc: 0, phase: 'choose', disp: null, tip: '', tipT: 0 };
-  const F = state.fight; F.disc = discardsPerTurn(); F.slots = new Array(handSize()).fill(null);
-  state.deck.forEach(c => { c.fog = false; c.x = DECK_X; c.y = DECK_Y; c.rot = 0; });
-  refill();
-  state.mode = 'fight'; state.banner = null;
-  if (mon.boss) { banner(mon.name, mon.rules.map(r => RULES[r.id].name).join('  +  ')); sfx.boss(); }
-  else if (mon.elite) banner('Big Monster', mon.name);
-  events.push({ type: 'fight', kind: mon.kind });
-}
-function refill() {
-  const F = state.fight, size = handSize();
-  if (F.slots.length !== size) { const cs = F.slots.filter(Boolean); F.slots = new Array(size).fill(null); cs.forEach((c, i) => { if (i < size) F.slots[i] = c; else F.draw.push(c); }); F.sel = []; }
-  const fresh = [];
-  for (let i = 0; i < F.slots.length; i++) if (!F.slots[i]) {
-    if (!F.draw.length) { F.draw = shuffle(F.pile); F.pile = []; }
-    if (!F.draw.length) break;
-    const c = F.draw.pop(); c.x = DECK_X; c.y = DECK_Y; c.rot = 0; c.fog = false; F.slots[i] = c; fresh.push(c);
-  }
-  if (hasRule('fog')) shuffle(fresh).slice(0, tune.fogCount).forEach(c => c.fog = true);
-}
 function tip(s) { if (state.fight) { state.fight.tip = s; state.fight.tipT = 2.2; } sfx.bad(); }
-function toggleCard(i) {
-  const F = state.fight; if (!F || F.phase !== 'choose' || busy()) return;
-  const c = F.slots[i]; if (!c) return;
-  const k = F.sel.indexOf(i);
-  if (k >= 0) { F.sel.splice(k, 1); sfx.drop(); }
-  else if (F.sel.length < tune.throwMax) { F.sel.push(i); sfx.pick(); }
-  else tip(`Up to ${tune.throwMax} cards`);
+function shopMsg(s) { state.msg = { s, t: 2 }; sfx.bad(); }
+/** Sends an action to the rules engine and plays what happened. */
+function act(action) {
+  if (!run || busy()) return;
+  let res;
+  try { res = engineStep(tune, run, action); } catch (e) { console.warn(String(e && e.message || e)); return; }
+  if (res.events.length === 1 && res.events[0].t === 'msg') { if (state.mode === 'fight') tip(res.events[0].text); else shopMsg(res.events[0].text); return; }
+  run = res.state;
+  play(res.events);
 }
-function doDiscard() {
-  const F = state.fight; if (!F || F.phase !== 'choose' || busy()) return;
-  if (!F.sel.length) return tip('Raise the cards you want to discard first');
-  if (F.disc <= 0) return tip('No discards left this turn');
-  const cs = F.sel.map(i => F.slots[i]); F.sel.forEach(i => F.slots[i] = null); F.sel = [];
-  cs.forEach(c => { F.air.push({ c, mode: 'burn', t: 0 }); F.pile.push(c); c.fog = false; });
-  F.disc--; sfx.burn();
-  if (state.hero.id === 'witch') { F.hex += tune.witch_hex; popup(70, 200, `Hex +${tune.witch_hex}`, '#c890ff', 10); }
-  if (hasRule('thorns')) { hurtHero(tune.thornsCost, 'Thorned'); if (state.hp <= 0) { after(0.4, die); return; } }
-  after(0.25, refill);
-}
-function scoreThrow(cards, preview) {
-  const F = state.fight;
-  const ev = evaluate(cards, has('glove'));
-  const nul = has('nullstone') && F.throws === 0;
-  const rule = id => !nul && F.mon.rules.some(r => r.id === id);
-  const ruleObj = id => F.mon.rules.find(r => r.id === id);
-  const scoring = has('scatter') ? cards.slice() : ev.scoring;
-  const lv = state.levels[ev.type];
-  let pts = handPts(ev.type, lv), mult = handMult(ev.type, lv) + heroBonus(ev.type);
-  const steps = []; let gold = 0; const shatter = [];
-  const push = (who, text, kind) => steps.push({ who, text, kind, pts, mult });
-  push({ t: 'hand' }, `${HAND_NAME[ev.type]} Lv${lv}`, 'hand');
-  let first = true;
-  cards.forEach((c, i) => {
-    if (!scoring.includes(c)) return;
-    let times = 1;
-    if (has('lowblow') && c.r >= 2 && c.r <= 5) times++;
-    if (has('mirror') && first) times += 2;
-    first = false;
-    for (let t = 0; t < times; t++) {
-      const who = { t: 'card', i }, pre = t ? 'Again ' : '';
-      const dead = (rule('deadSuit') && c.s === ruleObj('deadSuit').suit) || (rule('faceless') && isFace(c));
-      if (dead) { push(who, pre + '0', 'bad'); continue; }
-      let p = cardPts(c.r);
-      if (c.enh === 'serrated') p += tune.enh_serrated;
-      if (has('facepaint') && isFace(c)) p += tune.it_face;
-      if (has('ace') && c.r === 14) p += tune.it_acePts;
-      pts += p; push(who, `${pre}+${p}`, 'pts');
-      let m = 0;
-      if (c.enh === 'runed') m += tune.enh_runed;
-      if (has('ace') && c.r === 14) m += tune.it_aceMult;
-      if (has('ring' + c.s)) m += tune.it_ring;
-      if (m) { mult += m; push(who, `+${m} Mult`, 'mult'); }
-      if (c.enh === 'crystal') { mult *= tune.enh_crystal; push(who, `x${tune.enh_crystal} Mult`, 'xmult'); if (!preview && t === times - 1 && rng() * 100 < tune.enh_crystalBreak) shatter.push(c); }
-      if (c.enh === 'gilded') { gold += tune.enh_gilded; push(who, `+$${tune.enh_gilded}`, 'gold'); }
-    }
-  });
-  const hid = state.hero.id, hero = { t: 'hero' };
-  if (hid === 'witch' && F.hex > 0) { pts += F.hex; push(hero, `Hex +${F.hex}`, 'pts'); }
-  if (hid === 'brute') { const m = Math.floor((state.maxHp - state.hp) / tune.brute_rage); if (m > 0) { mult += m; push(hero, `Rage +${m} Mult`, 'mult'); } }
-  state.items.forEach((it, slot) => {
-    const who = { t: 'item', slot }, C = ev.contains;
-    const add = (v, cond = true) => { if (cond && v) { mult += v; push(who, `+${fmt(v)} Mult`, 'mult'); } };
-    const times = (v, cond = true) => { if (cond) { mult *= v; push(who, `x${fmt(v)} Mult`, 'xmult'); } };
-    switch (it.id) {
-      case 'whetstone': add(tune.it_whetstone); break;
-      case 'fangs': add(tune.it_fangs, C.pair); break;
-      case 'twin': add(tune.it_twin, C.twopair); break;
-      case 'trinity': times(tune.it_trinity, C.three); break;
-      case 'ladder': times(tune.it_ladder, C.straight); break;
-      case 'tide': times(tune.it_tide, C.flush); break;
-      case 'hoard': add(Math.floor(state.gold / tune.it_hoard)); break;
-      case 'lastbreath': times(tune.it_last, state.hp < state.maxHp * tune.it_lastPct / 100); break;
-      case 'glasseye': times(tune.it_eye); break;
-      case 'hunter': add(counter('hunter') * tune.it_hunter); break;
-      case 'grudge': add(counter('grudge') * tune.it_grudge); break;
-      case 'die': if (!preview && rng() * 100 < tune.it_dieChance) times(tune.it_dieX); break;
-    }
-  });
-  if (hid === 'gambler' && !preview && rng() * 100 < tune.gambler_chance) { mult *= tune.gambler_x; push(hero, `Lucky! x${fmt(tune.gambler_x)} Mult`, 'xmult'); }
-  if (rule('weary')) { mult /= 2; push({ t: 'rule' }, 'Weary: Mult halved', 'bad'); }
-  let dmg = Math.floor(pts * mult);
-  if (hid === 'rogue' && F.throws === 0) { dmg = Math.floor(dmg * tune.rogue_ambush); push(hero, `Ambush x${fmt(tune.rogue_ambush)} damage`, 'xmult'); }
-  if (rule('noRepeat') && ev.type === F.lastType) { dmg = 0; push({ t: 'rule' }, 'Echo: repeated hand deals 0', 'bad'); }
-  if (rule('armor')) { const a = ruleObj('armor').v; push({ t: 'rule' }, `Armor -${a}`, 'bad'); dmg = Math.max(0, dmg - a); }
-  return { ev, steps, dmg, gold, shatter, scoring, nul };
+function hurtVisual(d, why = '') {
+  state.hurt = 0.3; shake(4 + d / 4); sfx.hurt();
+  popup(80, 220, `-${d}${why ? ' ' + why : ''}`, '#ff4040', 16, 1.1);
+  burst(80, 240, 10, ['#ff3030', '#a01818'], 90);
 }
 function stepPos(s) {
   if (s.who.t === 'item') { const p = itemSlotPos(s.who.slot); return { x: p.x + 15, y: p.y - 6 }; }
   if (s.who.t === 'hero') return { x: 80, y: 196 };
   if (s.who.t === 'rule') return { x: 150, y: 70 };
   return { x: MON_X - 40 + vr() * 80, y: MON_Y - 30 + vr() * 40 };
-}
-function doThrow() {
-  const F = state.fight; if (!F || F.phase !== 'choose' || busy()) return;
-  const n = F.sel.length;
-  if (!n) return tip('Raise 1 to 5 cards above your hand first');
-  const nulFirst = has('nullstone') && F.throws === 0;
-  if (hasRule('greedy') && !nulFirst && n !== 5) return tip('Greedy: you must throw exactly 5 cards');
-  const cards = F.sel.map(i => F.slots[i]);
-  cards.forEach(c => c.fog = false);
-  const res = scoreThrow(cards, false); res.cards = cards;
-  F.phase = 'resolve'; F.sel.forEach(i => F.slots[i] = null); F.sel = [];
-  const airs = cards.map((c, k) => { const a = { c, mode: 'hang', t: 0, k, scoring: res.scoring.includes(c) }; F.air.push(a); return a; });
-  F.disp = { pts: res.steps[0].pts, mult: res.steps[0].mult, name: res.steps[0].text, dmg: null };
-  let T = tune.arcHang, k = 0;
-  airs.forEach((a, i) => {
-    after(T, () => { a.mode = 'fly'; a.t = 0; a.fx = a.c.x; a.fy = a.c.y; sfx.throw(); });
-    T += tune.cardFly;
-    if (!a.scoring) { T += 0.04; return; }
-    res.steps.filter(s => s.who.t === 'card' && s.who.i === i).forEach(s => { const kk = k++; after(T, () => applyStep(s, kk)); T += tune.stepTime; });
-  });
-  res.steps.filter(s => s.who.t !== 'card' && s.who.t !== 'hand').forEach(s => { const kk = k++; after(T, () => applyStep(s, kk)); T += tune.stepTime; });
-  after(T + 0.12, () => finishThrow(res));
-  if (state.tut) state.tut = false;
 }
 function applyStep(s, k) {
   const F = state.fight; F.disp.pts = s.pts; F.disp.mult = s.mult;
@@ -831,155 +696,131 @@ function applyStep(s, k) {
   if (s.kind === 'bad') sfx.bad(); else if (s.kind === 'pts' || s.kind === 'gold') sfx.pts(k); else sfx.mult(k);
   if (s.who.t === 'card') { F.mon.flash = 0.15; shake(1.5); }
 }
-function finishThrow(res) {
-  const F = state.fight, m = F.mon;
-  F.throws++; F.lastType = res.ev.type; F.hex = 0;
-  F.disp.dmg = res.dmg; F.disp.pts = res.steps[res.steps.length - 1].pts; F.disp.mult = res.steps[res.steps.length - 1].mult;
-  m.hp -= res.dmg; state.score += res.dmg; state.best = Math.max(state.best, res.dmg);
-  m.flash = res.dmg > 0 ? 0.35 : 0;
-  popup(MON_X, MON_Y - 10, res.dmg > 0 ? String(res.dmg) : 'No damage', res.dmg > 0 ? '#ffe070' : '#a0a0a0', res.dmg > 0 ? Math.min(34, 18 + Math.log10(res.dmg + 1) * 5) : 14, 1.3);
-  if (res.dmg > 0) { shake(3 + Math.log10(res.dmg + 1) * 2.5); sfx.hit(res.dmg > m.maxHp * 0.3); burst(MON_X, MON_Y, 14, ['#ffe070', '#ff8a30', '#ffffff'], 140); }
-  events.push({ type: 'throw', hand: res.ev.type, dmg: res.dmg });
-  if (res.gold) { state.gold += res.gold; sfx.coin(); }
-  res.cards.forEach(c => { if (!res.shatter.includes(c)) F.pile.push(c); });
-  res.shatter.forEach(c => { state.deck = state.deck.filter(d => d !== c); popup(MON_X - 60, MON_Y + 50, 'Crystal shattered', '#9ad8f0', 10); });
-  if (has('vamp') && res.dmg > 0) { const h = Math.min(tune.it_vampMax, Math.floor(res.dmg * tune.it_vamp / 100)); if (h > 0) healHero(h); }
-  if (m.hp <= 0) { m.hp = 0; after(0.55, killMonster); }
-  else after(0.55, monsterTurn);
-}
-function healHero(h) { const before = state.hp; state.hp = Math.min(state.maxHp, state.hp + h); if (state.hp > before) popup(560, 206, `+${state.hp - before} HP`, '#70e070', 11); }
-function hurtHero(d, why = '') {
-  state.hp -= d; state.hurt = 0.3; shake(4 + d / 4); sfx.hurt();
-  popup(80, 220, `-${d}${why ? ' ' + why : ''}`, '#ff4040', 16, 1.1);
-  burst(80, 240, 10, ['#ff3030', '#a01818'], 90);
-  if (has('grudge')) state.counters.grudge = counter('grudge') + 1;
-}
-function monsterTurn() {
-  const F = state.fight, m = F.mon;
-  let T = 0.1;
-  if (hasRule('spite')) { const g = tune.spiteGain * (state.mapIndex + 1); m.atk += g; popup(MON_X, MON_Y - 70, `Spite +${g} attack`, '#ff7040', 10); }
-  m.cd--;
-  if (m.cd <= 0) {
-    m.lunge = 0.45;
-    after(0.22, () => {
-      let d = m.atk - (has('ironskin') ? tune.it_iron : 0);
-      if (state.hero.id === 'knight') d = Math.round(d * (1 - tune.knight_block / 100));
-      d = Math.max(1, d); hurtHero(d);
-      if (hasRule('leech')) { const h = Math.round(m.atk * tune.leechPct / 100); m.hp = Math.min(m.maxHp, m.hp + h); popup(MON_X + 30, MON_Y - 40, `Leech +${h}`, '#70e070', 10); }
-      if (has('thornmail')) { const t = tune.it_thorn * (state.mapIndex + 1); m.hp -= t; popup(MON_X, MON_Y + 20, `Thorns ${t}`, '#8ad07a', 11); if (m.hp <= 0) m.hp = 0; }
-    });
-    m.cd = m.cdMax; T = 0.8;
-  }
-  if (hasRule('chaos')) {
-    after(T * 0.6, () => {
-      const pool = POOL_MED.concat(POOL_HARSH).filter(x => x !== 'spite' && !m.rules.some(r => r.id === x));
-      m.rules[2] = makeRule(pick(pool)); popup(MON_X, MON_Y - 80, `New rule: ${RULES[m.rules[2].id].name}`, '#ff9a40', 11, 1.4); sfx.boss();
-    });
-    T += 0.3;
+function play(evs) {
+  let T = 0, end = null;
+  for (const e of evs) {
+    switch (e.t) {
+      case 'fightStart': after(T, () => {
+        sync(); state.banner = null;
+        const m = state.fight.mon;
+        if (m.boss) { banner(m.name, m.rules.map(r => RULES[r.id].name).join('  +  ')); sfx.boss(); }
+        else if (m.elite) banner('Big Monster', m.name);
+        events.push({ type: 'fight', kind: m.kind });
+      }); break;
+      case 'room': sfx.click(); if (e.gold) sfx.coin(); break;
+      case 'discard': {
+        const F = state.fight, cs = e.slots.map(i => F.slots[i]);
+        e.slots.forEach(i => { F.slots[i] = null; }); F.sel = [];
+        cs.forEach(c => { if (c) { c.fog = false; F.air.push({ c, mode: 'burn', t: 0 }); } });
+        F.disc--; sfx.burn();
+        if (e.hex) popup(70, 200, `Hex +${e.hex}`, '#c890ff', 10);
+        if (e.thorns) { state.hp = e.hpAfter; hurtVisual(e.thorns, 'Thorned'); }
+        T += 0.25; break;
+      }
+      case 'throw': {
+        const F = state.fight, m = F.mon, cards = e.slots.map(i => F.slots[i]);
+        cards.forEach(c => { c.fog = false; });
+        e.slots.forEach(i => { F.slots[i] = null; }); F.sel = []; F.phase = 'resolve';
+        const scoringSet = new Set(e.scoringIds);
+        const airs = cards.map((c, k) => { const a = { c, mode: 'hang', t: 0, k, scoring: scoringSet.has(c.id) }; F.air.push(a); return a; });
+        F.disp = { pts: e.steps[0].pts, mult: e.steps[0].mult, name: handLabel(e.steps[0].text), dmg: null };
+        let k = 0; T += tune.arcHang;
+        airs.forEach((a, i) => {
+          after(T, () => { a.mode = 'fly'; a.t = 0; a.fx = a.c.x; a.fy = a.c.y; sfx.throw(); });
+          T += tune.cardFly;
+          if (!a.scoring) { T += 0.04; return; }
+          e.steps.filter(s => s.who.t === 'card' && s.who.i === i).forEach(s => { const kk = k++; after(T, () => applyStep(s, kk)); T += tune.stepTime; });
+        });
+        e.steps.filter(s => s.who.t !== 'card' && s.who.t !== 'hand').forEach(s => { const kk = k++; after(T, () => applyStep(s, kk)); T += tune.stepTime; });
+        T += 0.12;
+        after(T, () => {
+          const last = e.steps[e.steps.length - 1];
+          F.disp.dmg = e.dmg; F.disp.pts = last.pts; F.disp.mult = last.mult;
+          m.hp = e.monHpAfter; m.flash = e.dmg > 0 ? 0.35 : 0;
+          popup(MON_X, MON_Y - 10, e.dmg > 0 ? String(e.dmg) : 'No damage', e.dmg > 0 ? '#ffe070' : '#a0a0a0', e.dmg > 0 ? Math.min(34, 18 + Math.log10(e.dmg + 1) * 5) : 14, 1.3);
+          if (e.dmg > 0) { shake(3 + Math.log10(e.dmg + 1) * 2.5); sfx.hit(e.dmg > m.maxHp * 0.3); burst(MON_X, MON_Y, 14, ['#ffe070', '#ff8a30', '#ffffff'], 140); }
+          if (e.gold) { state.gold += e.gold; sfx.coin(); }
+          e.shatterIds.forEach(() => popup(MON_X - 60, MON_Y + 50, 'Crystal shattered', '#9ad8f0', 10));
+          if (e.heal > 0) { state.hp = e.hpAfter; popup(560, 206, `+${e.heal} HP`, '#70e070', 11); }
+          events.push({ type: 'throw', hand: e.hand, dmg: e.dmg });
+          state.tut = false;
+        });
+        T += 0.55; break;
+      }
+      case 'spite': after(T, () => { const m = state.fight.mon; m.atk += e.gain; popup(MON_X, MON_Y - 70, `Spite +${e.gain} attack`, '#ff7040', 10); }); T += 0.1; break;
+      case 'attack': {
+        after(T, () => { state.fight.mon.lunge = 0.45; });
+        after(T + 0.22, () => {
+          const m = state.fight.mon;
+          state.hp = e.hpAfter; hurtVisual(e.dmg);
+          if (e.leech) popup(MON_X + 30, MON_Y - 40, `Leech +${e.leech}`, '#70e070', 10);
+          if (e.thorns) popup(MON_X, MON_Y + 20, `Thorns ${e.thorns}`, '#8ad07a', 11);
+          m.hp = e.monHpAfter;
+        });
+        T += 0.8; break;
+      }
+      case 'ruleChange': after(T, () => { popup(MON_X, MON_Y - 80, `New rule: ${RULES[e.rule].name}`, '#ff9a40', 11, 1.4); sfx.boss(); }); T += 0.3; break;
+      case 'kill': after(T, () => {
+        const F = state.fight, m = F.mon;
+        F.phase = 'dead'; m.dying = 0.001; sfx.kill(); shake(tune.shakeMax);
+        burst(MON_X, MON_Y, 50, ['#ffe070', '#ff8a30', '#ff3030', '#ffffff', '#6a5a50'], 220, 3);
+        events.push({ type: 'kill', kind: m.kind });
+      }); T += 1.0; break;
+      case 'reward': after(T, () => sfx.coin()); break;
+      case 'level': after(T, () => { sfx.level(); popup(320, 200, `${HAND_NAME[e.hand]} is now Lv${e.lv}`, '#ffe070', 14, 1.4); }); break;
+      case 'heal': after(T, () => { sfx.level(); if (e.amount > 0) popup(560, 206, `+${e.amount} HP`, '#70e070', 11); }); break;
+      case 'buy': sfx.coin(); break;
+      case 'sell': sfx.coin(); popup(mouse.x, mouse.y - 10, `+$${e.value}`, '#ffd040', 11); break;
+      case 'reroll': sfx.click(); break;
+      case 'altar': if (e.kind === 'remove') sfx.burn(); else sfx.level(); break;
+      case 'newMap': after(T, () => banner(MAPS[e.mapIndex].name, `Map ${e.mapIndex + 1} of ${tune.mapCount}: monsters grow stronger`)); break;
+      case 'screen': if (e.to === 'map') sfx.click(); break;
+      case 'won': end = 'won'; break;
+      case 'lost': end = 'lost'; break;
+    }
   }
   after(T, () => {
-    if (state.hp <= 0) return die();
-    if (m.hp <= 0) return killMonster();
-    F.phase = 'choose'; F.disc = discardsPerTurn(); refill();
+    sync();
+    if (end === 'won') win(); else if (end === 'lost') die();
   });
-}
-function killMonster() {
-  const F = state.fight, m = F.mon;
-  F.phase = 'dead'; m.dying = 0.001; state.kills++; sfx.kill(); shake(tune.shakeMax);
-  burst(MON_X, MON_Y, 50, ['#ffe070', '#ff8a30', '#ff3030', '#ffffff', '#6a5a50'], 220, 3);
-  if (has('hunter')) state.counters.hunter = counter('hunter') + 1;
-  events.push({ type: 'kill', kind: m.kind });
-  after(1.0, () => {
-    if (m.boss && state.mapIndex >= tune.mapCount - 1) return win();
-    openReward(m);
-  });
-}
-function rollHands(n) { return shuffle(HAND_IDS.filter(h => h !== 'five')).slice(0, n); }
-function openReward(m) {
-  const base = m.boss ? tune.goldBoss : m.elite ? tune.goldElite : tune.goldFight;
-  const interest = Math.min(tune.interestMax, Math.floor(state.gold / tune.interestPer));
-  const purse = has('purse') ? tune.it_purse : 0;
-  const lines = [[`Kill: ${m.name}`, base], ['Interest', interest]]; if (purse) lines.push(['Coin Purse', purse]);
-  state.gold += base + interest + purse; sfx.coin();
-  state.deck.forEach(c => c.fog = false);
-  state.reward = { lines, hands: rollHands(3), boss: m.boss };
-  state.mode = 'reward'; state.sel = 0; state.fight = null;
-}
-function levelHand(id) { state.levels[id]++; sfx.level(); popup(320, 200, `${HAND_NAME[id]} is now Lv${state.levels[id]}`, '#ffe070', 14, 1.4); }
-function chooseReward(i) {
-  if (busy()) return; const id = state.reward.hands[i]; if (!id) return;
-  levelHand(id); openShop(state.reward.boss);
 }
 
-// ---- Shop, rooms -----------------------------------------------------------------------
-function rollItems(n, boost = 0) {
-  const pool = ITEMS.filter(it => !has(it.id)); const out = [];
-  while (out.length < n && pool.length) {
-    const roll = rng() * 100 - boost * 15; const rar = roll < 10 ? 2 : roll < 40 ? 1 : 0;
-    let cands = pool.filter(it => it.rar === rar); if (!cands.length) cands = pool;
-    const it = pick(cands); out.push(it); pool.splice(pool.indexOf(it), 1);
-  }
-  return out;
+// ---- What the screens call --------------------------------------------------------------
+function reachable() { return run ? engineReachable(run).map(n => state.map.nodes[n.id]) : []; }
+function enterNode(n) { if (n) act({ t: 'enter', node: n.id }); }
+function toggleCard(i) {
+  const F = state.fight; if (!F || F.phase !== 'choose' || busy()) return;
+  const c = F.slots[i]; if (!c) return;
+  const k = F.sel.indexOf(i);
+  if (k >= 0) { F.sel.splice(k, 1); sfx.drop(); }
+  else if (F.sel.length < tune.throwMax) { F.sel.push(i); sfx.pick(); }
+  else tip(`Up to ${tune.throwMax} cards`);
 }
-function openShop(nextMap) { state.shop = { offers: rollItems(3), reroll: tune.rerollCost, heal: tune.healCost, nextMap }; state.mode = 'shop'; state.sel = 0; }
-function shopMsg(s) { state.msg = { s, t: 2 }; sfx.bad(); }
-function buyItem(i) {
-  const S = state.shop, it = S.offers[i]; if (!it) return;
-  const cost = itemCost(it);
-  if (state.gold < cost) return shopMsg('Not enough gold');
-  if (state.items.length >= tune.itemSlots) return shopMsg('Item slots full: click one of your items to sell it');
-  state.gold -= cost; state.items.push({ id: it.id }); S.offers[i] = null; sfx.coin();
-  if (it.id === 'hunter') state.counters.hunter = 0; if (it.id === 'grudge') state.counters.grudge = 0;
-}
-function sellItem(slot) {
-  const it = state.items[slot]; if (!it) return;
-  const v = Math.floor(itemCost(ITEM[it.id]) * tune.sellPct / 100);
-  state.items.splice(slot, 1); state.gold += v; sfx.coin(); popup(mouse.x, mouse.y - 10, `+$${v}`, '#ffd040', 11);
-}
-function reroll() { const S = state.shop; if (state.gold < S.reroll) return shopMsg('Not enough gold'); state.gold -= S.reroll; S.reroll += tune.rerollStep; S.offers = rollItems(3); sfx.click(); }
-function buyHeal() {
-  const S = state.shop; if (state.hp >= state.maxHp) return shopMsg('Already at full HP');
-  if (state.gold < S.heal) return shopMsg('Not enough gold');
-  state.gold -= S.heal; S.heal += tune.healStep; healHero(tune.healAmount); sfx.level();
-}
-function leaveShop() {
-  if (state.shop && state.shop.nextMap) {
-    state.mapIndex++; state.map = genMap(state.mapIndex); state.node = null;
-    healHero(Math.round(state.maxHp * tune.mapHealPct / 100));
-    banner(MAPS[state.mapIndex].name, `Map ${state.mapIndex + 1} of ${tune.mapCount}: monsters grow stronger`);
-  }
-  state.shop = null; state.mode = 'map'; state.sel = 0; sfx.click();
-}
-function toMap() { state.mode = 'map'; state.sel = 0; sfx.click(); }
-function campRest() { healHero(Math.round(state.maxHp * tune.restHealPct / 100)); sfx.level(); toMap(); }
-function campTrain() { state.camp.choices = rollHands(3); sfx.click(); }
-function campPick(i) { const id = state.camp.choices[i]; if (!id) return; levelHand(id); toMap(); }
-function relicPick(i) {
-  const it = state.relic.offers[i]; if (!it) return;
-  if (state.items.length >= tune.itemSlots) return shopMsg('Item slots full: click one of your items to sell it');
-  state.items.push({ id: it.id }); if (it.id === 'hunter' || it.id === 'grudge') state.counters[it.id] = 0;
-  sfx.level(); toMap();
-}
-function genAltar() {
-  const enh = rng() * 100 < tune.altarEnhChance ? pick(ENH_IDS) : null;
-  const offers = [{ kind: 'add', card: newCard(2 + Math.floor(rng() * 13), pick(SUITS), enh), cost: tune.altarAddCost }];
-  for (let i = 0; i < 2; i++) { const plain = state.deck.filter(c => !c.enh); const c = pick(plain.length ? plain : state.deck); offers.push({ kind: 'enh', card: c, enh: pick(ENH_IDS), cost: tune.altarEnhanceCost }); }
-  offers.push({ kind: 'remove', cost: tune.altarRemoveCost });
-  return { offers, picking: false };
-}
+function doDiscard() { const F = state.fight; if (!F || F.phase !== 'choose') return; act({ t: 'discard', slots: F.sel.slice() }); }
+function doThrow() { const F = state.fight; if (!F || F.phase !== 'choose') return; act({ t: 'throw', slots: F.sel.slice() }); }
+/** The scoring preview for the raised cards: no random draws, nothing changes. */
+function scoreThrow(cards, preview) { return engineScoreThrow(tune, run, state.fight.sel, true); }
+function chooseReward(i) { act({ t: 'reward', i }); }
+function buyItem(i) { act({ t: 'buy', i }); }
+function sellItem(slot) { act({ t: 'sell', slot }); }
+function reroll() { act({ t: 'reroll' }); }
+function buyHeal() { act({ t: 'heal' }); }
+function leaveShop() { act({ t: 'leave' }); }
+function toMap() { act({ t: 'leave' }); }
+function campRest() { act({ t: 'campRest' }); }
+function campTrain() { act({ t: 'campTrain' }); }
+function campPick(i) { act({ t: 'campPick', i }); }
+function relicPick(i) { act({ t: 'relicPick', i }); }
 function altarBuy(i) {
-  const A = state.altar, o = A.offers[i]; if (!o || o.done) return;
-  if (state.gold < o.cost) return shopMsg('Not enough gold');
-  if (o.kind === 'remove') { if (state.deck.length <= tune.minDeck) return shopMsg(`Your deck can't go below ${tune.minDeck} cards`); A.picking = true; sfx.click(); return; }
-  if (o.kind === 'enh' && o.card.enh) return shopMsg('That card is already enhanced');
-  state.gold -= o.cost; o.done = true; sfx.level();
-  if (o.kind === 'add') state.deck.push(o.card); else o.card.enh = o.enh;
+  const A = state.altar, o = A && A.offers[i]; if (!o || o.done) return;
+  if (o.kind === 'remove') {
+    if (state.gold < o.cost) return shopMsg('Not enough gold');
+    if (state.deck.length <= tune.minDeck) return shopMsg(`Your deck can't go below ${tune.minDeck} cards`);
+    A.picking = true; sfx.click(); return;
+  }
+  act({ t: 'altarBuy', i });
 }
-function altarRemove(c) {
-  const A = state.altar, o = A.offers.find(x => x.kind === 'remove');
-  state.gold -= o.cost; o.done = true; A.picking = false;
-  state.deck = state.deck.filter(d => d !== c); sfx.burn();
-}
+function altarRemove(c) { if (state.altar) state.altar.picking = false; act({ t: 'altarRemove', cardId: c.id }); }
 function die() { state.gained = `${HEROES_NAME()} fell in ${MAPS[state.mapIndex].name}`; scene = 'over'; sfx.lose(); events.push({ type: 'over' }); }
 function win() { state.gained = `${FIG.wyrm.name} is slain. The dungeon is yours.`; scene = 'results'; sfx.win(); events.push({ type: 'win' }); }
 const HEROES_NAME = () => FIG[state.hero.id].name;
@@ -1154,7 +995,7 @@ const scenes = {
   select: {
     update(dt) {
       state.t += dt; navKeys(HEROES.length);
-      if (pressed('Enter') || pressed('Space')) { sfx.level(); newRun(state.sel); }
+      if (pressed('Enter') || pressed('Space')) { sfx.level(); startRun(state.sel); }
     },
     draw() {
       bg('fight'); drawTorches(state.t); rect(0, 0, W, H, 'rgba(8,4,12,0.5)');
@@ -1168,8 +1009,8 @@ const scenes = {
         Object.entries(h.bonus).forEach(([hand, key]) => { text(`${HAND_NAME[hand]} +${tune[key]} Mult`, x + 8, yy, 9, '#ffb070', 'left', true, false); yy += 12; });
         yy += 4; text(h.ability, x + 8, yy, 10, '#e0c0ff', 'left'); yy += 12;
         para(h.desc(), x + 8, yy, w - 16, 9, '#e0d4c0', 11);
-        reg(x, y, w, 290, () => { if (state.sel === i) { sfx.level(); newRun(i); } else { state.sel = i; sfx.click(); } });
-        button(x + 10, y + 292, w - 20, 22, sel ? 'Start run' : 'Pick', () => { state.sel = i; sfx.level(); newRun(i); }, { col: sel ? '#8a3a1e' : '#4a2a24' });
+        reg(x, y, w, 290, () => { if (state.sel === i) { sfx.level(); startRun(i); } else { state.sel = i; sfx.click(); } });
+        button(x + 10, y + 292, w - 20, 22, sel ? 'Start run' : 'Pick', () => { state.sel = i; sfx.level(); startRun(i); }, { col: sel ? '#8a3a1e' : '#4a2a24' });
       });
     },
   },
@@ -1501,6 +1342,7 @@ function timer() { if (document.visibilityState === 'visible' && clock.now() - l
 
 // ---- What a check can read and drive (?manual=1 stops the loop; players never see it) ----
 install({
+  get run() { return run; },
   get scene() { return scene; },
   get state() { return state; },
   press(code) { hit.add(code); },

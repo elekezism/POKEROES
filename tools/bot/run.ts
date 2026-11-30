@@ -1,0 +1,61 @@
+// The bot: plays seeded runs through the rules engine, with no screen, and writes a report.
+//
+//   npm run bot -- --policy greedy --seeds 0-299 --out production/qa/bot/round-1-normal
+//
+// Options: --policy random|greedy|all, --seeds tuning|heldout|<from>-<to>, --hero <id>|all
+// (heroes are assigned round-robin across seeds), --out <path without extension>.
+// Design: docs/designs/rulebreaker-phone-overhaul.md (round 1, measurement).
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
+import { HEROES, type HeroId } from '../../src/game/data';
+import { isOver, newRun, step, type RunState, type Tune } from '../../src/game/engine';
+import { hashSeed } from '../../src/game/rng';
+import { POLICIES } from './policies';
+import { report, type RunRecord } from './report';
+
+const args = process.argv.slice(2);
+const opt = (name: string, fallback: string) => { const i = args.indexOf(`--${name}`); return i >= 0 ? args[i + 1] : fallback; };
+
+const config = JSON.parse(readFileSync('data/config.json', 'utf8'));
+const tune: Tune = Object.fromEntries(Object.entries(config).filter(([, v]) => typeof v === 'object' && v !== null).map(([k, v]) => [k, (v as { value: number }).value]));
+
+const seedArg = opt('seeds', 'tuning');
+const [from, to] = seedArg === 'tuning' ? [0, 999] : seedArg === 'heldout' ? [1_000_000, 1_000_299] : seedArg.split('-').map(Number);
+const heroArg = opt('hero', 'all');
+const policyArg = opt('policy', 'all');
+const out = opt('out', 'production/qa/bot/report');
+const names = policyArg === 'all' ? Object.keys(POLICIES) : [policyArg];
+const STEP_LIMIT = 20000;
+
+const records: RunRecord[] = [];
+const started = Date.now();
+for (const name of names) {
+  const policy = POLICIES[name];
+  for (let seed = from; seed <= to; seed++) {
+    const heroId = (heroArg === 'all' ? HEROES[(seed - from) % HEROES.length].id : heroArg) as HeroId;
+    let s: RunState = newRun(tune, seed, heroId);
+    let bs = hashSeed(seed, 0xb07);
+    const rand = () => { bs = (bs + 0x6d2b79f5) | 0; let t = Math.imul(bs ^ (bs >>> 15), bs | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+    const picks: Record<string, number> = {};
+    let steps = 0;
+    while (!isOver(s) && steps < STEP_LIMIT) {
+      const a = policy(tune, s, rand);
+      if (a.t === 'buy') { const id = s.shop!.offers[a.i]!; picks[id] = (picks[id] || 0) + 1; }
+      if (a.t === 'relicPick') { const id = s.relic!.offers[a.i]; picks[id] = (picks[id] || 0) + 1; }
+      s = step(tune, s, a).state;
+      steps++;
+    }
+    const node = s.nodeId === null ? null : s.map.nodes[s.nodeId];
+    records.push({
+      policy: name, seed, hero: heroId, won: s.screen === 'won', stuck: !isOver(s),
+      map: s.mapIndex + 1, row: node ? node.r + 1 : 0, kills: s.stats.kills, throws: s.stats.throws, discards: s.stats.discards,
+      best: s.stats.best, levels: s.levels, items: s.items, picks,
+    });
+  }
+}
+const seconds = (Date.now() - started) / 1000;
+mkdirSync(dirname(out), { recursive: true });
+const rep = report(records, { seeds: `${from}-${to}`, seconds, tune });
+writeFileSync(`${out}.json`, JSON.stringify({ summary: rep.summary, records }, null, 1));
+writeFileSync(`${out}.md`, rep.markdown);
+console.log(rep.markdown);

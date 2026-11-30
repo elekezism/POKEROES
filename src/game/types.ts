@@ -6,15 +6,12 @@ export type Suit = 'S' | 'H' | 'D' | 'C';
 /** A card upgrade from the Card Altar. */
 export type Upgrade = 'serrated' | 'runed' | 'crystal' | 'gilded';
 
-/** A playing card. Rank 2 to 14 (Ace high). x, y and rot are where the card is drawn. */
+/** A playing card. Rank 2 to 14 (Ace high). fog: dealt face down by the Fog rule. */
 export interface Card {
   id: number;
   r: number;
   s: Suit;
   enh: Upgrade | null;
-  x: number;
-  y: number;
-  rot: number;
   fog: boolean;
 }
 

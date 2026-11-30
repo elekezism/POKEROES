@@ -1,0 +1,82 @@
+// Vitest: the rules engine (src/game/engine.ts) runs whole runs in Node, repeatably.
+// Design: docs/designs/rulebreaker-phone-overhaul.md (round 1).
+import { describe, expect, it } from 'vitest';
+import config from '../../data/config.json';
+import { isOver, legalActions, newRun, step, type RunState } from '../../src/game/engine';
+import { makeStreams, next } from '../../src/game/rng';
+
+const tune: Record<string, number> = Object.fromEntries(
+  Object.entries(config).filter(([, v]) => typeof v === 'object').map(([k, v]) => [k, (v as { value: number }).value]),
+);
+
+/** Plays a run by always taking the first legal action, up to a step limit. */
+function playFirstChoice(seed: number, limit = 400): RunState {
+  let s = newRun(tune, seed, 'knight');
+  for (let i = 0; i < limit && !isOver(s); i++) s = step(tune, s, legalActions(tune, s)[0]).state;
+  return s;
+}
+
+describe('random streams', () => {
+  it('give the same numbers for the same seed and different ones per stream', () => {
+    const a = makeStreams(42), b = makeStreams(42);
+    const fromA = [next(a, 'map'), next(a, 'map')];
+    expect([next(b, 'map'), next(b, 'map')]).toEqual(fromA);
+    expect(next(a, 'deck')).not.toBe(next(a, 'map'));
+  });
+});
+
+describe('newRun', () => {
+  it('builds the same run from the same seed and a different map from another seed', () => {
+    expect(newRun(tune, 7, 'knight')).toEqual(newRun(tune, 7, 'knight'));
+    expect(newRun(tune, 8, 'knight').map).not.toEqual(newRun(tune, 7, 'knight').map);
+  });
+
+  it('starts with the full deck, the hero HP and the starting gold from the config', () => {
+    const s = newRun(tune, 1, 'brute');
+    expect(s.deck).toHaveLength(52);
+    expect(s.hp).toBe(config.brute_hp.value);
+    expect(s.gold).toBe(config.startGold.value);
+    expect(s.map.nodes.filter(n => n.type === 'boss')).toHaveLength(1);
+  });
+});
+
+describe('step', () => {
+  it('plays a whole run the same way twice from one seed', () => {
+    expect(playFirstChoice(11)).toEqual(playFirstChoice(11));
+  });
+
+  it('keeps the run unchanged after a JSON round trip, so it can be saved', () => {
+    const s = playFirstChoice(3, 60);
+    expect(JSON.parse(JSON.stringify(s))).toEqual(s);
+  });
+
+  it('never changes the state it was given', () => {
+    const s = newRun(tune, 5, 'witch');
+    const copy = structuredClone(s);
+    step(tune, s, legalActions(tune, s)[0]);
+    expect(s).toEqual(copy);
+  });
+
+  it('enters a fight with a full hand and the first monster on its own countdown', () => {
+    const s0 = newRun(tune, 9, 'knight');
+    const { state: s, events } = step(tune, s0, { t: 'enter', node: s0.map.nodes.find(n => n.r === 0)!.id });
+    expect(s.screen).toBe('fight');
+    expect(s.fight!.slots.every(c => c !== null)).toBe(true);
+    expect(s.fight!.mon.kind).toBe('gnawer');
+    expect(s.fight!.mon.cd).toBe(config.gnawer_cd.value);
+    expect(events[0].t).toBe('fightStart');
+  });
+
+  it('refuses a throw of no cards with a message and leaves the run as it was', () => {
+    const s0 = newRun(tune, 9, 'knight');
+    const s = step(tune, s0, { t: 'enter', node: s0.map.nodes.find(n => n.r === 0)!.id }).state;
+    const res = step(tune, s, { t: 'throw', slots: [] });
+    expect(res.events).toEqual([{ t: 'msg', text: 'Raise 1 to 5 cards above your hand first' }]);
+    expect(res.state).toBe(s);
+  });
+
+  it('ends every first-choice run in a win or a loss', () => {
+    const s = playFirstChoice(21, 5000);
+    expect(isOver(s)).toBe(true);
+  });
+});

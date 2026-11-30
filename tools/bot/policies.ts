@@ -1,0 +1,89 @@
+// Bot policies: how a bot chooses its next action. They call the rules engine directly.
+// Design: docs/designs/rulebreaker-phone-overhaul.md (round 1, measurement).
+import { itemCost, legalActions, scoreThrow, subsets, throwBlocked, type Action, type RunState, type Tune } from '../../src/game/engine';
+import { cardPts } from '../../src/game/hands';
+
+/** A bot policy: given the run, the next action. rand is the bot's own random source. */
+export type Policy = (tune: Tune, s: RunState, rand: () => number) => Action;
+
+/** Picks uniformly among every legal action. */
+export const randomPolicy: Policy = (tune, s, rand) => {
+  const acts = legalActions(tune, s);
+  return acts[Math.floor(rand() * acts.length)];
+};
+
+/** Every throwable set of the held cards, with its previewed damage. */
+function throwOptions(tune: Tune, s: RunState): { slots: number[]; dmg: number; scoring: number }[] {
+  const F = s.fight!;
+  const held = F.slots.map((c, i) => (c === null ? -1 : i)).filter(i => i >= 0);
+  return subsets(held, Math.min(5, tune.throwMax))
+    .filter(sub => !throwBlocked(s, sub))
+    .map(sub => { const r = scoreThrow(tune, s, sub, true); return { slots: sub, dmg: r.dmg, scoring: r.scoring.length }; });
+}
+
+/**
+ * A plain competent player with no build plan: throws the highest-damage hand, discards weak
+ * hands when it can't kill, buys what it can afford, rests when hurt. Its thresholds are bot
+ * settings, listed in BOT_SETTINGS, not game tuning.
+ */
+export const BOT_SETTINGS = { discardIfBelowPct: 35, restBelowPct: 60, healBelowPct: 50, keepGold: 0 };
+
+export const greedyPolicy: Policy = (tune, s, rand) => {
+  const acts = legalActions(tune, s);
+  const pickT = (t: string) => acts.find(a => a.t === t);
+  switch (s.screen) {
+    case 'map': {
+      const enters = acts.filter((a): a is Extract<Action, { t: 'enter' }> => a.t === 'enter');
+      const hurt = s.hp < s.maxHp * BOT_SETTINGS.restBelowPct / 100;
+      const score = (a: Extract<Action, { t: 'enter' }>) => {
+        const type = s.map.nodes[a.node].type;
+        if (hurt && type === 'heal') return 3;
+        if (!hurt && type === 'elite') return 2;
+        if (type === 'artifact' || type === 'gold') return 2;
+        return 1;
+      };
+      return enters.slice().sort((a, b) => score(b) - score(a))[0];
+    }
+    case 'fight': {
+      const F = s.fight!, opts = throwOptions(tune, s);
+      const best = opts.reduce((a, b) => (b.dmg > a.dmg || (b.dmg === a.dmg && b.slots.length < a.slots.length) ? b : a), opts[0]);
+      const kills = best && best.dmg >= F.mon.hp;
+      if (!kills && F.disc > 0 && (!best || best.dmg < F.mon.maxHp * BOT_SETTINGS.discardIfBelowPct / 100)) {
+        // Keep the cards of the best hand; discard up to 5 of the rest, lowest first.
+        const keep = new Set(best ? best.slots.slice(0, best.scoring) : []);
+        const rest = F.slots.map((c, i) => ({ c, i })).filter(x => x.c !== null && !keep.has(x.i))
+          .sort((a, b) => cardPts(s.deck.find(d => d.id === a.c)!.r) - cardPts(s.deck.find(d => d.id === b.c)!.r))
+          .slice(0, Math.min(5, tune.throwMax)).map(x => x.i);
+        if (rest.length) return { t: 'discard', slots: rest };
+      }
+      if (best) return { t: 'throw', slots: best.slots };
+      return acts[Math.floor(rand() * acts.length)];
+    }
+    case 'reward': {
+      // Level the hand with the highest current Mult among those offered.
+      const hands = s.reward!.hands;
+      let bi = 0;
+      hands.forEach((h, i) => { if (s.levels[h] > s.levels[hands[bi]]) bi = i; });
+      return { t: 'reward', i: bi };
+    }
+    case 'shop': {
+      if (s.hp < s.maxHp * BOT_SETTINGS.healBelowPct / 100) { const h = pickT('heal'); if (h) return h; }
+      const buys = acts.filter((a): a is Extract<Action, { t: 'buy' }> => a.t === 'buy')
+        .sort((a, b) => itemCost(tune, s.shop!.offers[b.i]!) - itemCost(tune, s.shop!.offers[a.i]!));
+      if (buys.length) return buys[0];
+      return pickT('leave')!;
+    }
+    case 'camp':
+      if (pickT('campPick')) return pickT('campPick')!;
+      return s.hp < s.maxHp * BOT_SETTINGS.restBelowPct / 100 ? pickT('campRest')! : pickT('campTrain')!;
+    case 'relic': return pickT('relicPick') ?? pickT('leave')!;
+    case 'altar': {
+      const buy = acts.find(a => a.t === 'altarBuy');
+      return buy ?? pickT('leave')!;
+    }
+    default: return acts[0];
+  }
+};
+
+/** The policies by name. */
+export const POLICIES: Record<string, Policy> = { random: randomPolicy, greedy: greedyPolicy };
