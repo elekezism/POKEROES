@@ -75,6 +75,7 @@ is built.
 | 13 Bridge items and a two-family payoff | Done 2026-11-30 | `production/qa/bot/round-13-heldout-*.md`: best family 26.3% / 9.3% / 2.0%, greedy 9.0% / 4.0% / 0.7%; 10 of 10 families at 5% on Normal; 13.8% of Normal family-bot wins had two families; rubric round 12: 44 of 70 (`production/qa/rubric-round-12.md`) |
 | 14 Fight bounties, room rules on the map, interest to $4 | Done 2026-11-30 | `production/qa/bot/round-14-heldout-*.md`: best family 17.0% / 9.7% / 2.7%, greedy 5.0% / 3.7% / 0.3%; 10 of 10 families at 5% on Normal, 5 of 10 on Brutal; `production/qa/evidence/round14/` |
 | 15 Big-throw payoffs, music, fanfares | Done 2026-11-30 | `production/qa/evidence/round15/big-throw.png` (hit-stop frame: white monster, flame on the Mult chip, bigger number); no change to rules or win rates |
+| 16 Boss check on the map and loss screen, rule pips on rooms | Done 2026-11-30 | `production/qa/evidence/round16/map-boss-preview.png`; unit test: the boss check matches makeMonster's numbers; rubric round 15: 42 of 70 (`production/qa/rubric-round-15.md`) |
 
 Round 1 notes:
 *   The rules live in `src/game/engine.ts` behind `step(tune, state, action) -> { state, events }`. The view keeps drawing its own copy of the run until a step's events have played.
@@ -90,6 +91,14 @@ Round 3 notes:
 *   **Transitions:** every screen change plays a dithered wipe. Throws, hits, kills, level-ups and boss intros keep their effects from earlier rounds.
 *   **Saves:** the run is saved after every step in `rb.run`, and the title offers Continue. A save from a different version is set aside with a message. The game asks the browser to keep its storage (`navigator.storage.persist()`), and the title suggests adding it to the Home Screen when it isn't installed.
 *   **Not done:** the service worker still updates itself on its own. With saves after every step, a reload resumes the run, so no update prompt was added. Packs, shiny cards and the build families are round 4.
+
+Round 16 notes (the round 15 rubric scored 42 of 70 against Balatro's 62. Fresh agents scored 44 and 42 on the last two passes, so a total moves about 2 points between agents. This is its first change, fairness and one-more-run pull):
+*   **Boss check:** `bossCheck()` in the engine works out the coming boss as `makeMonster` will make it, from its HP, attack and countdown. From those and the hero's HP it gives the damage a throw needs to average to win.
+*   **On the map:** the header shows "HP · needs about N a throw · your best", with a red, amber or green bar.
+*   **Loss screen:** after a boss kills you, it says how much of the boss's HP you dealt and how many more throws like your best would have won. It also names the missing key item of your nearest build.
+*   **Room rules on the map:** each fight and elite room shows a lettered pip for each rule, and the tooltip names them.
+*   **Map layout:** the rows moved 2 px closer together to make room for the boss line.
+*   **Not done:** the rubric asked for a "near misses at bosses" share in the bot report. It was not added.
 
 Round 15 notes (the round 12 rubric's third change, juice and feedback):
 *   **Throw tiers:** a throw that deals the monster's max HP or more is an Overkill. Three times its max HP (`juiceMassacre`) is a Massacre. Beating your best throw ever, kept in the profile, is a new best, with a "NEW BEST THROW" banner after the first fight.

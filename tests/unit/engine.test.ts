@@ -257,3 +257,16 @@ describe('fight bounties', () => {
     expect(s.map.nodes.filter(n => n.type === 'fight').every(n => n.rules && n.rules.length === 1)).toBe(true);
   });
 });
+
+describe('boss check', () => {
+  it('works out the coming boss from the same numbers makeMonster uses', async () => {
+    const { bossCheck } = await import('../../src/game/engine');
+    for (const mode of ['normal', 'hell'] as const) {
+      const s = newRun(tune, 4, 'rogue', mode);
+      const B = bossCheck(tune, s);
+      expect(B.hp).toBe(Math.round(tune[`${B.kind}_hp`] * tune[`${mode}_hp`] / 100));
+      expect(B.cd).toBe(mode === 'hell' ? Math.min(B.cdMax, tune.hellFirstCd) : B.cdMax);
+      expect(B.need * B.throws).toBeGreaterThanOrEqual(B.hp);
+    }
+  });
+});

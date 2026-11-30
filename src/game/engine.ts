@@ -268,6 +268,22 @@ function makeRule(tune: Tune, s: RunState, id: RuleId): Rule {
   return r;
 }
 
+/**
+ * The coming boss, worked out as makeMonster will make it (round 16): its HP, attack, countdown, and
+ * the damage a throw needs to average to kill it before it kills the hero at their current HP.
+ */
+export function bossCheck(tune: Tune, s: RunState): { kind: string; hp: number; atk: number; cd: number; cdMax: number; throws: number; need: number; best: number } {
+  const kind = MAPS[s.mapIndex].boss, mode = s.mode ?? 'normal';
+  const hp = Math.round(tune[`${kind}_hp`] * tune[`${mode}_hp`] / 100);
+  const atk = Math.max(1, Math.round(tune[`${kind}_atk`] * tune[`${mode}_atk`] / 100));
+  const cdMax = tune[`${kind}_cd`] + (has(s, 'hourglass') ? 1 : 0), cd = mode === 'hell' ? Math.min(cdMax, tune.hellFirstCd) : cdMax;
+  let hit = atk - (has(s, 'ironskin') ? tune.it_iron : 0);
+  if (s.heroId === 'knight') hit = Math.round(hit * (1 - tune.knight_block / 100));
+  hit = Math.max(1, hit);
+  const hitsToDie = Math.ceil(s.hp / hit), throws = cd + (hitsToDie - 1) * cdMax;
+  return { kind, hp, atk, cd, cdMax, throws, need: Math.ceil(hp / throws), best: s.stats.best };
+}
+
 function makeMonster(tune: Tune, s: RunState, node: MapNode): Monster {
   const mi = s.mapIndex, M = MAPS[mi];
   let kind: string, rules: Rule[];

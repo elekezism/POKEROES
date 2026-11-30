@@ -8,7 +8,7 @@ import { params, manual, clock, seedFrom, audioContext, install } from './hook';
 import { HAND_IDS, HAND_NAME, rankLabel, cardPts, isFace, fmt, handMult as handMultOf, handPts as handPtsOf } from './game/hands';
 import { HEROES as ENGINE_HEROES, ITEM_IDS as ENGINE_ITEM_IDS, ITEM_RARITY as ENGINE_ITEM_RARITY, SUITS as ENGINE_SUITS, MAPS as ENGINE_MAPS, BOSS_RULES, CODEX_LOCKED } from './game/data';
 import { FAMILIES, assembled } from './game/families';
-import { newRun as engineNewRun, step as engineStep, reachable as engineReachable, scoreThrow as engineScoreThrow, heroBonus as engineHeroBonus, itemCost as engineItemCost } from './game/engine';
+import { bossCheck, newRun as engineNewRun, step as engineStep, reachable as engineReachable, scoreThrow as engineScoreThrow, heroBonus as engineHeroBonus, itemCost as engineItemCost } from './game/engine';
 import { hashSeed } from './game/rng';
 // The game: the one-shot's script, carried over as it was. The grow step splits it
 // by what the code does and moves it to TypeScript.
@@ -752,7 +752,7 @@ function vcard(c) {
   else { v.r = c.r; v.s = c.s; v.enh = c.enh; v.fog = c.fog; }
   return v;
 }
-function nodeView(n) { return { ...n, x: 30 + n.c * 75 + n.jx, y: 522 - n.r * 46 }; }
+function nodeView(n) { return { ...n, x: 30 + n.c * 75 + n.jx, y: 528 - n.r * 44 }; }
 function sync() {
   const r = run; if (!r) return;
   const prevMode = state.mode;
@@ -1029,6 +1029,8 @@ function deathRecap() {
     killer: m ? { name: FIG[m.kind].name, hp: Math.max(0, m.hp), max: m.maxHp, boss: m.boss } : null,
     best: state.best, items,
     family: built.length ? `${built[0].name}: built` : near ? `${near.f.name}: ${near.k} of 2 key items` : 'No build family started',
+    missing: !built.length && near ? near.f.items.filter(id => !items.includes(id)).map(id => ITEM[id].name).slice(0, 2).join(' or ') : '',
+    dealt: m ? m.maxHp - Math.max(0, m.hp) : 0,
   };
 }
 /** One tap from the end screen: a new run with the same hero and mode, on a fresh seed. */
@@ -1446,6 +1448,9 @@ function endPanel(title, col) {
     bar(32, y + 10, 296, 10, R.killer.hp / R.killer.max, '#c02a2a');
     const pct = Math.round((1 - R.killer.hp / R.killer.max) * 100);
     text(pct >= 70 ? `So close: you took ${pct}% of its HP` : `You took ${pct}% of its HP`, W / 2, y + 34, 10, pct >= 70 ? '#ffd060' : '#e0d0b8');
+    if (R.killer.boss && R.best > 0) { const more = Math.ceil(R.killer.hp / R.best);
+      text(`You dealt ${fmt(R.dealt)} of ${fmt(R.killer.max)}. ${more} more throw${more > 1 ? 's' : ''} like your best would have won.`, W / 2, y + 50, 9, '#ffe0a0'); y += 16; }
+    if (R.missing) { text(`Missing for your build: ${R.missing}`, W / 2, y + 50, 9, '#8ae8ff'); y += 16; }
     y += 50;
   }
   const rows = [['Hero', `${HEROES_NAME()} · ${MODE_NAME[state.lastRunMode || 'normal']}`], ['Maps cleared', String(state.mapIndex + (scene === 'results' ? 1 : 0)) + ' of ' + tune.mapCount], ['Monsters slain', String(state.kills)], ['Best throw', fmt(state.best)], ['Total damage', fmt(state.score)]];
@@ -1579,6 +1584,11 @@ function drawMap() {
   panel(6, 70, 348, 490, 'rgba(26,24,32,0.82)', '#3a3440');
   { const bk = ENGINE_MAPS[state.mapIndex].boss, bRules = (run && run.map.bossRules) || BOSS_RULES[bk], rules = bRules.map(id => RULES[id].name).join(', ');
     text(`Boss: ${FIG[bk].name} · ${rules}`, W / 2, 84, 9, '#ff9a80', 'center', true, false);
+    if (run) { const B = bossCheck(tune, run), ok = B.best >= B.need, close = B.best >= B.need / 2;
+      const col = ok ? '#5ac85a' : close ? '#e0b030' : '#e04030';
+      text(`${fmt(B.hp)} HP · needs about ${fmt(B.need)} a throw · your best ${fmt(B.best)}`, W / 2, 97, 8, col, 'center', true, false);
+      rect(70, 103, 220, 4, '#1a1220'); rect(70, 103, Math.round(220 * Math.min(1, B.best / B.need)), 4, col);
+      reg(70, 90, 220, 18, null, `Boss check: the boss has ${fmt(B.hp)} HP, hits for ${B.atk}${B.cd < B.cdMax ? ' at once and then' : ''} every ${B.cdMax} throws, and you survive about ${B.throws} throws at ${state.hp} HP, so a throw needs about ${fmt(B.need)}. Your best throw so far is ${fmt(B.best)}. Green: ready. Amber: halfway. Red: build more.`); }
     reg(6, 74, 348, 20, null, `The boss of this map, ${FIG[bk].name}, has: ` + bRules.map(id => `${RULES[id].name} (${typeof RULES[id].desc === 'function' ? RULES[id].desc({ v: tune.armorBase + tune.armorPerMap * state.mapIndex, suit: 'S' }) : RULES[id].desc || ''})`).join('; ')); }
   const R = reachable(); const pulse = (Math.sin(state.t * 5) + 1) / 2;
   ctx.save(); ctx.setLineDash([2, 4]); ctx.lineWidth = 2;
@@ -1593,6 +1603,9 @@ function drawMap() {
     ctx.fillStyle = n.visited ? '#3a3238' : info.col; ctx.beginPath(); ctx.arc(n.x, n.y, rad, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = '#1a1418'; ctx.beginPath(); ctx.arc(n.x, n.y, rad - 3, 0, Math.PI * 2); ctx.fill();
     const s = n.type === 'boss' ? 3 : 2; drawMask(info.icon, n.x - 3.5 * s, n.y - 3.5 * s, s, n.visited ? '#6a6068' : info.col, n.visited ? '#4a4048' : '#fff0c0');
+    if (n.rules && !n.visited) n.rules.forEach((id, k) => { const px = n.x + rad - 4 + k * 9, py = n.y - rad + 1;
+      ctx.beginPath(); ctx.arc(px, py, 5, 0, Math.PI * 2); ctx.fillStyle = '#3a1a10'; ctx.fill(); ctx.strokeStyle = '#ff9a5a'; ctx.lineWidth = 1; ctx.stroke();
+      text(RULES[id].name[0], px, py + 0.5, 7, '#ffd0a0', 'center', false, true); });
     if (sel) { rect(n.x - rad - 4, n.y + rad + 4, (rad + 4) * 2, 2, '#ffe070'); }
     if (state.node === n) { rect(n.x - 3, n.y - rad - 10, 6, 6, '#ffe070'); rect(n.x - 1, n.y - rad - 4, 2, 2, '#ffe070'); }
     reg(n.x - rad - 4, n.y - rad - 4, rad * 2 + 8, rad * 2 + 8, can ? () => enterNode(n) : null, `${info.name}${n.rules && !n.visited ? `. Rules: ${n.rules.map(id => RULES[id].name).join(', ')}` : ''}${can ? '. Tap to enter' : n.visited ? ' (visited)' : ''}`);
