@@ -45,3 +45,87 @@
   model: "claude-opus-5-5"
   date: 2026-11-30
   ships: true
+- path: assets/monster-gnawer.png
+  origin: you
+  tool: "Pixelwright studio (drawn by Claude with draw_ops), exported as PNG"
+  model: "claude-opus-5-5"
+  date: 2026-11-30
+  ships: false
+- path: assets/monster-bat.png
+  origin: you
+  tool: "Pixelwright studio (drawn by Claude with draw_ops), exported as PNG"
+  model: "claude-opus-5-5"
+  date: 2026-11-30
+  ships: false
+- path: assets/monster-slime.png
+  origin: you
+  tool: "Pixelwright studio (drawn by Claude with draw_ops), exported as PNG"
+  model: "claude-opus-5-5"
+  date: 2026-11-30
+  ships: false
+- path: assets/monster-skeleton.png
+  origin: you
+  tool: "Pixelwright studio (drawn by Claude with draw_ops), exported as PNG"
+  model: "claude-opus-5-5"
+  date: 2026-11-30
+  ships: false
+- path: assets/monster-spider.png
+  origin: you
+  tool: "Pixelwright studio (drawn by Claude with draw_ops), exported as PNG"
+  model: "claude-opus-5-5"
+  date: 2026-11-30
+  ships: false
+- path: assets/monster-ghoul.png
+  origin: you
+  tool: "Pixelwright studio (drawn by Claude with draw_ops), exported as PNG"
+  model: "claude-opus-5-5"
+  date: 2026-11-30
+  ships: false
+- path: assets/monster-wraith.png
+  origin: you
+  tool: "Pixelwright studio (drawn by Claude with draw_ops), exported as PNG"
+  model: "claude-opus-5-5"
+  date: 2026-11-30
+  ships: false
+- path: assets/monster-hound.png
+  origin: you
+  tool: "Pixelwright studio (drawn by Claude with draw_ops), exported as PNG"
+  model: "claude-opus-5-5"
+  date: 2026-11-30
+  ships: false
+- path: assets/monster-ogre.png
+  origin: you
+  tool: "Pixelwright studio (drawn by Claude with draw_ops), exported as PNG"
+  model: "claude-opus-5-5"
+  date: 2026-11-30
+  ships: false
+- path: assets/monster-golem.png
+  origin: you
+  tool: "Pixelwright studio (drawn by Claude with draw_ops), exported as PNG"
+  model: "claude-opus-5-5"
+  date: 2026-11-30
+  ships: false
+- path: assets/monster-warden.png
+  origin: you
+  tool: "Pixelwright studio (drawn by Claude with draw_ops), exported as PNG"
+  model: "claude-opus-5-5"
+  date: 2026-11-30
+  ships: false
+- path: assets/monster-matron.png
+  origin: you
+  tool: "Pixelwright studio (drawn by Claude with draw_ops), exported as PNG"
+  model: "claude-opus-5-5"
+  date: 2026-11-30
+  ships: false
+- path: assets/monster-wyrm.png
+  origin: you
+  tool: "Pixelwright studio (drawn by Claude with draw_ops), exported as PNG"
+  model: "claude-opus-5-5"
+  date: 2026-11-30
+  ships: false
+- path: assets/monsters.js
+  origin: code
+  tool: "base64 of the thirteen monster PNGs above, written by a shell command"
+  model: "claude-opus-5-5"
+  date: 2026-11-30
+  ships: true
