@@ -8,7 +8,7 @@ import { params, manual, clock, seedFrom, audioContext, install } from './hook';
 import { HAND_IDS, HAND_NAME, rankLabel, cardPts, isFace, fmt, handMult as handMultOf, handPts as handPtsOf } from './game/hands';
 import { HEROES as ENGINE_HEROES, ITEM_IDS as ENGINE_ITEM_IDS, ITEM_RARITY as ENGINE_ITEM_RARITY, SUITS as ENGINE_SUITS, MAPS as ENGINE_MAPS, BOSS_RULES, CODEX_LOCKED } from './game/data';
 import { FAMILIES, assembled } from './game/families';
-import { bossCheck, newRun as engineNewRun, step as engineStep, reachable as engineReachable, scoreThrow as engineScoreThrow, heroBonus as engineHeroBonus, itemCost as engineItemCost } from './game/engine';
+import { bossCheck, itemSlots as engineItemSlots, newRun as engineNewRun, step as engineStep, reachable as engineReachable, scoreThrow as engineScoreThrow, heroBonus as engineHeroBonus, itemCost as engineItemCost } from './game/engine';
 import { hashSeed } from './game/rng';
 // The game: the one-shot's script, carried over as it was. The grow step splits it
 // by what the code does and moves it to TypeScript.
@@ -555,7 +555,7 @@ const riteTip = id => `${RITE[id].name} Rite (raise ${RITE[id].need}): ${RITE[id
 const HERO_TEXT = {
   knight: { title: 'The Knight', ability: 'Bulwark', desc: () => `Monster hits deal ${tune.knight_block}% less damage.` },
   rogue: { title: 'The Rogue', ability: 'Ambush', desc: () => `First throw of each fight deals x${tune.rogue_ambush} damage.` },
-  witch: { title: 'The Witch', ability: 'Hexcraft', desc: () => `Each discard adds +${tune.witch_hex} points to your next throw.` },
+  witch: { title: 'The Witch', ability: 'Hexcraft', desc: () => `Each discard adds +${tune.witch_hex} points and +${tune.witch_hexMult} Mult to your next throw.` },
   brute: { title: 'The Brute', ability: 'Bloodrage', desc: () => `+1 Mult for every ${tune.brute_rage} HP missing.` },
   gambler: { title: 'The Gambler', ability: 'Loaded Dice', desc: () => `${tune.gambler_chance}% chance a throw's Mult is x${tune.gambler_x}.` },
 };
@@ -942,6 +942,7 @@ function play(evs) {
       case 'buy': sfx.coin(); break;
       case 'sell': sfx.coin(); popup(mouse.x, mouse.y - 10, `+$${e.value}`, '#ffd040', 11); break;
       case 'reroll': sfx.click(); break;
+      case 'slot': after(T + 0.6, () => { sfx.fanfare(); banner('A fifth item slot', 'The first boss gave you room for one more item'); }); break;
       case 'buyRite': sfx.coin(); popup(W / 2, 420, `${RITE[e.rite].name} Rite ready`, RITE[e.rite].col, 12); break;
       case 'rite': after(T, () => {
         const R = RITE[e.rite]; sfx.level(); popup(W / 2, 400, `${R.name}!`, R.col, 16, 1.1);
@@ -1150,10 +1151,11 @@ function drawPackCard(c, i, rarity) {
 }
 // ---- Portrait layout (360 x 640). Design: docs/designs/rulebreaker-phone-overhaul.md (round 3) ----
 const PANEL_Y = 566; // the bottom panel: HP, gold, items
-function itemSlotPos(i) { return { x: 190 + i * 40, y: PANEL_Y + 8 }; }
+function itemSlotPos(i) { const n = run ? engineItemSlots(tune, run) : tune.itemSlots; return { x: n > 4 ? 182 + i * 34 : 190 + i * 40, y: PANEL_Y + 8 }; }
 function drawItemIcon(it, x, y, s = 3) { const d = ITEM[it.id]; drawMask(d.sh, x, y, s, d.c[0], d.c[1], '#ffffff'); }
 function drawItemSlots(sellable) {
-  for (let i = 0; i < tune.itemSlots && i < 4; i++) {
+  const nSlots = run ? engineItemSlots(tune, run) : tune.itemSlots;
+  for (let i = 0; i < nSlots && i < 5; i++) {
     const p = itemSlotPos(i), it = state.items[i];
     const fl = state.itemFlash && state.itemFlash.slot === i && state.itemFlash.t > 0;
     rect(p.x, p.y, 34, 34, '#0a060c'); rect(p.x + 2, p.y + 2, 30, 30, fl ? '#7a5a2a' : '#22181e');

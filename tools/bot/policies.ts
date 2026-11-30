@@ -1,7 +1,7 @@
 // Bot policies: how a bot chooses its next action. They call the rules engine directly.
 // Design: docs/designs/rulebreaker-phone-overhaul.md (round 1, measurement).
 import type { Card, Suit } from '../../src/game/types';
-import { itemCost, legalActions, scoreThrow, subsets, throwBlocked, type Action, type RunState, type Tune } from '../../src/game/engine';
+import { itemCost, itemSlots, legalActions, scoreThrow, subsets, throwBlocked, type Action, type RunState, type Tune } from '../../src/game/engine';
 import { cardPts } from '../../src/game/hands';
 import { FAMILIES, targetSuit, type Family } from '../../src/game/families';
 import { ITEM_RARITY } from '../../src/game/data';
@@ -164,6 +164,20 @@ export function familyPolicy(f: Family): Policy {
           : cardPts(c.r) + (c.enh && f.upgrades.includes(c.enh) ? 50 : c.enh ? 10 : 0);
         const ra = riteAction(tune, s, { value, suit, low: f.id === 'gutter' });
         if (ra) return ra;
+        if (f.id === 'ladder') {
+          // Discard toward a straight: keep the cards that fit the best five-rank window.
+          const F = s.fight!, opts = throwOptions(tune, s);
+          const best = opts.reduce((a, b) => (b.dmg > a.dmg ? b : a), opts[0]);
+          if (best && best.dmg < F.mon.hp && F.disc > 0 && best.type !== 'straight' && best.dmg < F.mon.maxHp * BOT_SETTINGS.discardIfBelowPct / 100) {
+            const held = F.slots.map((id, i) => ({ i, c: id === null ? null : s.deck.find(d => d.id === id)! })).filter((x): x is { i: number; c: Card } => !!x.c);
+            let win = 2, fit = -1;
+            for (let lo = 1; lo <= 10; lo++) { const n = new Set(held.filter(x => (x.c.r >= lo && x.c.r <= lo + 4) || (lo === 1 && x.c.r === 14)).map(x => x.c.r)).size; if (n > fit) { fit = n; win = lo; } }
+            const seen = new Set<number>(), keep = new Set<number>();
+            held.forEach(x => { const r = x.c.r === 14 && win === 1 ? 1 : x.c.r; if (r >= win && r <= win + 4 && !seen.has(r)) { seen.add(r); keep.add(x.i); } });
+            const out = held.filter(x => !keep.has(x.i)).slice(0, 5).map(x => x.i);
+            if (out.length) return { t: 'discard', slots: out };
+          }
+        }
         if (f.id !== 'tide') return greedyPolicy(tune, s, rand);
         const F = s.fight!, opts = throwOptions(tune, s);
         const best = opts.reduce((a, b) => (b.dmg > a.dmg ? b : a), opts[0]);
@@ -187,16 +201,16 @@ export function familyPolicy(f: Family): Policy {
         if (s.hp < s.maxHp * BOT_SETTINGS.healBelowPct / 100) { const h = pickT('heal'); if (h) return h; }
         const fam = S.offers.map((id, i) => ({ id, i })).filter(x => x.id && wantsItem(x.id) && s.gold >= itemCost(tune, x.id));
         if (fam.length) {
-          if (s.items.length < tune.itemSlots) return { t: 'buy', i: fam[0].i };
+          if (s.items.length < itemSlots(tune, s)) return { t: 'buy', i: fam[0].i };
           const junk = s.items.findIndex(id => !wantsItem(id));
           if (junk >= 0) return { t: 'sell', slot: junk };
         }
         if (pickT('buyPack')) return pickT('buyPack')!;
         if (pickT('buyRite')) return pickT('buyRite')!;
-        const gen = S.offers.map((id, i) => ({ id, i })).filter(x => x.id && generic.includes(x.id) && s.gold >= itemCost(tune, x.id) && s.items.length < tune.itemSlots);
+        const gen = S.offers.map((id, i) => ({ id, i })).filter(x => x.id && generic.includes(x.id) && s.gold >= itemCost(tune, x.id) && s.items.length < itemSlots(tune, s));
         if (gen.length) return { t: 'buy', i: gen[0].i };
         const anyBuy = acts.filter((a): a is Extract<Action, { t: 'buy' }> => a.t === 'buy')
-          .filter(a => s.items.length < tune.itemSlots - 1 && ITEM_RARITY[S.offers[a.i]!] >= 1);
+          .filter(a => s.items.length < itemSlots(tune, s) - 1 && ITEM_RARITY[S.offers[a.i]!] >= 1);
         if (anyBuy.length) return anyBuy[0];
         return pickT('leave')!;
       }
@@ -212,7 +226,7 @@ export function familyPolicy(f: Family): Policy {
       }
       case 'relic': {
         const i = s.relic!.offers.findIndex(id => wantsItem(id));
-        if (i >= 0 && s.items.length < tune.itemSlots) return { t: 'relicPick', i };
+        if (i >= 0 && s.items.length < itemSlots(tune, s)) return { t: 'relicPick', i };
         if (i >= 0) { const junk = s.items.findIndex(id => !wantsItem(id)); if (junk >= 0) return { t: 'sell', slot: junk }; }
         return pickT('relicPick') ?? pickT('leave')!;
       }

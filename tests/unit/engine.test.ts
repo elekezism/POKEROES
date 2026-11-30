@@ -270,3 +270,15 @@ describe('boss check', () => {
     }
   });
 });
+
+describe('item slots', () => {
+  it('starts with itemSlots and gains bossSlotBonus when the first boss dies', async () => {
+    const { itemSlots } = await import('../../src/game/engine');
+    const s = newRun(tune, 21, 'knight');
+    expect(itemSlots(tune, s)).toBe(tune.itemSlots);
+    const f = step(tune, s, legalActions(tune, s).find(a => a.t === 'enter')!).state;
+    const boss = { ...f, fight: { ...f.fight!, bounty: undefined, mon: { ...f.fight!.mon, boss: true, hp: 1, rules: [] } } };
+    const after = step(tune, boss, { t: 'throw', slots: [0] }).state;
+    expect(itemSlots(tune, after)).toBe(tune.itemSlots + tune.bossSlotBonus);
+  });
+});

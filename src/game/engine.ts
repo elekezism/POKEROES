@@ -54,6 +54,8 @@ export interface RunState {
   oath?: number;
   /** Items this player has not unlocked; shops and Reliquaries never offer them. */
   locked?: string[];
+  /** Item slots won during the run (round 18: one for the first boss). */
+  extraSlots?: number;
   /** Rites held, cast in fights. Saves from before Rites have none. */
   rites?: string[];
   counters: Record<string, number>;
@@ -116,6 +118,7 @@ export type GameEvent =
   | { t: 'kill'; kind: string; boss: boolean }
   | { t: 'turn' }
   | { t: 'reward'; base: number; interest: number; purse: number }
+  | { t: 'slot'; slots: number }
   | { t: 'bounty'; id: BountyId; hand?: HandId; ok: boolean; gold: number }
   | { t: 'level'; hand: HandId; lv: number }
   | { t: 'heal'; amount: number; hpAfter: number }
@@ -159,6 +162,9 @@ export function handSize(tune: Tune, s: RunState): number {
 }
 
 /** Discards allowed each turn now. */
+/** How many items the run can hold: the base slots plus any won this run. */
+export function itemSlots(tune: Tune, s: RunState): number { return tune.itemSlots + (s.extraSlots ?? 0); }
+
 export function discardsPerTurn(tune: Tune, s: RunState): number {
   const base = Math.max(0, tune.discardsPerTurn + tune[`${s.heroId}_disc`] + (has(s, 'pocket') ? 1 : 0));
   return hasRule(s, 'clumsy') ? Math.min(1, base) : base;
@@ -394,7 +400,7 @@ export function scoreThrow(tune: Tune, s: RunState, slots: number[], preview: bo
     }
   });
   const hid = s.heroId, H: StepWho = { t: 'hero' };
-  if (hid === 'witch' && F.hex > 0) { pts += F.hex; push(H, `Hex +${F.hex}`, 'pts'); }
+  if (hid === 'witch' && F.hex > 0) { pts += F.hex; push(H, `Hex +${F.hex}`, 'pts'); const hm = Math.round(F.hex / tune.witch_hex) * tune.witch_hexMult; if (hm) { mult += hm; push(H, `Hex +${hm} Mult`, 'mult'); } }
   if (hid === 'brute') { const m = Math.floor((s.maxHp - s.hp) / tune.brute_rage); if (m > 0) { mult += m; push(H, `Rage +${m} Mult`, 'mult'); } }
   s.items.forEach((id, slot) => {
     const who: StepWho = { t: 'item', slot }, C = ev.contains;
@@ -513,6 +519,7 @@ function kill(tune: Tune, s: RunState, ev: GameEvent[]): void {
   s.stats.kills++;
   if (has(s, 'hunter')) s.counters.hunter = counter(s, 'hunter') + 1;
   ev.push({ t: 'kill', kind: m.kind, boss: m.boss });
+  if (m.boss && s.mapIndex === 0 && tune.bossSlotBonus > 0) { s.extraSlots = (s.extraSlots ?? 0) + tune.bossSlotBonus; ev.push({ t: 'slot', slots: itemSlots(tune, s) }); }
   if (m.boss && s.mapIndex >= tune.mapCount - 1) { s.screen = 'won'; s.fight = null; ev.push({ t: 'won' }, { t: 'screen', to: 'won' }); return; }
   // The fight's bounty: checked on the kill, paid in gold or a hand level.
   const F = s.fight!, B = F.bounty;
@@ -599,6 +606,7 @@ function shopOffers(tune: Tune, s: RunState): (string | null)[] {
   if (next(s.streams, 'shop') * 100 >= tune.familyOfferChance) return out;
   let best: { n: number; missing: string[] } | null = null;
   for (const f of FAMILIES) {
+    if (assembled(f, s)) continue; // once one family is built, the shop steers toward a second
     const n = f.items.filter(id => has(s, id)).length;
     const missing = f.items.filter(id => !has(s, id) && !(s.locked ?? []).includes(id) && !out.includes(id));
     if (n > 0 && missing.length && (!best || n > best.n)) best = { n, missing };
@@ -735,7 +743,7 @@ export function step(tune: Tune, state: RunState, action: Action): StepResult {
       if (!id) bad();
       const cost = itemCost(tune, id!);
       if (s.gold < cost) return msg('Not enough gold');
-      if (s.items.length >= tune.itemSlots) return msg('Item slots full: click one of your items to sell it');
+      if (s.items.length >= itemSlots(tune, s)) return msg('Item slots full: click one of your items to sell it');
       s.gold -= cost; gainItem(s, id!); S.offers[action.i] = null;
       ev.push({ t: 'buy', item: id! });
       break;
@@ -791,7 +799,7 @@ export function step(tune: Tune, state: RunState, action: Action): StepResult {
       if (s.screen !== 'relic') bad();
       const id = s.relic!.offers[action.i];
       if (!id) bad();
-      if (s.items.length >= tune.itemSlots) return msg('Item slots full: click one of your items to sell it');
+      if (s.items.length >= itemSlots(tune, s)) return msg('Item slots full: click one of your items to sell it');
       gainItem(s, id);
       ev.push({ t: 'buy', item: id });
       toMap(s, ev);
@@ -893,7 +901,7 @@ export function legalActions(tune: Tune, s: RunState): Action[] {
     case 'reward': s.reward!.hands.forEach((_, i) => out.push({ t: 'reward', i })); break;
     case 'shop': {
       const S = s.shop!;
-      S.offers.forEach((id, i) => { if (id && s.gold >= itemCost(tune, id) && s.items.length < tune.itemSlots) out.push({ t: 'buy', i }); });
+      S.offers.forEach((id, i) => { if (id && s.gold >= itemCost(tune, id) && s.items.length < itemSlots(tune, s)) out.push({ t: 'buy', i }); });
       s.items.forEach((_, slot) => out.push({ t: 'sell', slot }));
       if (s.gold >= S.reroll) out.push({ t: 'reroll' });
       if (!S.pack.sold && s.gold >= S.pack.cost) out.push({ t: 'buyPack' });
@@ -908,7 +916,7 @@ export function legalActions(tune: Tune, s: RunState): Action[] {
       else out.push({ t: 'campRest' }, { t: 'campTrain' });
       break;
     case 'relic':
-      s.relic!.offers.forEach((_, i) => { if (s.items.length < tune.itemSlots) out.push({ t: 'relicPick', i }); });
+      s.relic!.offers.forEach((_, i) => { if (s.items.length < itemSlots(tune, s)) out.push({ t: 'relicPick', i }); });
       s.items.forEach((_, slot) => out.push({ t: 'sell', slot }));
       out.push({ t: 'leave' });
       break;

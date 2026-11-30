@@ -88,3 +88,5 @@ holds no comments. The values themselves are in `data/config.json`.
 - juiceMassacre: damage as a multiple of the monster's max HP that counts as a Massacre
 - juiceHitstop: seconds the game freezes on a big throw
 - musicLift: tempo multiplier after a build payoff, for the rest of the fight
+- bossSlotBonus: item slots won by beating the first boss (round 18)
+- witch_hexMult: Mult each Witch discard adds to the next throw, on top of witch_hex points

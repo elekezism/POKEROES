@@ -77,6 +77,7 @@ is built.
 | 15 Big-throw payoffs, music, fanfares | Done 2026-11-30 | `production/qa/evidence/round15/big-throw.png` (hit-stop frame: white monster, flame on the Mult chip, bigger number); no change to rules or win rates |
 | 16 Boss check on the map and loss screen, rule pips on rooms | Done 2026-11-30 | `production/qa/evidence/round16/map-boss-preview.png`; unit test: the boss check matches makeMonster's numbers; rubric round 15: 42 of 70 (`production/qa/rubric-round-15.md`) |
 | 17 Per-fight discard budget | Rejected 2026-11-30 | `production/qa/bot/round-17-rejected-per-fight-discards-{normal,brutal,hell}.md`: families at 5% fell to 6 of 10 on Normal and 3 of 10 on Brutal on held-out seeds; reverted |
+| 18 Fifth item slot, second-family steering, Witch Hex Mult, straight-seeking Ladder bot | Done 2026-11-30 | `production/qa/bot/round-18-heldout-*.md`: best family 20.7% / 9.7% / 2.0%, greedy 7.7% / 1.3% / 0.3%; 10 of 10 families at 5% on Normal (3 of 10 on Brutal); 45% of Normal family-bot wins had two families |
 
 Round 1 notes:
 *   The rules live in `src/game/engine.ts` behind `step(tune, state, action) -> { state, events }`. The view keeps drawing its own copy of the run until a step's events have played.
@@ -92,6 +93,18 @@ Round 3 notes:
 *   **Transitions:** every screen change plays a dithered wipe. Throws, hits, kills, level-ups and boss intros keep their effects from earlier rounds.
 *   **Saves:** the run is saved after every step in `rb.run`, and the title offers Continue. A save from a different version is set aside with a message. The game asks the browser to keep its storage (`navigator.storage.persist()`), and the title suggests adding it to the Home Screen when it isn't installed.
 *   **Not done:** the service worker still updates itself on its own. With saves after every step, a reload resumes the run, so no update prompt was added. Packs, shiny cards and the build families are round 4.
+
+Round 18 notes (the round 15 rubric's third change, build variety):
+*   **A fifth item slot:** the run gets one when the first boss dies (`bossSlotBonus`), announced with a fanfare. `itemSlots()` in the engine is now the one source for the slot count.
+*   **Second-family steering:** once a family is built, the shop's steered offer goes to the nearest family not yet built.
+*   **Witch:** each discard now also adds +2 Mult to the next throw (`witch_hexMult`), on top of +15 points.
+*   **Ladder bot:** it now discards toward the best five-rank window when it has no straight. Round 17 found that Ladder's weakness was drawing straights, not their payoff. Ladder went from about 4% to 17% on held-out Normal.
+*   **Result before the retune:** 10 of 10 families reached 5% on both Normal and Brutal (tuning seeds), and two-family wins rose to about 41%. Every mode was then too easy.
+*   **Retune:** monster HP is now 225% on Normal, 315% on Brutal and 260% on Hell.
+*   **Held-out result:**
+    *   Normal: 10 of 10 families at 5% or better.
+    *   Two-family wins: 45% of Normal family-bot wins, against the rubric's 15% target.
+    *   Brutal: 3 of 10 families at 5% or better. The Brutal HP was chosen on tuning seeds and was not adjusted to the held-out result.
 
 Round 17 notes (rejected, from the round 15 rubric's second change):
 *   **The change:**
