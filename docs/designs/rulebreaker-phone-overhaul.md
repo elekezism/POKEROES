@@ -76,6 +76,7 @@ is built.
 | 14 Fight bounties, room rules on the map, interest to $4 | Done 2026-11-30 | `production/qa/bot/round-14-heldout-*.md`: best family 17.0% / 9.7% / 2.7%, greedy 5.0% / 3.7% / 0.3%; 10 of 10 families at 5% on Normal, 5 of 10 on Brutal; `production/qa/evidence/round14/` |
 | 15 Big-throw payoffs, music, fanfares | Done 2026-11-30 | `production/qa/evidence/round15/big-throw.png` (hit-stop frame: white monster, flame on the Mult chip, bigger number); no change to rules or win rates |
 | 16 Boss check on the map and loss screen, rule pips on rooms | Done 2026-11-30 | `production/qa/evidence/round16/map-boss-preview.png`; unit test: the boss check matches makeMonster's numbers; rubric round 15: 42 of 70 (`production/qa/rubric-round-15.md`) |
+| 17 Per-fight discard budget | Rejected 2026-11-30 | `production/qa/bot/round-17-rejected-per-fight-discards-{normal,brutal,hell}.md`: families at 5% fell to 6 of 10 on Normal and 3 of 10 on Brutal on held-out seeds; reverted |
 
 Round 1 notes:
 *   The rules live in `src/game/engine.ts` behind `step(tune, state, action) -> { state, events }`. The view keeps drawing its own copy of the run until a step's events have played.
@@ -91,6 +92,17 @@ Round 3 notes:
 *   **Transitions:** every screen change plays a dithered wipe. Throws, hits, kills, level-ups and boss intros keep their effects from earlier rounds.
 *   **Saves:** the run is saved after every step in `rb.run`, and the title offers Continue. A save from a different version is set aside with a message. The game asks the browser to keep its storage (`navigator.storage.persist()`), and the title suggests adding it to the Home Screen when it isn't installed.
 *   **Not done:** the service worker still updates itself on its own. With saves after every step, a reload resumes the run, so no update prompt was added. Packs, shiny cards and the build families are round 4.
+
+Round 17 notes (rejected, from the round 15 rubric's second change):
+*   **The change:**
+    *   Discards came from one budget per fight (5 to 7) instead of 3 every turn, and Clumsy became "1 discard this fight".
+    *   Each unused discard paid $1 on the kill.
+*   **What it did:**
+    *   Planning paid more: the best family won about 8x the greedy bot's rate on Normal.
+    *   Build variety, the rubric's weakest part, narrowed. Hoard turned the spare-discard gold into Mult, and Ladder and Thornwall, which need long fights, starved.
+    *   After retuning (7 discards a fight, Normal HP 255%), held-out seeds still showed only 6 of 10 families at 5% on Normal and 3 of 10 on Brutal. Round 14 had 10 and 5.
+*   **Decision:** reverted, so the code and numbers are as they were after round 16. The reports stay as evidence.
+*   **A finding for later:** raising Bone Ladder's multiplier (`it_ladder`) left the Ladder bot's win rate unchanged. The family's weakness is drawing straights, not their payoff.
 
 Round 16 notes (the round 15 rubric scored 42 of 70 against Balatro's 62. Fresh agents scored 44 and 42 on the last two passes, so a total moves about 2 points between agents. This is its first change, fairness and one-more-run pull):
 *   **Boss check:** `bossCheck()` in the engine works out the coming boss as `makeMonster` will make it, from its HP, attack and countdown. From those and the hero's HP it gives the damage a throw needs to average to win.
