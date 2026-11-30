@@ -16,6 +16,7 @@
 <body>
 <canvas id="game"></canvas>
 <script src="config.js"></script>
+<script src="assets/heroes.js"></script>
 <script>
 'use strict';
 // Rulebreaker Bosses: throw poker hands at dungeon monsters; each monster breaks one poker rule.
@@ -192,12 +193,26 @@ function outlined(c, col) {
   g.drawImage(c, 1, 1); return o;
 }
 const ART = {};
+// Heroes drawn in Pixelwright (assets/heroes.js): already outlined and shaded, placed 1 px in so sizes match the code art
+const HERO_IMG = {};
+for (const [k, src] of Object.entries(window.HERO_ART || {})) { const im = new Image(); im.src = src; HERO_IMG[k] = im; }
 function sprite(key) {
   if (ART[key]) return ART[key];
+  const im = HERO_IMG[key];
+  if (im && im.complete && im.naturalWidth) {
+    const c = mk(im.naturalWidth + 2, im.naturalHeight + 2); c.getContext('2d').drawImage(im, 1, 1);
+    return ART[key] = { img: c, white: silhouette(c, '#ffffff'), red: silhouette(c, '#ff3030'), w: c.width, h: c.height };
+  }
+  if (im) return codeSprite(key); // not loaded yet: draw the code version this frame, never cache it under the key
+  return ART[key] = codeSprite(key);
+}
+const CODE_ART = {};
+function codeSprite(key) {
+  if (CODE_ART[key]) return CODE_ART[key];
   const def = FIG[key]; const c = mk(def.w, def.h); const P = painter(c.getContext('2d'));
   def.draw(P); harden(c); shadeModel(c);
   const img = outlined(c, '#0a060c');
-  return ART[key] = { img, white: silhouette(img, '#ffffff'), red: silhouette(img, '#ff3030'), w: img.width, h: img.height };
+  return CODE_ART[key] = { img, white: silhouette(img, '#ffffff'), red: silhouette(img, '#ff3030'), w: img.width, h: img.height };
 }
 function drawSprite(key, x, y, opts = {}) { // x,y: top-left in logical pixels; art pixel = 2
   const s = sprite(key); const k = 2;

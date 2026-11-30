@@ -9,3 +9,39 @@
 #   date: 2026-01-31
 #   ships: true               # false for a file only the build uses
 #   placeholder: true         # until it is replaced; leave the line out otherwise
+- path: assets/hero-knight.png
+  origin: you
+  tool: "Pixelwright studio (drawn by Claude with pixels_write and draw_ops), exported as PNG"
+  model: "claude-opus-5-5"
+  date: 2026-11-30
+  ships: false
+- path: assets/hero-rogue.png
+  origin: you
+  tool: "Pixelwright studio (drawn by Claude), exported as PNG"
+  model: "claude-opus-5-5"
+  date: 2026-11-30
+  ships: false
+- path: assets/hero-witch.png
+  origin: you
+  tool: "Pixelwright studio (drawn by Claude), exported as PNG"
+  model: "claude-opus-5-5"
+  date: 2026-11-30
+  ships: false
+- path: assets/hero-brute.png
+  origin: you
+  tool: "Pixelwright studio (drawn by Claude), exported as PNG"
+  model: "claude-opus-5-5"
+  date: 2026-11-30
+  ships: false
+- path: assets/hero-gambler.png
+  origin: you
+  tool: "Pixelwright studio (drawn by Claude), exported as PNG"
+  model: "claude-opus-5-5"
+  date: 2026-11-30
+  ships: false
+- path: assets/heroes.js
+  origin: code
+  tool: "base64 of the five hero PNGs above, written by a shell command"
+  model: "claude-opus-5-5"
+  date: 2026-11-30
+  ships: true
