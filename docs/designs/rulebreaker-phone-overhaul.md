@@ -69,6 +69,7 @@ is built.
 | 7 Death recap, one-tap retry, boss preview, hero buffs | Done 2026-11-30 | `production/qa/bot/round-7-{normal,brutal,hell}.md`: best 25.5% / 13.0% / 2.0%, all 10 families at 5% or better on Normal; `production/qa/evidence/round7/`; rubric round 6: 38 of 70 (`production/qa/rubric-round-6.md`) |
 | 8 Rites | Done 2026-11-30 | `production/qa/bot/round-8-heldout-{normal,brutal,hell}.md`: best 20.3% / 9.7% / 1.0% on held-out seeds; 7 of 10 families at 5% on Normal (Hoard 4.3%, Thornwall 4.7%, Gutter 4.7%: a narrow miss of Goal 5); `production/qa/evidence/round8/` |
 | 9 Codex: item unlocks, builds discovered, best results | Done 2026-11-30 | `production/qa/evidence/round9/` (title with Codex, Codex fresh and fully unlocked); unit test: locked items never reach a shop |
+| 10 Finished builds pay off; shops steer toward the nearest build | Done 2026-11-30 | `production/qa/bot/round-10-heldout-{normal,brutal,hell}.md`: best family 26.0% / 13.7% / 2.7% against greedy 7.3% / 3.0% / 0.0%; 10 of 10 families at 5% on Normal, 8 of 10 on Brutal; rubric round 9: 41 of 70 (`production/qa/rubric-round-9.md`) |
 
 Round 1 notes:
 *   The rules live in `src/game/engine.ts` behind `step(tune, state, action) -> { state, events }`. The view keeps drawing its own copy of the run until a step's events have played.
@@ -84,6 +85,16 @@ Round 3 notes:
 *   **Transitions:** every screen change plays a dithered wipe. Throws, hits, kills, level-ups and boss intros keep their effects from earlier rounds.
 *   **Saves:** the run is saved after every step in `rb.run`, and the title offers Continue. A save from a different version is set aside with a message. The game asks the browser to keep its storage (`navigator.storage.persist()`), and the title suggests adding it to the Home Screen when it isn't installed.
 *   **Not done:** the service worker still updates itself on its own. With saves after every step, a reload resumes the run, so no update prompt was added. Packs, shiny cards and the build families are round 4.
+
+Round 10 notes (the round 9 rubric's first change; it scored 41 of 70, Balatro 60):
+*   **Build payoff:** once a family is put together, its hands get x1.5 Mult for the rest of the run, or x2 with 3 or more of its key items. It shows as a scoring step ("Fang Pack build x1.5 Mult").
+*   **Steered shops:** half the time, the shop's first item is a missing key item of the family the run is nearest to finishing.
+*   **Effect:** family bots now finish their family far more often. Fangs went from about 7% to 95% of its runs, and Ladder to 84%. Planning now pays: on held-out seeds the best family wins 3.5x what greedy does on Normal, and six families beat greedy on Hell.
+*   **Retune:** the first measurement had the best family at 68.5%.
+    *   Normal monsters now have 160% HP. Brutal is 185% and Hell 165%, so Hell keeps more HP than Normal, on top of its first countdown of 1.
+    *   Fang Pack is +3 Mult. Hoard Idol gives +1 Mult per $2, and Low Blow scores 2s to 5s 5 times.
+*   **Fixed:** `wyrm_hp` (22,000) was above its config maximum, which is now 40,000.
+*   **Still open from that rubric:** rotating bosses and a smoother difficulty ramp (round 11), and an opt-in Oaths ladder with more Codex unlocks (round 12).
 
 Round 9 notes (the Codex, for the rubric's lowest part, meta progression):
 *   **Locked items:** Gambler's Die, Mirror, Scattershot, Hourglass, Big Hands and Nullstone start locked.

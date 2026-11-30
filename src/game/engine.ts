@@ -3,6 +3,7 @@
 // view plays those events as effects. The bot calls the same step() with no view at all.
 // Design: docs/designs/rulebreaker-phone-overhaul.md (round 1, the split).
 import { BOSS_RULES, HEROES, ITEM_IDS, ITEM_RARITY, LEVELABLE, MAPS, PACK_UPGRADES, POOL_HARSH, POOL_MED, POOL_MILD, SUITS, UPGRADES, RITES, COMMON_RITES } from './data';
+import { FAMILIES, assembled } from './families';
 import type { HeroId, RuleId } from './data';
 import { cardPts, evaluate, handMult, handPts, HAND_IDS, isFace } from './hands';
 import { intIn, makeStreams, next, pick, shuffle, type Streams } from './rng';
@@ -380,6 +381,11 @@ export function scoreThrow(tune: Tune, s: RunState, slots: number[], preview: bo
     }
   });
   if (hid === 'gambler' && !preview && next(s.streams, 'combat') * 100 < tune.gambler_chance) { mult *= tune.gambler_x; push(H, `Lucky! x${f1(tune.gambler_x)} Mult`, 'xmult'); }
+  // A finished build family pays off: its hands get xMult for the rest of the run (round 10).
+  for (const f of FAMILIES) if (f.hands.includes(ev.type) && assembled(f, s)) {
+    const x = f.items.filter(id => has(s, id)).length >= 3 ? tune.familyX3 : tune.familyX;
+    mult *= x; push({ t: 'hero' }, `${f.name.split(' (')[0]} build x${f1(x)} Mult`, 'xmult');
+  }
   if (F.surge) { mult *= F.surge; push({ t: 'hero' }, `Surge x${f1(F.surge)} Mult`, 'xmult'); }
   if (rule('weary')) { mult /= 2; push({ t: 'rule' }, 'Weary: Mult halved', 'bad'); }
   let dmg = Math.floor(pts * mult);
@@ -530,6 +536,23 @@ function levelHand(s: RunState, id: HandId, ev: GameEvent[]): void {
   ev.push({ t: 'level', hand: id, lv: s.levels[id] });
 }
 
+/**
+ * A shop's three items. At familyOfferChance %, the first is a missing key item of the build family
+ * the run is nearest to finishing (the one holding the most of its key items, at least one).
+ */
+function shopOffers(tune: Tune, s: RunState): string[] {
+  const out = rollItems(s, 3, 0, 'shop');
+  if (next(s.streams, 'shop') * 100 >= tune.familyOfferChance) return out;
+  let best: { n: number; missing: string[] } | null = null;
+  for (const f of FAMILIES) {
+    const n = f.items.filter(id => has(s, id)).length;
+    const missing = f.items.filter(id => !has(s, id) && !(s.locked ?? []).includes(id) && !out.includes(id));
+    if (n > 0 && missing.length && (!best || n > best.n)) best = { n, missing };
+  }
+  if (best) out[0] = pick(s.streams, 'shop', best.missing);
+  return out;
+}
+
 /** The Rite a shop offers: Surge at riteSurgeChance %, otherwise one of the common Rites. */
 function rollRite(tune: Tune, s: RunState): string {
   return next(s.streams, 'shop') * 100 < tune.riteSurgeChance ? 'surge' : pick(s.streams, 'shop', COMMON_RITES);
@@ -643,7 +666,7 @@ export function step(tune: Tune, state: RunState, action: Action): StepResult {
       const id = s.reward!.hands[action.i];
       if (!id) bad();
       levelHand(s, id, ev);
-      s.shop = { offers: rollItems(s, 3, 0, 'shop'), reroll: tune.rerollCost, heal: tune.healCost, nextMap: s.reward!.boss, pack: { cost: tune.packCost, sold: false }, rite: { id: rollRite(tune, s), cost: tune.riteCost, sold: false } };
+      s.shop = { offers: shopOffers(tune, s), reroll: tune.rerollCost, heal: tune.healCost, nextMap: s.reward!.boss, pack: { cost: tune.packCost, sold: false }, rite: { id: rollRite(tune, s), cost: tune.riteCost, sold: false } };
       s.reward = null; s.screen = 'shop';
       ev.push({ t: 'screen', to: 'shop' });
       break;
@@ -672,7 +695,7 @@ export function step(tune: Tune, state: RunState, action: Action): StepResult {
       if (s.screen !== 'shop') bad();
       const S = s.shop!;
       if (s.gold < S.reroll) return msg('Not enough gold');
-      s.gold -= S.reroll; S.reroll += tune.rerollStep; S.offers = rollItems(s, 3, 0, 'shop');
+      s.gold -= S.reroll; S.reroll += tune.rerollStep; S.offers = shopOffers(tune, s);
       ev.push({ t: 'reroll' });
       break;
     }

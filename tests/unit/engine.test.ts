@@ -123,8 +123,9 @@ describe('difficulty modes', () => {
   it('scales monster HP by each mode\'s multiplier from the config', () => {
     const n = firstMonster('normal'), b = firstMonster('brutal');
     expect(b.kind).toBe(n.kind);
-    expect(b.maxHp).toBe(Math.round(n.maxHp * tune.brutal_hp / 100));
-    expect(firstMonster('hell').maxHp).toBe(Math.round(n.maxHp * tune.hell_hp / 100));
+    // Each mode scales the base HP; rounding can differ by one between modes.
+    expect(Math.abs(b.maxHp - n.maxHp * tune.brutal_hp / tune.normal_hp)).toBeLessThanOrEqual(1);
+    expect(Math.abs(firstMonster('hell').maxHp - n.maxHp * tune.hell_hp / tune.normal_hp)).toBeLessThanOrEqual(1);
   });
 
   it('starts every Hell monster on a countdown of hellFirstCd but keeps its normal reset', () => {
