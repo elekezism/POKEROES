@@ -63,6 +63,16 @@ export const BOSS_VARIANTS: Record<string, RuleId[][]> = {
   wyrm: [['spite', 'weary', 'fog'], ['noRepeat', 'armor', 'cramped'], ['greedy', 'leech', 'faceless']],
 };
 
+/**
+ * Fight bounties (round 14): a side goal each fight draws, paid when the monster dies. hand is
+ * filled in when the bounty names a hand. Gold comes from bountyGold (plus bountyHardGold on
+ * Brutal and Hell); the finisher bounty levels its hand instead.
+ */
+export const BOUNTIES = ['swift', 'finisher', 'unhurt', 'nodisc'] as const;
+export type BountyId = typeof BOUNTIES[number];
+/** The hands a finisher bounty can ask for. */
+export const BOUNTY_HANDS: HandId[] = ['pair', 'twopair', 'three', 'straight', 'flush', 'full'];
+
 /** Rules by how hard they bite. */
 export const POOL_MILD: RuleId[] = ['deadSuit', 'thorns', 'leech', 'armor'];
 export const POOL_MED: RuleId[] = ['faceless', 'fog', 'cramped', 'clumsy', 'spite'];

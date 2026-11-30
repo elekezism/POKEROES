@@ -240,3 +240,20 @@ describe('bridge items', () => {
     expect(mult(crowned) - mult(plain)).toBe(tune.it_crown);
   });
 });
+
+describe('fight bounties', () => {
+  it('every fight draws a bounty, and a met no-discard bounty pays bountyGold on the kill', () => {
+    const s = newRun(tune, 21, 'knight');
+    const f = step(tune, s, legalActions(tune, s).find(a => a.t === 'enter')!).state;
+    expect(f.fight!.bounty).toBeDefined();
+    const sure = { ...f, fight: { ...f.fight!, bounty: { id: 'nodisc' as const }, mon: { ...f.fight!.mon, hp: 1, rules: [] } } };
+    const r = step(tune, sure, { t: 'throw', slots: [0] });
+    const b = r.events.find(e => e.t === 'bounty') as { ok: boolean; gold: number };
+    expect(b.ok).toBe(true);
+    expect(b.gold).toBe(tune.bountyGold);
+  });
+  it('draws fight and elite rules with the map, so the map can show them', () => {
+    const s = newRun(tune, 3, 'knight');
+    expect(s.map.nodes.filter(n => n.type === 'fight').every(n => n.rules && n.rules.length === 1)).toBe(true);
+  });
+});

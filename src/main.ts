@@ -506,6 +506,14 @@ const RITE = {
   rune: { name: 'Rune', col: '#3a8ae0', need: '1 card', desc: () => `The raised card becomes Runed: +${tune.enh_runed} Mult when scored.` },
   surge: { name: 'Surge', col: '#c070ff', need: 'no cards', desc: () => `Your next throw this fight gets x${tune.rite_surge} Mult. Rare.` },
 };
+/** Fight bounties: the side goal shown in the fight header (round 14). */
+const BOUNTY_TEXT = {
+  swift: () => `Bounty: win in ${tune.bountySwiftThrows} throws or fewer`,
+  finisher: b => `Bounty: finish it with a ${HAND_NAME[b.hand]}`,
+  unhurt: () => 'Bounty: take no hit',
+  nodisc: () => 'Bounty: no discards',
+};
+const bountyPrize = b => b.id === 'finisher' ? `${HAND_NAME[b.hand]} +1 level` : `+$${tune.bountyGold}${run && (run.mode || 'normal') !== 'normal' ? ` +$${tune.bountyHardGold}` : ''}`;
 const riteTip = id => `${RITE[id].name} Rite (raise ${RITE[id].need}): ${RITE[id].desc()}`;
 const HERO_TEXT = {
   knight: { title: 'The Knight', ability: 'Bulwark', desc: () => `Monster hits deal ${tune.knight_block}% less damage.` },
@@ -731,7 +739,7 @@ function sync() {
       if (fresh || !before.has(id)) { c.x = DECK_X; c.y = DECK_Y; c.rot = 0; }
       return c;
     });
-    F.draw = f.draw.slice(); F.pile = f.pile.slice(); F.throws = f.throws; F.lastType = f.lastType; F.hex = f.hex; F.disc = f.disc;
+    F.bounty = f.bounty ? { ...f.bounty } : null; F.hits = f.hits || 0; F.discs = f.discs || 0; F.draw = f.draw.slice(); F.pile = f.pile.slice(); F.throws = f.throws; F.lastType = f.lastType; F.hex = f.hex; F.disc = f.disc;
     F.phase = 'choose';
     const m = f.mon, vm = !fresh && F.mon ? F.mon : { flash: 0, lunge: 0, dying: 0, shownHp: m.hp };
     F.mon = Object.assign(vm, { ...m, name: FIG[m.kind].name, rules: m.rules.map(x => ({ ...x })) });
@@ -872,6 +880,7 @@ function play(evs) {
         T += 0.8; break;
       }
       case 'ruleChange': after(T, () => { popup(MON_X, MON_Y - 80, `New rule: ${RULES[e.rule].name}`, '#ff9a40', 11, 1.4); sfx.boss(); }); T += 0.3; break;
+      case 'bounty': after(T + 0.5, () => { if (e.ok) { sfx.coin(); popup(MON_X - 60, MON_Y - 70, e.id === 'finisher' ? `Bounty! ${HAND_NAME[e.hand]} levels up` : `Bounty! +$${e.gold}`, '#8ae8ff', 13, 1.6); burst(MON_X - 60, MON_Y - 70, 24, ['#8ae8ff', '#ffffff', '#ffd050'], 120, 2); } }); break;
       case 'kill': after(T, () => {
         const F = state.fight, m = F.mon;
         F.phase = 'dead'; m.dying = 0.001; sfx.kill(); shake(tune.shakeMax);
@@ -1435,6 +1444,10 @@ function drawFight() {
   text(`${Math.max(0, Math.ceil(m.hp))} / ${m.maxHp}`, 338, 38.5, 9, '#fff', 'right', true, true);
   const urgent = m.cd === 1;
   text(urgent ? `Attacks after your next throw for ${m.atk}` : `Attacks in ${m.cd} throws for ${m.atk}`, 16, 56, 10, urgent ? '#ff7a6a' : '#e0c8a8', 'left', true, urgent);
+  if (F.bounty) { const B = F.bounty;
+    const lost = (B.id === 'swift' && F.throws >= tune.bountySwiftThrows) || (B.id === 'unhurt' && F.hits > 0) || (B.id === 'nodisc' && F.discs > 0);
+    text(BOUNTY_TEXT[B.id](B), 344, 56, 8, lost ? '#6a6070' : '#8ae8ff', 'right', true, false);
+    reg(200, 48, 144, 14, null, `${BOUNTY_TEXT[B.id](B)}. Prize: ${bountyPrize(B)}.${lost ? ' Missed this fight.' : ''}`); }
   const nulOn = has('nullstone') && F.throws === 0;
   m.rules.forEach((r, i) => {
     const y = 68 + i * 15;
@@ -1530,7 +1543,7 @@ function drawMap() {
     const s = n.type === 'boss' ? 3 : 2; drawMask(info.icon, n.x - 3.5 * s, n.y - 3.5 * s, s, n.visited ? '#6a6068' : info.col, n.visited ? '#4a4048' : '#fff0c0');
     if (sel) { rect(n.x - rad - 4, n.y + rad + 4, (rad + 4) * 2, 2, '#ffe070'); }
     if (state.node === n) { rect(n.x - 3, n.y - rad - 10, 6, 6, '#ffe070'); rect(n.x - 1, n.y - rad - 4, 2, 2, '#ffe070'); }
-    reg(n.x - rad - 4, n.y - rad - 4, rad * 2 + 8, rad * 2 + 8, can ? () => enterNode(n) : null, `${info.name}${can ? ': tap to enter' : n.visited ? ' (visited)' : ''}`);
+    reg(n.x - rad - 4, n.y - rad - 4, rad * 2 + 8, rad * 2 + 8, can ? () => enterNode(n) : null, `${info.name}${n.rules && !n.visited ? `. Rules: ${n.rules.map(id => RULES[id].name).join(', ')}` : ''}${can ? '. Tap to enter' : n.visited ? ' (visited)' : ''}`);
   });
   text('Tap a lit room', W / 2, 551, 9, '#c8b498', 'center', true, false);
   drawStatusPanel(false, null);

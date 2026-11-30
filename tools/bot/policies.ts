@@ -16,12 +16,12 @@ export const randomPolicy: Policy = (tune, s, rand) => {
 };
 
 /** Every throwable set of the held cards, with its previewed damage. */
-function throwOptions(tune: Tune, s: RunState): { slots: number[]; dmg: number; scoring: number }[] {
+function throwOptions(tune: Tune, s: RunState): { slots: number[]; dmg: number; scoring: number; type: string }[] {
   const F = s.fight!;
   const held = F.slots.map((c, i) => (c === null ? -1 : i)).filter(i => i >= 0);
   return subsets(held, Math.min(5, tune.throwMax))
     .filter(sub => !throwBlocked(s, sub))
-    .map(sub => { const r = scoreThrow(tune, s, sub, true); return { slots: sub, dmg: r.dmg, scoring: r.scoring.length }; });
+    .map(sub => { const r = scoreThrow(tune, s, sub, true); return { slots: sub, dmg: r.dmg, scoring: r.scoring.length, type: r.ev.type }; });
 }
 
 /**
@@ -86,7 +86,10 @@ export const greedyPolicy: Policy = (tune, s, rand) => {
       const ra = riteAction(tune, s, { value: c => cardPts(c.r) + (c.enh ? 20 : 0) });
       if (ra) return ra;
       const F = s.fight!, opts = throwOptions(tune, s);
-      const best = opts.reduce((a, b) => (b.dmg > a.dmg || (b.dmg === a.dmg && b.slots.length < a.slots.length) ? b : a), opts[0]);
+      let best = opts.reduce((a, b) => (b.dmg > a.dmg || (b.dmg === a.dmg && b.slots.length < a.slots.length) ? b : a), opts[0]);
+      // A finisher bounty: when a kill is possible with the named hand, take that kill instead.
+      const B = F.bounty;
+      if (B && B.id === 'finisher') { const k = opts.find(o => o.dmg >= F.mon.hp && o.type === B.hand); if (k) best = k; }
       const kills = best && best.dmg >= F.mon.hp;
       if (!kills && F.disc > 0 && (!best || best.dmg < F.mon.maxHp * BOT_SETTINGS.discardIfBelowPct / 100)) {
         // Keep the cards of the best hand; discard up to 5 of the rest, lowest first.

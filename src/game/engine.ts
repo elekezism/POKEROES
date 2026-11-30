@@ -2,7 +2,7 @@
 // The view sends an Action; step() returns the new state and the events that happened, and the
 // view plays those events as effects. The bot calls the same step() with no view at all.
 // Design: docs/designs/rulebreaker-phone-overhaul.md (round 1, the split).
-import { BOSS_RULES, BOSS_VARIANTS, HEROES, ITEM_IDS, ITEM_RARITY, LEVELABLE, MAPS, PACK_UPGRADES, POOL_HARSH, POOL_MED, POOL_MILD, SUITS, UPGRADES, RITES, COMMON_RITES } from './data';
+import { BOSS_RULES, BOSS_VARIANTS, BOUNTIES, BOUNTY_HANDS, type BountyId, HEROES, ITEM_IDS, ITEM_RARITY, LEVELABLE, MAPS, PACK_UPGRADES, POOL_HARSH, POOL_MED, POOL_MILD, SUITS, UPGRADES, RITES, COMMON_RITES } from './data';
 import { FAMILIES, assembled } from './families';
 import type { HeroId, RuleId } from './data';
 import { cardPts, evaluate, handMult, handPts, HAND_IDS, isFace } from './hands';
@@ -22,10 +22,10 @@ export interface Monster { kind: string; hp: number; maxHp: number; atk: number;
 export type RoomType = 'fight' | 'elite' | 'heal' | 'artifact' | 'gold' | 'altar' | 'boss';
 
 /** A room on the map: its row and column, a small sideways offset for drawing, and the rooms it leads to. */
-export interface MapNode { id: number; r: number; c: number; jx: number; type: RoomType; next: number[]; visited: boolean }
+export interface MapNode { id: number; r: number; c: number; jx: number; type: RoomType; next: number[]; visited: boolean; /** A fight or elite room's rules, drawn with the map so the map can show them. */ rules?: RuleId[] }
 
 /** A fight in progress. Cards are referred to by id; slots are the hand, null where a card has gone. */
-export interface Fight { mon: Monster; draw: number[]; pile: number[]; slots: (number | null)[]; throws: number; lastType: HandId | null; hex: number; disc: number; /** xMult a Surge Rite gives the next throw; 0 when none. */ surge?: number }
+export interface Fight { /** The side goal for this fight, and what it tracks. */ bounty?: { id: BountyId; hand?: HandId }; hits?: number; discs?: number; mon: Monster; draw: number[]; pile: number[]; slots: (number | null)[]; throws: number; lastType: HandId | null; hex: number; disc: number; /** xMult a Surge Rite gives the next throw; 0 when none. */ surge?: number }
 
 /** An offer at the Card Altar. */
 export interface AltarOffer { kind: 'add' | 'enh' | 'remove'; card?: Card; cardId?: number; enh?: Upgrade; cost: number; done: boolean }
@@ -116,6 +116,7 @@ export type GameEvent =
   | { t: 'kill'; kind: string; boss: boolean }
   | { t: 'turn' }
   | { t: 'reward'; base: number; interest: number; purse: number }
+  | { t: 'bounty'; id: BountyId; hand?: HandId; ok: boolean; gold: number }
   | { t: 'level'; hand: HandId; lv: number }
   | { t: 'heal'; amount: number; hpAfter: number }
   | { t: 'buy'; item: string }
@@ -248,6 +249,11 @@ function genMap(tune: Tune, s: RunState): RunState['map'] {
   }
   byRow[rows - 1].forEach(a => a.next.push(boss.id));
   const bossRules = pick(s.streams, 'map', BOSS_VARIANTS[MAPS[s.mapIndex].boss]).slice();
+  const mi = s.mapIndex;
+  nodes.forEach(n => {
+    if (n.type === 'elite') n.rules = [pick(s.streams, 'map', POOL_MED.concat(POOL_HARSH)), pick(s.streams, 'map', POOL_MILD)];
+    else if (n.type === 'fight') n.rules = [pick(s.streams, 'map', mi === 0 && n.r < 2 ? POOL_MILD : mi === 0 ? POOL_MILD.concat(POOL_MED) : POOL_MILD.concat(POOL_MED, POOL_HARSH))];
+  });
   // Oath 1: every boss carries one more rule, drawn now so the map shows it.
   if ((s.oath ?? 0) >= 1) bossRules.push(pick(s.streams, 'map', POOL_MED.concat(POOL_MILD).filter(r => !bossRules.includes(r))));
   return { bossRules, rows, nodes };
@@ -270,7 +276,7 @@ function makeMonster(tune: Tune, s: RunState, node: MapNode): Monster {
     rules = (s.map.bossRules ?? BOSS_RULES[kind]).map(id => makeRule(tune, s, id));
   } else if (node.type === 'elite') {
     kind = pick(s.streams, 'combat', M.elites);
-    rules = [makeRule(tune, s, pick(s.streams, 'combat', POOL_MED.concat(POOL_HARSH))), makeRule(tune, s, pick(s.streams, 'combat', POOL_MILD))];
+    rules = node.rules ? node.rules.map(id => makeRule(tune, s, id)) : [makeRule(tune, s, pick(s.streams, 'combat', POOL_MED.concat(POOL_HARSH))), makeRule(tune, s, pick(s.streams, 'combat', POOL_MILD))];
   } else {
     kind = mi === 0 && node.r === 0 ? 'gnawer' : pick(s.streams, 'combat', M.kinds);
     const pool = mi === 0 && node.r < 2 ? POOL_MILD : mi === 0 ? POOL_MILD.concat(POOL_MED) : POOL_MILD.concat(POOL_MED, POOL_HARSH);
@@ -293,7 +299,9 @@ function makeMonster(tune: Tune, s: RunState, node: MapNode): Monster {
 function startFight(tune: Tune, s: RunState, node: MapNode, ev: GameEvent[]): void {
   const mon = makeMonster(tune, s, node);
   s.deck.forEach(c => { c.fog = false; });
-  s.fight = { mon, draw: shuffle(s.streams, 'deck', s.deck.map(c => c.id)), pile: [], slots: [], throws: 0, lastType: null, hex: 0, disc: 0 };
+  const bid = pick(s.streams, 'combat', [...BOUNTIES]);
+  const bounty = bid === 'finisher' ? { id: bid, hand: pick(s.streams, 'combat', BOUNTY_HANDS) } : { id: bid };
+  s.fight = { bounty, hits: 0, discs: 0, mon, draw: shuffle(s.streams, 'deck', s.deck.map(c => c.id)), pile: [], slots: [], throws: 0, lastType: null, hex: 0, disc: 0 };
   s.fight.disc = discardsPerTurn(tune, s);
   s.fight.slots = new Array(handSize(tune, s)).fill(null);
   refill(tune, s);
@@ -459,7 +467,7 @@ function monsterTurn(tune: Tune, s: RunState, ev: GameEvent[]): void {
     let d = m.atk - (has(s, 'ironskin') ? tune.it_iron : 0);
     if (s.heroId === 'knight') d = Math.round(d * (1 - tune.knight_block / 100));
     d = Math.max(1, d);
-    hurt(s, d);
+    hurt(s, d); F.hits = (F.hits ?? 0) + 1;
     let leech = 0, thorns = 0;
     if (hasRule(s, 'leech')) { const before = m.hp; m.hp = Math.min(m.maxHp, m.hp + Math.round(m.atk * tune.leechPct / 100)); leech = m.hp - before; }
     if (has(s, 'thornmail')) { thorns = tune.it_thorn * (s.mapIndex + 1); m.hp = Math.max(0, m.hp - thorns); }
@@ -490,7 +498,17 @@ function kill(tune: Tune, s: RunState, ev: GameEvent[]): void {
   if (has(s, 'hunter')) s.counters.hunter = counter(s, 'hunter') + 1;
   ev.push({ t: 'kill', kind: m.kind, boss: m.boss });
   if (m.boss && s.mapIndex >= tune.mapCount - 1) { s.screen = 'won'; s.fight = null; ev.push({ t: 'won' }, { t: 'screen', to: 'won' }); return; }
-  const base = m.boss ? tune.goldBoss : m.elite ? tune.goldElite : tune.goldFight;
+  // The fight's bounty: checked on the kill, paid in gold or a hand level.
+  const F = s.fight!, B = F.bounty;
+  let bountyGold = 0;
+  if (B) {
+    const ok = B.id === 'swift' ? F.throws <= tune.bountySwiftThrows : B.id === 'finisher' ? F.lastType === B.hand
+      : B.id === 'unhurt' ? (F.hits ?? 0) === 0 : (F.discs ?? 0) === 0;
+    if (ok && B.id === 'finisher') levelHand(s, B.hand!, ev);
+    else if (ok) bountyGold = tune.bountyGold + ((s.mode ?? 'normal') !== 'normal' ? tune.bountyHardGold : 0);
+    ev.push({ t: 'bounty', id: B.id, hand: B.hand, ok, gold: bountyGold });
+  }
+  const base = (m.boss ? tune.goldBoss : m.elite ? tune.goldElite : tune.goldFight) + bountyGold;
   const interest = (s.oath ?? 0) >= 3 ? 0 : Math.min(tune.interestMax, Math.floor(s.gold / tune.interestPer));
   const purse = has(s, 'purse') ? tune.it_purse : 0;
   s.gold += base + interest + purse;
@@ -631,7 +649,7 @@ export function step(tune: Tune, state: RunState, action: Action): StepResult {
       const ids = action.slots.map(i => F.slots[i]!);
       action.slots.forEach(i => { F.slots[i] = null; });
       ids.forEach(id => { F.pile.push(id); card(s, id).fog = false; });
-      F.disc--; s.stats.discards++;
+      F.disc--; F.discs = (F.discs ?? 0) + 1; s.stats.discards++;
       let hex = 0, thorns = 0;
       if (s.heroId === 'witch') { F.hex += tune.witch_hex; hex = tune.witch_hex; }
       if (hasRule(s, 'thorns')) { thorns = tune.thornsCost; hurt(s, thorns); }

@@ -82,3 +82,5 @@ holds no comments. The values themselves are in `data/config.json`.
 - it_crown, it_lowtide, it_royal, it_spikedPer, it_glassladder, it_gildedladder: the six bridge items (round 13)
 - it_bonesaw: +Mult per card destroyed with Sunder; it_candle: +Mult per Rite cast this run
 - familyDual: the payoff each family gives when two are put together in one run
+- bountyGold / bountyHardGold: gold for a met fight bounty, and the extra on Brutal and Hell
+- bountySwiftThrows: the most throws a 'swift' bounty allows

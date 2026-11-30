@@ -73,6 +73,7 @@ is built.
 | 11 Rotating boss rules, no Chaos | Done 2026-11-30 | `production/qa/bot/round-11-heldout-{normal,brutal,hell}.md`: best family 18.0% / 9.3% / 3.3%, greedy 7.3% / 3.3% / 0.7%; 9 of 10 families at 5% on Normal; `production/qa/evidence/round11/` |
 | 12 Oaths, feats, more Codex unlocks, Daily Run | Done 2026-11-30 | `production/qa/bot/round-12-normal-oath-{1,3,5}.md`: best family on Normal 17.0% / 12.0% / 10.0%; `production/qa/evidence/round12/` |
 | 13 Bridge items and a two-family payoff | Done 2026-11-30 | `production/qa/bot/round-13-heldout-*.md`: best family 26.3% / 9.3% / 2.0%, greedy 9.0% / 4.0% / 0.7%; 10 of 10 families at 5% on Normal; 13.8% of Normal family-bot wins had two families; rubric round 12: 44 of 70 (`production/qa/rubric-round-12.md`) |
+| 14 Fight bounties, room rules on the map, interest to $4 | Done 2026-11-30 | `production/qa/bot/round-14-heldout-*.md`: best family 17.0% / 9.7% / 2.7%, greedy 5.0% / 3.7% / 0.3%; 10 of 10 families at 5% on Normal, 5 of 10 on Brutal; `production/qa/evidence/round14/` |
 
 Round 1 notes:
 *   The rules live in `src/game/engine.ts` behind `step(tune, state, action) -> { state, events }`. The view keeps drawing its own copy of the run until a step's events have played.
@@ -88,6 +89,19 @@ Round 3 notes:
 *   **Transitions:** every screen change plays a dithered wipe. Throws, hits, kills, level-ups and boss intros keep their effects from earlier rounds.
 *   **Saves:** the run is saved after every step in `rb.run`, and the title offers Continue. A save from a different version is set aside with a message. The game asks the browser to keep its storage (`navigator.storage.persist()`), and the title suggests adding it to the Home Screen when it isn't installed.
 *   **Not done:** the service worker still updates itself on its own. With saves after every step, a reload resumes the run, so no update prompt was added. Packs, shiny cards and the build families are round 4.
+
+Round 14 notes (the round 12 rubric's second change, decisions per minute):
+*   **Bounties:** each fight draws a side goal, shown in the fight header. It greys out once missed.
+    *   Swift: win in 2 throws or fewer.
+    *   Finisher: finish with a named hand. Meeting it levels that hand.
+    *   Unhurt: take no hit.
+    *   No discards.
+    *   Gold bounties pay $4, plus $1 on Brutal and Hell. This trades damage now against gold and levels later.
+*   **Room rules on the map:** every fight and elite room's rules are drawn with the map. The node's tooltip shows them, so the path is chosen knowing them.
+*   **Interest:** the cap is now $4.
+*   **Bots:** the greedy bot takes a Finisher kill when one is on offer.
+*   **Retune:** the extra gold made every mode too easy (Normal best 44%). Monster HP is now 190% on Normal, 240% on Brutal and 200% on Hell, so Hell stays above Normal.
+*   **Not done:** the rubric's measure "at least 25% of bot throws are not the most-damage throw" needs a bounty-chasing bot. It was not measured.
 
 Round 13 notes (the round 12 rubric scored 44 of 70: Balatro 61, Doomdepths and Doomfields 39; first change, build variety):
 *   **Six bridge items**, each listed in two families:
