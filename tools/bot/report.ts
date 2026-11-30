@@ -5,7 +5,7 @@
 export interface RunRecord {
   policy: string; seed: number; hero: string; won: boolean; stuck: boolean;
   map: number; row: number; kills: number; throws: number; discards: number; best: number;
-  levels: Record<string, number>; items: string[]; picks: Record<string, number>; families: string[];
+  levels: Record<string, number>; items: string[]; picks: Record<string, number>; families: string[]; bossDeath?: boolean; bossLeft?: number;
 }
 
 /** The Wilson 95% range for k wins in n runs, as fractions. */
@@ -47,6 +47,8 @@ export function report(records: RunRecord[], meta: { seeds: string; seconds: num
     lines.push('| ---: | ---: | ---: | :--- | ---: | ---: | ---: | ---: |');
     lines.push(`| ${n} | ${wins} | ${pct(wins / n)} | ${pct(lo)} to ${pct(hi)} | ${median(turns)} | ${pct(reachedMap[1])} | ${pct(reachedMap[2])} | ${rs.filter(r => r.stuck).length} |`, '');
     lines.push('Win rate by hero: ' + Object.entries(byHero).map(([h, [w, t]]) => `${h} ${w}/${t}`).join(', '), '');
+    const lost = rs.filter(r => !r.won), atBoss = lost.filter(r => r.bossDeath), close = atBoss.filter(r => (r.bossLeft ?? 1) <= 0.25);
+    if (lost.length) lines.push(`Deaths at a boss: ${pct(atBoss.length / lost.length)} (target 50% or less). Boss deaths with the boss at 25% HP or less: ${atBoss.length ? pct(close.length / atBoss.length) : '-'}`, '');
     const topDeaths = Object.entries(deaths).sort((a, b) => b[1] - a[1]).slice(0, 6);
     lines.push('Where runs died (top 6): ' + topDeaths.map(([k, v]) => `${k}: ${v}`).join(', '), '');
     const fam: Record<string, number> = {};

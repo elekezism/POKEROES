@@ -78,6 +78,7 @@ is built.
 | 16 Boss check on the map and loss screen, rule pips on rooms | Done 2026-11-30 | `production/qa/evidence/round16/map-boss-preview.png`; unit test: the boss check matches makeMonster's numbers; rubric round 15: 42 of 70 (`production/qa/rubric-round-15.md`) |
 | 17 Per-fight discard budget | Rejected 2026-11-30 | `production/qa/bot/round-17-rejected-per-fight-discards-{normal,brutal,hell}.md`: families at 5% fell to 6 of 10 on Normal and 3 of 10 on Brutal on held-out seeds; reverted |
 | 18 Fifth item slot, second-family steering, Witch Hex Mult, straight-seeking Ladder bot | Done 2026-11-30 | `production/qa/bot/round-18-heldout-*.md`: best family 20.7% / 9.7% / 2.0%, greedy 7.7% / 1.3% / 0.3%; 10 of 10 families at 5% on Normal (3 of 10 on Brutal); 45% of Normal family-bot wins had two families |
+| 19 Each map a climb: Gate elites, steeper rows, lighter first boss | Done 2026-12-01 | `production/qa/bot/round-19-heldout-*.md`: best family 19.0% / 12.3% / 0.7%; 10 of 10 families at 5% on Normal, 7 of 10 on Brutal; family-bot deaths at a boss 36% on Normal (target 50% or less), 45% of boss deaths with the boss at 25% HP or less; `production/qa/evidence/round19/`; rubric round 18: 42 of 70 (`production/qa/rubric-round-18.md`) |
 
 Round 1 notes:
 *   The rules live in `src/game/engine.ts` behind `step(tune, state, action) -> { state, events }`. The view keeps drawing its own copy of the run until a step's events have played.
@@ -93,6 +94,22 @@ Round 3 notes:
 *   **Transitions:** every screen change plays a dithered wipe. Throws, hits, kills, level-ups and boss intros keep their effects from earlier rounds.
 *   **Saves:** the run is saved after every step in `rb.run`, and the title offers Continue. A save from a different version is set aside with a message. The game asks the browser to keep its storage (`navigator.storage.persist()`), and the title suggests adding it to the Home Screen when it isn't installed.
 *   **Not done:** the service worker still updates itself on its own. With saves after every step, a reload resumes the run, so no update prompt was added. Packs, shiny cards and the build families are round 4.
+
+Round 19 notes (the round 18 rubric scored 42 of 70 against Balatro's 61; its first change, with two smaller fixes):
+*   **The Gate:** row 6 of every map (`gateRow`) is all elites, so every path meets one. Each carries one of the coming boss's rules, shown on the map, and pays elite gold plus a free hand level.
+*   **A climb instead of a wall:**
+    *   Rows grow faster: HP +34% a row, attack +20%.
+    *   The Gatewarden has 1,300 HP.
+    *   Monster HP is now 245% on Normal, 280% on Brutal and 250% on Hell. Hell stays above Normal.
+    *   Thornwall needed Thorn Mail 45 and Iron Skin 5 to survive the steeper rows.
+*   **Effect on held-out seeds:**
+    *   Family-bot deaths at a boss fell to 36% on Normal and 35% on Brutal, from 53% to 74%.
+    *   45% of boss deaths now come with the boss at 25% HP or less.
+    *   Families at 5% on Brutal rose from 3 to 7 of 10.
+    *   Hell's best family is 0.7%, just under the 1% to 4% band. Hell was not retuned on held-out seeds.
+*   **The near-miss line:** it now counts the boss's attacks. When more than two of your best throws would still have been needed, it shows the damage per throw the fight needed instead.
+*   **Flames:** they now rise off the Mult chip instead of covering its number.
+*   **Bot report:** it adds the share of deaths at a boss, and boss deaths with the boss at 25% HP or less.
 
 Round 18 notes (the round 15 rubric's third change, build variety):
 *   **A fifth item slot:** the run gets one when the first boss dies (`bossSlotBonus`), announced with a fanfare. `itemSlots()` in the engine is now the one source for the slot count.

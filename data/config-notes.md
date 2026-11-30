@@ -90,3 +90,4 @@ holds no comments. The values themselves are in `data/config.json`.
 - musicLift: tempo multiplier after a build payoff, for the rest of the fight
 - bossSlotBonus: item slots won by beating the first boss (round 18)
 - witch_hexMult: Mult each Witch discard adds to the next throw, on top of witch_hex points
+- gateRow: the map row (0-based) where every room is a Gate elite carrying one boss rule and paying a free hand level; 0 turns Gates off

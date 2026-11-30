@@ -217,6 +217,7 @@ export function newRun(tune: Tune, seed: number, heroId: HeroId, mode: Mode = 'n
 
 function roomType(tune: Tune, s: RunState, r: number, rows: number): RoomType {
   if (r <= 1) return 'fight';
+  if (tune.gateRow > 0 && r === tune.gateRow) return 'elite'; // the Gate: every path meets a boss-flavoured elite (round 19)
   if (r === rows - 1) return next(s.streams, 'map') < 0.6 ? 'heal' : 'altar';
   const roll = next(s.streams, 'map') * 100;
   let acc = 0;
@@ -257,7 +258,8 @@ function genMap(tune: Tune, s: RunState): RunState['map'] {
   const bossRules = pick(s.streams, 'map', BOSS_VARIANTS[MAPS[s.mapIndex].boss]).slice();
   const mi = s.mapIndex;
   nodes.forEach(n => {
-    if (n.type === 'elite') n.rules = [pick(s.streams, 'map', POOL_MED.concat(POOL_HARSH)), pick(s.streams, 'map', POOL_MILD)];
+    if (n.type === 'elite' && n.r === tune.gateRow) n.rules = [pick(s.streams, 'map', bossRules)];
+    else if (n.type === 'elite') n.rules = [pick(s.streams, 'map', POOL_MED.concat(POOL_HARSH)), pick(s.streams, 'map', POOL_MILD)];
     else if (n.type === 'fight') n.rules = [pick(s.streams, 'map', mi === 0 && n.r < 2 ? POOL_MILD : mi === 0 ? POOL_MILD.concat(POOL_MED) : POOL_MILD.concat(POOL_MED, POOL_HARSH))];
   });
   // Oath 1: every boss carries one more rule, drawn now so the map shows it.
@@ -521,6 +523,9 @@ function kill(tune: Tune, s: RunState, ev: GameEvent[]): void {
   ev.push({ t: 'kill', kind: m.kind, boss: m.boss });
   if (m.boss && s.mapIndex === 0 && tune.bossSlotBonus > 0) { s.extraSlots = (s.extraSlots ?? 0) + tune.bossSlotBonus; ev.push({ t: 'slot', slots: itemSlots(tune, s) }); }
   if (m.boss && s.mapIndex >= tune.mapCount - 1) { s.screen = 'won'; s.fight = null; ev.push({ t: 'won' }, { t: 'screen', to: 'won' }); return; }
+  // The Gate pays a free hand level.
+  const here = s.nodeId !== null ? s.map.nodes[s.nodeId] : null;
+  if (here && here.type === 'elite' && here.r === tune.gateRow) levelHand(s, pick(s.streams, 'loot', LEVELABLE), ev);
   // The fight's bounty: checked on the kill, paid in gold or a hand level.
   const F = s.fight!, B = F.bounty;
   let bountyGold = 0;

@@ -904,7 +904,7 @@ function play(evs) {
             const label = ratio >= tune.juiceMassacre ? 'MASSACRE' : ratio >= 1 ? 'OVERKILL' : '';
             if (label) popup(MON_X - 40, MON_Y - 64, label, ratio >= tune.juiceMassacre ? '#ff5030' : '#ffb040', 18, 1.6);
             if (record && (prof.bestThrow > 1000 || state.kills > 0)) banner('NEW BEST THROW', fmt(e.dmg));
-            burst(302, 432, 30, ['#ff3020', '#ff8a30', '#ffe070'], 160, 3); // the Mult chip catches fire
+            for (let k = 0; k < 18; k++) state.parts.push({ x: 290 + vr() * 24, y: 420, vx: (vr() - 0.5) * 30, vy: -60 - vr() * 60, t: 0, life: 0.5 + vr() * 0.4, c: ['#ff3020', '#ff8a30', '#ffe070'][k % 3], s: 2 }); // flames rise off the Mult chip, clear of its number
             if (tier >= 2) state.flash = { col: '#ffe070', t: 0.3, dur: 0.3 };
           }
           if (e.dmg > 0) { shake(3 + Math.log10(e.dmg + 1) * 2.5); sfx.hit(e.dmg > m.maxHp * 0.3); burst(MON_X, MON_Y, 14, ['#ffe070', '#ff8a30', '#ffffff'], 140); }
@@ -1028,7 +1028,7 @@ function deathRecap() {
   if (!built.length && run) FAMILIES.forEach(f => { const k = f.items.filter(id => items.includes(id)).length; if (k > 0 && (!near || k > near.k)) near = { f, k }; });
   return {
     killer: m ? { name: FIG[m.kind].name, hp: Math.max(0, m.hp), max: m.maxHp, boss: m.boss } : null,
-    best: state.best, items,
+    best: state.best, items, throws: F ? F.throws : 0,
     family: built.length ? `${built[0].name}: built` : near ? `${near.f.name}: ${near.k} of 2 key items` : 'No build family started',
     missing: !built.length && near ? near.f.items.filter(id => !items.includes(id)).map(id => ITEM[id].name).slice(0, 2).join(' or ') : '',
     dealt: m ? m.maxHp - Math.max(0, m.hp) : 0,
@@ -1450,8 +1450,11 @@ function endPanel(title, col) {
     bar(32, y + 10, 296, 10, R.killer.hp / R.killer.max, '#c02a2a');
     const pct = Math.round((1 - R.killer.hp / R.killer.max) * 100);
     text(pct >= 70 ? `So close: you took ${pct}% of its HP` : `You took ${pct}% of its HP`, W / 2, y + 34, 10, pct >= 70 ? '#ffd060' : '#e0d0b8');
-    if (R.killer.boss && R.best > 0) { const more = Math.ceil(R.killer.hp / R.best);
-      text(`You dealt ${fmt(R.dealt)} of ${fmt(R.killer.max)}. ${more} more throw${more > 1 ? 's' : ''} like your best would have won.`, W / 2, y + 50, 9, '#ffe0a0'); y += 16; }
+    if (R.killer.boss && R.best > 0) {
+      // Counts the boss's attacks: the throws you survived set the pace a win needed.
+      const more = Math.ceil(R.killer.hp / R.best), need = R.killer.max / Math.max(1, R.throws);
+      text(more <= 2 ? `You dealt ${fmt(R.dealt)} of ${fmt(R.killer.max)}. ${more} more throw${more > 1 ? 's' : ''} like your best would have won.`
+        : `It needed about ${fmt(Math.round(need))} a throw; your best was ${fmt(R.best)} (${Math.round(R.best / need * 100)}%).`, W / 2, y + 50, 9, '#ffe0a0'); y += 16; }
     if (R.missing) { text(`Missing for your build: ${R.missing}`, W / 2, y + 50, 9, '#8ae8ff'); y += 16; }
     y += 50;
   }
@@ -1610,7 +1613,7 @@ function drawMap() {
       text(RULES[id].name[0], px, py + 0.5, 7, '#ffd0a0', 'center', false, true); });
     if (sel) { rect(n.x - rad - 4, n.y + rad + 4, (rad + 4) * 2, 2, '#ffe070'); }
     if (state.node === n) { rect(n.x - 3, n.y - rad - 10, 6, 6, '#ffe070'); rect(n.x - 1, n.y - rad - 4, 2, 2, '#ffe070'); }
-    reg(n.x - rad - 4, n.y - rad - 4, rad * 2 + 8, rad * 2 + 8, can ? () => enterNode(n) : null, `${info.name}${n.rules && !n.visited ? `. Rules: ${n.rules.map(id => RULES[id].name).join(', ')}` : ''}${can ? '. Tap to enter' : n.visited ? ' (visited)' : ''}`);
+    reg(n.x - rad - 4, n.y - rad - 4, rad * 2 + 8, rad * 2 + 8, can ? () => enterNode(n) : null, `${n.type === 'elite' && n.r === tune.gateRow ? 'Gate (carries a boss rule; pays a free hand level)' : info.name}${n.rules && !n.visited ? `. Rules: ${n.rules.map(id => RULES[id].name).join(', ')}` : ''}${can ? '. Tap to enter' : n.visited ? ' (visited)' : ''}`);
   });
   text('Tap a lit room', W / 2, 551, 9, '#c8b498', 'center', true, false);
   drawStatusPanel(false, null);
