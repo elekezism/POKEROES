@@ -615,7 +615,7 @@ function modeLockText(mode) { const prev = MODE_NAME[MODE_LIST[MODE_LIST.indexOf
 // ---- The Codex (round 9): what this player has found. Each family put together for the first
 // time and each win is a Codex point; each point unlocks the next item in CODEX_LOCKED.
 function codexOf(p) { const c = p.codex || (p.codex = {}); c.items = c.items || []; c.families = c.families || []; c.best = c.best || {}; return c; }
-function codexPoints(p) { return codexOf(p).families.length + MODE_LIST.reduce((n, m) => n + winsOf(p, m).length, 0) + (p.extraWins || 0); }
+function codexPoints(p) { return codexOf(p).families.length + (codexOf(p).feats || []).length + MODE_LIST.reduce((n, m) => n + winsOf(p, m).length, 0) + (p.extraWins || 0); }
 function lockedItems(p) { return UNLOCK_ALL ? [] : CODEX_LOCKED.slice(Math.min(CODEX_LOCKED.length, codexPoints(p))); }
 /** After every step: record items held and families put together; announce the first of each. */
 function checkDiscoveries() {
@@ -627,15 +627,38 @@ function checkDiscoveries() {
     c.families.push(f.id); changed = true;
     banner('Build discovered', f.name); sfx.win && sfx.level(); burst(W / 2, 300, 50, ['#ffe070', '#ffffff', '#c070ff'], 200, 3);
   } });
+  c.feats = c.feats || [];
+  FEATS.forEach(f => { if (!c.feats.includes(f.id) && f.test(run)) { c.feats.push(f.id); changed = true; after(0.6, () => popup(W / 2, 300, `Feat: ${f.name}`, '#8ae8ff', 11, 2.2)); } });
   if (!changed) return;
   saveProfile(p);
   const got = before.filter(id => !lockedItems(p).includes(id));
   if (got.length) after(1.2, () => popup(W / 2, 330, `Unlocked: ${got.map(id => ITEM[id].name).join(', ')}`, '#ffd060', 12, 2));
 }
+// ---- Oaths (round 12): an opt-in ladder per hero and mode. Winning at Oath N unlocks Oath N+1.
+const OATH_MAX = 5;
+const OATH_TEXT = ['No Oath', 'Every boss has one more rule', 'Shops show 2 items', 'No interest', 'Elites have more HP', 'Rites and packs cost more'];
+function oathWon(p, heroId, mode) { const o = p.oaths && p.oaths[heroId]; return o && o[mode] !== undefined ? o[mode] : -1; }
+function oathAvailable(p, heroId, mode) { return UNLOCK_ALL ? OATH_MAX : Math.min(OATH_MAX, oathWon(p, heroId, mode) + 1); }
+function oathList(n) { return OATH_TEXT.slice(1, n + 1).map((t, i) => `${i + 1}: ${t}`).join('. '); }
+// ---- Feats: named goals that are each a Codex point.
+const FEATS = [
+  { id: 'big', name: 'Deal 10,000 damage in one throw', test: r => r.stats.best >= 10000 },
+  { id: 'deep', name: 'Reach the third map', test: r => r.mapIndex >= 2 },
+  { id: 'double', name: 'Put two builds together in one run', test: r => FAMILIES.filter(f => assembled(f, r)).length >= 2 },
+  { id: 'rites', name: 'Cast 3 Rites in one run', test: r => (r.stats.rites || 0) >= 3 },
+  { id: 'brutal', name: 'Win on Brutal or Hell', test: r => r.screen === 'won' && (r.mode || 'normal') !== 'normal' },
+  { id: 'oath3', name: 'Win under Oath 3 or higher', test: r => r.screen === 'won' && (r.oath || 0) >= 3 },
+];
+// ---- The Daily Run: one seed per calendar day, Normal and no Oath, best result kept.
+function todayKey() { const d = new Date(); return d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate(); }
+function dailyBest(p) { return p.daily && p.daily.date === todayKey() ? p.daily.best : -1; }
 /** Records how far a hero got in a mode: maps cleared, or a win. */
 function recordBest(heroId, mode, maps, won) {
   const p = loadProfile(), c = codexOf(p), b = c.best[heroId] || (c.best[heroId] = {});
-  const v = won ? 99 : maps; if ((b[mode] ?? -1) < v) b[mode] = v; saveProfile(p);
+  const oath = (run && run.oath) || 0, v = won ? 99 + oath : maps; if ((b[mode] ?? -1) < v) b[mode] = v;
+  if (won) { p.oaths = p.oaths || {}; const o = p.oaths[heroId] || (p.oaths[heroId] = {}); o[mode] = Math.max(o[mode] ?? -1, oath); }
+  if (state.daily === todayKey()) { const best = won ? 99 : maps; p.daily = { date: todayKey(), best: Math.max(dailyBest(p), best) }; }
+  saveProfile(p);
 }
 /** Records a win and returns what it unlocked, as names. */
 function recordWin(heroId, mode) {
@@ -661,10 +684,12 @@ function startRun(hi) {
   if (!heroUnlocked(p, hi)) { state.msg = { s: lockText(p, hi), t: 2 }; sfx.click(); return; }
   const mode = modeUnlocked(p, state.modeSel || 'normal') ? state.modeSel || 'normal' : 'normal';
   p.lastMode = mode; saveProfile(p);
-  run = engineNewRun(tune, nextRunSeed(), h.id, mode, lockedItems(p));
+  const daily = state.daily === todayKey();
+  const oath = daily ? 0 : Math.max(0, Math.min(state.oathSel || 0, oathAvailable(p, h.id, mode)));
+  run = engineNewRun(tune, daily ? hashSeed(todayKey(), 0xda1) >>> 0 : nextRunSeed(), h.id, daily ? 'normal' : mode, lockedItems(p), oath);
   state.mode = 'map'; state.fight = null; state.tut = true;
   sync();
-  banner(MAPS[0].name, (run.mode !== 'normal' ? MODE_NAME[run.mode] + ' · ' : '') + 'Map 1 of ' + tune.mapCount + ': choose a room');
+  banner(MAPS[0].name, (daily ? 'Daily run · ' : '') + (run.mode !== 'normal' ? MODE_NAME[run.mode] + ' · ' : '') + (run.oath ? `Oath ${run.oath} · ` : '') + 'Map 1 of ' + tune.mapCount + ': choose a room');
   scene = 'play'; transition(); saveRun();
 }
 const CARDS_V = {};
@@ -917,8 +942,9 @@ function altarBuy(i) {
   act({ t: 'altarBuy', i });
 }
 function altarRemove(c) { if (state.altar) state.altar.picking = false; act({ t: 'altarRemove', cardId: c.id }); }
-function die() { if (run) recordBest(run.heroId, run.mode || 'normal', run.mapIndex, false); state.recap = deathRecap(); state.lastRunMode = (run && run.mode) || 'normal'; state.gained = `${HEROES_NAME()} fell in ${MAPS[state.mapIndex].name}`; scene = 'over'; sfx.lose(); events.push({ type: 'over' }); }
+function die() { state.lastOath = (run && run.oath) || 0; if (run) recordBest(run.heroId, run.mode || 'normal', run.mapIndex, false); state.recap = deathRecap(); state.lastRunMode = (run && run.mode) || 'normal'; state.gained = `${HEROES_NAME()} fell in ${MAPS[state.mapIndex].name}`; scene = 'over'; sfx.lose(); events.push({ type: 'over' }); }
 function win() {
+  state.lastOath = (run && run.oath) || 0;
   state.lastRunMode = (run && run.mode) || 'normal'; state.recap = null;
   if (run) recordBest(run.heroId, run.mode || 'normal', tune.mapCount, true);
   const got = run ? recordWin(run.heroId, run.mode || 'normal') : [];
@@ -941,7 +967,8 @@ function deathRecap() {
 /** One tap from the end screen: a new run with the same hero and mode, on a fresh seed. */
 function againRun() {
   const hi = Math.max(0, HEROES.findIndex(h => h.id === state.hero.id)), mode = state.lastRunMode || 'normal';
-  reset(); state.modeSel = mode; startRun(hi);
+  const oath = (state.lastOath || 0);
+  reset(); state.modeSel = mode; state.oathSel = oath; startRun(hi);
 }
 function toTitle() { reset(); scene = 'title'; transition(); }
 
@@ -1170,8 +1197,9 @@ function navKeys(count) {
   if (pressed('ArrowRight') || pressed('ArrowDown')) { state.sel = (state.sel + 1) % count; sfx.click(); }
   if (pressed('ArrowLeft') || pressed('ArrowUp')) { state.sel = (state.sel + count - 1) % count; sfx.click(); }
 }
+function toDaily() { state.daily = todayKey(); state.modeSel = 'normal'; state.oathSel = 0; toSelect(); }
 function toCodex() { scene = 'codex'; sfx.click(); transition(); }
-function toSelect() { scene = 'select'; state.sel = 0; sfx.click(); transition(); }
+function toSelect() { if (state.daily !== todayKey()) state.daily = null; scene = 'select'; state.sel = 0; sfx.click(); transition(); }
 const scenes = {
   figures: {
     update(dt) { state.t += dt; },
@@ -1190,6 +1218,7 @@ const scenes = {
       if (pressed('KeyC') && state.canContinue) continueRun();
       else if (pressed('Enter') || pressed('Space')) toSelect();
       else if (pressed('KeyX')) toCodex();
+      else if (pressed('KeyY')) toDaily();
     },
     draw() {
       backdrop(state.t, 0.45);
@@ -1203,7 +1232,9 @@ const scenes = {
       state.canContinue = !!(state.canContinueChecked ? state.canContinue : (state.canContinueChecked = true, (() => { try { return !!localStorage.getItem(RUN_KEY); } catch { return false; } })()));
       if (state.canContinue) button(70, 440, 220, 38, 'Continue run', continueRun, { size: 14, key: 'C', col: '#c4562a' });
       button(70, state.canContinue ? 490 : 450, 220, 38, state.canContinue ? 'New run' : 'Begin', toSelect, { size: 14, key: 'Enter', col: state.canContinue ? '#5a2e2a' : '#c4562a' });
-      button(100, state.canContinue ? 536 : 496, 160, 30, 'Codex', toCodex, { size: 12, key: 'X', col: '#2a3a5a', tip: 'Items, builds and best results you have found' });
+      { const y = state.canContinue ? 536 : 496, db = dailyBest(loadProfile());
+        button(70, y, 106, 30, 'Codex', toCodex, { size: 12, key: 'X', col: '#2a3a5a', tip: 'Items, builds, feats and best results you have found' });
+        button(184, y, 106, 30, 'Daily run', toDaily, { size: 12, key: 'Y', col: '#2a4a3a', tip: `One seed for everyone today, on Normal with no Oath. Today's best: ${db < 0 ? 'none yet' : db >= 99 ? 'won' : `map ${db + 1}`}` }); }
       if (!standalone()) para('Add this game to your Home Screen to play offline and keep your saves.', W / 2, 584, 300, 9, '#8a7a6a', 12, 'center');
       if (state.msg) { panel(20, 600, 320, 24, 'rgba(60,14,14,0.95)', '#c04030'); text(state.msg.s, W / 2, 612, 9, '#ffe0d0'); }
     },
@@ -1235,9 +1266,15 @@ const scenes = {
       text('Best results', 12, y, 10, '#ffe0a0', 'left'); y += 14;
       HEROES.forEach((h, i) => { const b = c.best[h.id] || {}, yy = y + i * 17;
         text(FIG[h.id].name, 12, yy + 6, 9, '#e0d4c0', 'left', true, false);
-        MODE_LIST.forEach((m, k) => { const v = b[m]; text(v === undefined ? '-' : v >= 99 ? 'Won' : `Map ${v + 1}`, 150 + k * 70, yy + 6, 9, v >= 99 ? '#ffd060' : v === undefined ? '#5a5060' : '#c8b498', 'center', true, false); }); });
+        MODE_LIST.forEach((m, k) => { const v = b[m]; text(v === undefined ? '-' : v >= 99 ? (v > 99 ? `Won, Oath ${v - 99}` : 'Won') : `Map ${v + 1}`, 150 + k * 70, yy + 6, 9, v >= 99 ? '#ffd060' : v === undefined ? '#5a5060' : '#c8b498', 'center', true, false); }); });
       MODE_LIST.forEach((m, k) => text(MODE_NAME[m], 150 + k * 70, y - 8, 8, '#a89880', 'center', true, false));
-      button(70, 600, 220, 32, 'Back', () => { scene = 'title'; transition(); }, { key: 'Esc', size: 12, col: '#4a3038' });
+      y += HEROES.length * 17 + 10;
+      const feats = c.feats || [];
+      text(`Feats ${feats.length} of ${FEATS.length}`, 12, y, 10, '#ffe0a0', 'left'); y += 14;
+      FEATS.forEach((f, i) => { const x = 12 + (i % 2) * 172, yy = y + Math.floor(i / 2) * 16, got = feats.includes(f.id);
+        rect(x, yy + 1, 8, 8, got ? '#8ae8ff' : '#2a2230'); text(f.name, x + 14, yy + 6, 8, got ? '#d0f4ff' : '#7a7080', 'left', true, false);
+        reg(x, yy - 4, 168, 16, null, `${f.name}. Each feat is a Codex point.`); });
+      button(70, 604, 220, 30, 'Back', () => { scene = 'title'; transition(); }, { key: 'Esc', size: 12, col: '#4a3038' });
     },
   },
   select: {
@@ -1246,6 +1283,8 @@ const scenes = {
       if (!state.modeSel) state.modeSel = loadProfile().lastMode || 'normal';
       if (state.msg && (state.msg.t -= dt) <= 0) state.msg = null;
       MODE_LIST.forEach((m, i) => { if (pressed('Digit' + (i + 1))) pickMode(m); });
+      if (pressed('KeyQ')) state.oathSel = Math.max(0, (state.oathSel || 0) - 1);
+      if (pressed('KeyE')) state.oathSel = Math.min(oathAvailable(loadProfile(), HEROES[state.sel].id, state.modeSel || 'normal'), (state.oathSel || 0) + 1);
       if (pressed('Enter') || pressed('Space')) { sfx.level(); startRun(state.sel); }
     },
     draw() {
@@ -1272,12 +1311,19 @@ const scenes = {
         reg(x, y, w, hh, () => { if (state.sel === i) { sfx.level(); startRun(i); } else { state.sel = i; sfx.click(); } });
       });
       MODE_LIST.forEach((m, i) => { const open = modeUnlocked(prof, m), on = state.modeSel === m;
-        button(8 + i * 116, 518, 112, 34, open ? MODE_NAME[m] : `${MODE_NAME[m]} (locked)`, () => pickMode(m),
+        button(8 + i * 116, 512, 112, 30, open ? MODE_NAME[m] : `${MODE_NAME[m]} (locked)`, () => pickMode(m),
           { key: String(i + 1), size: 11, col: on ? MODE_COL[m] : '#2a2230', disabled: !open,
             tip: !open ? modeLockText(m) : m === 'normal' ? 'The standard dungeon' : m === 'brutal' ? `Monsters have +${tune.brutal_hp - 100}% HP and +${tune.brutal_atk - 100}% attack` : `Every monster's first countdown is ${tune.hellFirstCd}. +${tune.hell_hp - 100}% HP, +${tune.hell_atk - 100}% attack` });
-        if (on) rect(8 + i * 116 + 10, 553, 92, 2, '#ffcf70'); });
+        if (on) rect(8 + i * 116 + 10, 543, 92, 2, '#ffcf70'); });
+      { const hid = HEROES[state.sel].id, avail = oathAvailable(prof, hid, state.modeSel || 'normal'); state.oathSel = Math.min(state.oathSel || 0, avail);
+        const o = state.oathSel;
+        button(8, 550, 40, 24, '-', () => { state.oathSel = Math.max(0, o - 1); sfx.click(); }, { key: 'Q', size: 12, disabled: o <= 0, col: '#3a2a34' });
+        button(312, 550, 40, 24, '+', () => { state.oathSel = Math.min(avail, o + 1); sfx.click(); }, { key: 'E', size: 12, disabled: o >= avail, col: '#3a2a34', tip: o >= avail ? `Win with ${FIG[hid].name} on ${MODE_NAME[state.modeSel || 'normal']} at Oath ${o} to unlock Oath ${o + 1}` : '' });
+        text(o ? `Oath ${o}: ${OATH_TEXT[o]}${o > 1 ? ' (and below)' : ''}` : avail ? 'No Oath. Tap + for a harder run' : 'Oaths unlock with a win', W / 2, 562, 9, o ? '#ff9a80' : '#a89880', 'center', true, false);
+        reg(52, 550, 256, 24, null, o ? `Oath ${o}. ${oathList(o)}.` : 'Oaths are optional rules that make a run harder. Win at one Oath to unlock the next, up to 5, for each hero and mode.'); }
       const heroOpen = heroUnlocked(prof, state.sel);
-      button(70, 576, 220, 40, heroOpen ? `Start ${MODE_NAME[state.modeSel || 'normal']} with ${FIG[HEROES[state.sel].id].name}` : 'Hero locked', () => { sfx.level(); startRun(state.sel); }, { size: 12, key: 'Enter', col: '#c4562a', disabled: !heroOpen });
+      button(70, 582, 220, 36, heroOpen ? `Start ${MODE_NAME[state.modeSel || 'normal']}${state.oathSel ? ` Oath ${state.oathSel}` : ''}, ${FIG[HEROES[state.sel].id].name}` : 'Hero locked', () => { sfx.level(); startRun(state.sel); }, { size: 12, key: 'Enter', col: '#c4562a', disabled: !heroOpen });
+      if (state.daily === todayKey()) text('Daily run: Normal, no Oath, today\'s seed', W / 2, 628, 9, '#8ae8ff');
       if (state.msg) { panel(20, 618, 320, 20, 'rgba(60,14,14,0.95)', '#c04030'); text(state.msg.s, W / 2, 628, 9, '#ffe0d0'); }
     },
   },

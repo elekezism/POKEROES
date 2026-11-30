@@ -29,7 +29,7 @@ export const RITES: Record<string, { min: number; max: number }> = {
  * Items a new player has not unlocked yet (round 9, the Codex), in the order they unlock: one per
  * Codex point. A point comes from each build family put together for the first time, and each win.
  */
-export const CODEX_LOCKED = ['die', 'mirror', 'scatter', 'hourglass', 'bighands', 'nullstone'];
+export const CODEX_LOCKED = ['die', 'mirror', 'scatter', 'hourglass', 'purse', 'twin', 'lastbreath', 'glasseye', 'bighands', 'nullstone'];
 
 /** Every Rite but Surge, which is rarer. */
 export const COMMON_RITES = ['sunder', 'echo', 'shift', 'raise', 'gild', 'rune'];

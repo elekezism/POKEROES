@@ -58,7 +58,7 @@ export function report(records: RunRecord[], meta: { seeds: string; seconds: num
   lines.push('## Against the targets', '');
   const best = Object.entries(summary).filter(([p]) => p.startsWith('family:') || (p === 'greedy' && !Object.keys(summary).some(q => q.startsWith('family:')))).map(([, v]) => v as { winRate: number; range: number[] });
   const rand = summary.random as { winRate: number; range: number[] } | undefined;
-  TARGET.normalBest = TARGETS[meta.mode ?? 'normal'];
+  TARGET.normalBest = TARGETS[(meta.mode ?? 'normal').split(' ')[0]];
   const modeName = (meta.mode ?? 'normal').replace(/^./, c => c.toUpperCase());
   if (best.length) {
     const b = best.reduce((a, c) => (c.winRate > a.winRate ? c : a));

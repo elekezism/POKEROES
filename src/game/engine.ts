@@ -47,6 +47,11 @@ export interface RunState {
   deck: Card[];
   nextCardId: number;
   items: string[];
+  /**
+   * The Oath level, 0 to 5 (round 12). Each Oath keeps the ones below it: 1 every boss has one more
+   * rule, 2 shops show 2 items, 3 no interest, 4 elites have more HP, 5 Rites and packs cost more.
+   */
+  oath?: number;
   /** Items this player has not unlocked; shops and Reliquaries never offer them. */
   locked?: string[];
   /** Rites held, cast in fights. Saves from before Rites have none. */
@@ -66,7 +71,7 @@ export interface RunState {
   relic: { offers: string[] } | null;
   cache: { g: number } | null;
   altar: { offers: AltarOffer[] } | null;
-  stats: { kills: number; best: number; score: number; throws: number; discards: number };
+  stats: { kills: number; best: number; score: number; throws: number; discards: number; /** Rites cast this run. */ rites?: number };
 }
 
 /** What the player can do. Throw and discard name hand slots, in the order the cards were raised. */
@@ -183,7 +188,7 @@ export const MODES = ['normal', 'brutal', 'hell'] as const;
 export type Mode = typeof MODES[number];
 
 /** Starts a run with a hero, from a seed, in a difficulty mode. */
-export function newRun(tune: Tune, seed: number, heroId: HeroId, mode: Mode = 'normal', locked: string[] = []): RunState {
+export function newRun(tune: Tune, seed: number, heroId: HeroId, mode: Mode = 'normal', locked: string[] = [], oath = 0): RunState {
   const deck: Card[] = [];
   let id = 0;
   for (const s of SUITS) for (let r = 2; r <= 14; r++) deck.push({ id: ++id, r, s, enh: null, fog: false });
@@ -192,7 +197,7 @@ export function newRun(tune: Tune, seed: number, heroId: HeroId, mode: Mode = 'n
   const s: RunState = {
     version: 2, seed, streams: makeStreams(seed), heroId, mode,
     hp: tune[`${heroId}_hp`], maxHp: tune[`${heroId}_hp`], gold: tune.startGold,
-    deck, nextCardId: id + 1, items: [], locked: locked.slice(), rites: [], counters: {}, levels, mapIndex: 0,
+    deck, nextCardId: id + 1, items: [], locked: locked.slice(), oath, rites: [], counters: {}, levels, mapIndex: 0,
     map: { rows: 0, nodes: [] }, nodeId: null, screen: 'map',
     fight: null, reward: null, shop: null, pack: null, camp: null, relic: null, cache: null, altar: null,
     stats: { kills: 0, best: 0, score: 0, throws: 0, discards: 0 },
@@ -243,6 +248,8 @@ function genMap(tune: Tune, s: RunState): RunState['map'] {
   }
   byRow[rows - 1].forEach(a => a.next.push(boss.id));
   const bossRules = pick(s.streams, 'map', BOSS_VARIANTS[MAPS[s.mapIndex].boss]).slice();
+  // Oath 1: every boss carries one more rule, drawn now so the map shows it.
+  if ((s.oath ?? 0) >= 1) bossRules.push(pick(s.streams, 'map', POOL_MED.concat(POOL_MILD).filter(r => !bossRules.includes(r))));
   return { bossRules, rows, nodes };
 }
 
@@ -273,7 +280,8 @@ function makeMonster(tune: Tune, s: RunState, node: MapNode): Monster {
   const hpMul = boss ? 1 : [1, tune.map2Hp / 100, tune.map3Hp / 100][mi] * (1 + node.r * tune.rowHpGrowth / 100);
   const atkMul = boss ? 1 : [1, tune.map2Atk / 100, tune.map3Atk / 100][mi] * (1 + node.r * tune.rowAtkGrowth / 100);
   const mode = s.mode ?? 'normal';
-  const hp = Math.round(tune[`${kind}_hp`] * hpMul * tune[`${mode}_hp`] / 100), atk = Math.max(1, Math.round(tune[`${kind}_atk`] * atkMul * tune[`${mode}_atk`] / 100));
+  const oathHp = node.type === 'elite' && (s.oath ?? 0) >= 4 ? tune.oathEliteHp / 100 : 1;
+  const hp = Math.round(tune[`${kind}_hp`] * hpMul * oathHp * tune[`${mode}_hp`] / 100), atk = Math.max(1, Math.round(tune[`${kind}_atk`] * atkMul * tune[`${mode}_atk`] / 100));
   // The Hourglass slows the reset only; in Hell the first countdown is always hellFirstCd.
   const cdMax = tune[`${kind}_cd`] + (has(s, 'hourglass') ? 1 : 0);
   const cd = mode === 'hell' ? Math.min(cdMax, tune.hellFirstCd) : cdMax;
@@ -473,7 +481,7 @@ function kill(tune: Tune, s: RunState, ev: GameEvent[]): void {
   ev.push({ t: 'kill', kind: m.kind, boss: m.boss });
   if (m.boss && s.mapIndex >= tune.mapCount - 1) { s.screen = 'won'; s.fight = null; ev.push({ t: 'won' }, { t: 'screen', to: 'won' }); return; }
   const base = m.boss ? tune.goldBoss : m.elite ? tune.goldElite : tune.goldFight;
-  const interest = Math.min(tune.interestMax, Math.floor(s.gold / tune.interestPer));
+  const interest = (s.oath ?? 0) >= 3 ? 0 : Math.min(tune.interestMax, Math.floor(s.gold / tune.interestPer));
   const purse = has(s, 'purse') ? tune.it_purse : 0;
   s.gold += base + interest + purse;
   s.deck.forEach(c => { c.fog = false; });
@@ -540,8 +548,10 @@ function levelHand(s: RunState, id: HandId, ev: GameEvent[]): void {
  * A shop's three items. At familyOfferChance %, the first is a missing key item of the build family
  * the run is nearest to finishing (the one holding the most of its key items, at least one).
  */
-function shopOffers(tune: Tune, s: RunState): string[] {
+function shopOffers(tune: Tune, s: RunState): (string | null)[] {
   const out = rollItems(s, 3, 0, 'shop');
+  // Oath 2: shops show only 2 items.
+  if ((s.oath ?? 0) >= 2) out[2] = null as unknown as string;
   if (next(s.streams, 'shop') * 100 >= tune.familyOfferChance) return out;
   let best: { n: number; missing: string[] } | null = null;
   for (const f of FAMILIES) {
@@ -552,6 +562,9 @@ function shopOffers(tune: Tune, s: RunState): string[] {
   if (best) out[0] = pick(s.streams, 'shop', best.missing);
   return out;
 }
+
+/** Oath 5: what Rites and packs cost on top of their price. */
+const oathPrice = (tune: Tune, s: RunState) => ((s.oath ?? 0) >= 5 ? tune.oathPrice : 0);
 
 /** The Rite a shop offers: Surge at riteSurgeChance %, otherwise one of the common Rites. */
 function rollRite(tune: Tune, s: RunState): string {
@@ -639,7 +652,7 @@ export function step(tune: Tune, state: RunState, action: Action): StepResult {
         case 'surge': F.surge = tune.rite_surge; break;
       }
       ids.forEach(cid => { const c = s.deck.find(d => d.id === cid); if (c) c.fog = false; });
-      s.rites = rites.filter((_, k) => k !== action.i);
+      s.rites = rites.filter((_, k) => k !== action.i); s.stats.rites = (s.stats.rites ?? 0) + 1;
       ev.push({ t: 'rite', rite: id!, slots: action.slots.slice(), cardIds: ids, copy: copy ? { ...copy } : null });
       if (id === 'sunder') refill(tune, s);
       break;
@@ -666,7 +679,7 @@ export function step(tune: Tune, state: RunState, action: Action): StepResult {
       const id = s.reward!.hands[action.i];
       if (!id) bad();
       levelHand(s, id, ev);
-      s.shop = { offers: shopOffers(tune, s), reroll: tune.rerollCost, heal: tune.healCost, nextMap: s.reward!.boss, pack: { cost: tune.packCost, sold: false }, rite: { id: rollRite(tune, s), cost: tune.riteCost, sold: false } };
+      s.shop = { offers: shopOffers(tune, s), reroll: tune.rerollCost, heal: tune.healCost, nextMap: s.reward!.boss, pack: { cost: tune.packCost + oathPrice(tune, s), sold: false }, rite: { id: rollRite(tune, s), cost: tune.riteCost + oathPrice(tune, s), sold: false } };
       s.reward = null; s.screen = 'shop';
       ev.push({ t: 'screen', to: 'shop' });
       break;

@@ -71,6 +71,7 @@ is built.
 | 9 Codex: item unlocks, builds discovered, best results | Done 2026-11-30 | `production/qa/evidence/round9/` (title with Codex, Codex fresh and fully unlocked); unit test: locked items never reach a shop |
 | 10 Finished builds pay off; shops steer toward the nearest build | Done 2026-11-30 | `production/qa/bot/round-10-heldout-{normal,brutal,hell}.md`: best family 26.0% / 13.7% / 2.7% against greedy 7.3% / 3.0% / 0.0%; 10 of 10 families at 5% on Normal, 8 of 10 on Brutal; rubric round 9: 41 of 70 (`production/qa/rubric-round-9.md`) |
 | 11 Rotating boss rules, no Chaos | Done 2026-11-30 | `production/qa/bot/round-11-heldout-{normal,brutal,hell}.md`: best family 18.0% / 9.3% / 3.3%, greedy 7.3% / 3.3% / 0.7%; 9 of 10 families at 5% on Normal; `production/qa/evidence/round11/` |
+| 12 Oaths, feats, more Codex unlocks, Daily Run | Done 2026-11-30 | `production/qa/bot/round-12-normal-oath-{1,3,5}.md`: best family on Normal 17.0% / 12.0% / 10.0%; `production/qa/evidence/round12/` |
 
 Round 1 notes:
 *   The rules live in `src/game/engine.ts` behind `step(tune, state, action) -> { state, events }`. The view keeps drawing its own copy of the run until a step's events have played.
@@ -86,6 +87,18 @@ Round 3 notes:
 *   **Transitions:** every screen change plays a dithered wipe. Throws, hits, kills, level-ups and boss intros keep their effects from earlier rounds.
 *   **Saves:** the run is saved after every step in `rb.run`, and the title offers Continue. A save from a different version is set aside with a message. The game asks the browser to keep its storage (`navigator.storage.persist()`), and the title suggests adding it to the Home Screen when it isn't installed.
 *   **Not done:** the service worker still updates itself on its own. With saves after every step, a reload resumes the run, so no update prompt was added. Packs, shiny cards and the build families are round 4.
+
+Round 12 notes (the round 9 rubric's second change, built on the owner's modes):
+*   **Oaths 1 to 5:** an opt-in ladder for each hero and mode. Each Oath keeps the ones below it.
+    1.  Every boss has one more rule, shown on the map.
+    2.  Shops show 2 items.
+    3.  No interest.
+    4.  Elites have 130% HP.
+    5.  Rites and packs cost $2 more.
+*   **Unlocking Oaths:** winning a hero and mode at Oath N unlocks Oath N+1 for that pair. Normal, Brutal and Hell and their unlock rules are unchanged.
+*   **More unlocks:** 10 items now start locked (was 6). Codex points also come from six feats, such as dealing 10,000 damage in one throw or winning under Oath 3. The Codex lists the feats and shows wins with their Oath.
+*   **Daily Run:** one seed per calendar day on Normal with no Oath. The title keeps today's best.
+*   **Bot ladder (Normal):** the best family wins 17.0% at Oath 1, 12.0% at Oath 3 and 10.0% at Oath 5.
 
 Round 11 notes (the round 9 rubric's third change):
 *   **Boss variants:** each boss has three rule sets, and a map draws one when it is made. The map header shows them from the start.

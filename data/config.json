@@ -34,6 +34,8 @@
   "familyX": { "value": 1.5, "min": 1, "max": 4, "step": 0.25 },
   "familyX3": { "value": 2, "min": 1, "max": 5, "step": 0.25 },
   "familyOfferChance": { "value": 50, "min": 0, "max": 100, "step": 5 },
+  "oathEliteHp": { "value": 130, "min": 100, "max": 300, "step": 5 },
+  "oathPrice": { "value": 2, "min": 0, "max": 10, "step": 1 },
   "restHealPct": { "value": 35, "min": 0, "max": 100, "step": 5 },
   "mapHealPct": { "value": 30, "min": 0, "max": 100, "step": 5 },
   "goldRoomMin": { "value": 8, "min": 0, "max": 40, "step": 1 },

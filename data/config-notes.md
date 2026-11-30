@@ -77,3 +77,5 @@ holds no comments. The values themselves are in `data/config.json`.
 - rite_surge: xMult a Surge Rite gives the next throw
 - familyX / familyX3: xMult a finished build family gives its hands (x3 with 3 or more key items)
 - familyOfferChance: % chance a shop's first item is a missing key item of the nearest build family
+- oathEliteHp: % elite HP at Oath 4 and above
+- oathPrice: extra $ on Rites and packs at Oath 5

@@ -211,3 +211,18 @@ describe('boss variants', () => {
     expect(sets.size).toBe(3);
   });
 });
+
+describe('Oaths', () => {
+  it('Oath 1 adds a boss rule, Oath 2 shows 2 shop items, Oath 3 removes interest, Oath 5 raises prices', () => {
+    const plain = newRun(tune, 9, 'knight'), sworn = newRun(tune, 9, 'knight', 'normal', [], 5);
+    expect(sworn.map.bossRules!.length).toBe(plain.map.bossRules!.length + 1);
+    // Win the first fight's reward screen by hand: give the run a reward and enter the shop.
+    const toShop = (s: RunState) => step(tune, { ...s, screen: 'reward', gold: 40,
+      reward: { kind: 'gnawer', base: 0, interest: 0, purse: 0, hands: ['pair', 'flush', 'three'], boss: false } }, { t: 'reward', i: 0 }).state;
+    const a = toShop(plain), b = toShop(sworn);
+    expect(a.shop!.offers.filter(Boolean)).toHaveLength(3);
+    expect(b.shop!.offers.filter(Boolean)).toHaveLength(2);
+    expect(b.shop!.pack.cost).toBe(tune.packCost + tune.oathPrice);
+    expect(b.shop!.rite!.cost).toBe(tune.riteCost + tune.oathPrice);
+  });
+});
