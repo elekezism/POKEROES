@@ -1,5 +1,6 @@
 // Bot policies: how a bot chooses its next action. They call the rules engine directly.
 // Design: docs/designs/rulebreaker-phone-overhaul.md (round 1, measurement).
+import type { Card, Suit } from '../../src/game/types';
 import { itemCost, legalActions, scoreThrow, subsets, throwBlocked, type Action, type RunState, type Tune } from '../../src/game/engine';
 import { cardPts } from '../../src/game/hands';
 import { FAMILIES, targetSuit, type Family } from '../../src/game/families';
@@ -30,6 +31,41 @@ function throwOptions(tune: Tune, s: RunState): { slots: number[]; dmg: number; 
  */
 export const BOT_SETTINGS = { discardIfBelowPct: 35, restBelowPct: 60, healBelowPct: 50, keepGold: 0 };
 
+/**
+ * Whether to cast a Rite now, and on which cards. value(c) says how much a card is worth to the
+ * plan (higher is better); suit is the suit the plan collects, if any; low means the plan wants
+ * small cards (so it never raises them). Returns null when no Rite is worth casting.
+ */
+export function riteAction(tune: Tune, s: RunState, plan: { value: (c: Card) => number; suit?: Suit; low?: boolean }): Action | null {
+  const F = s.fight!, rites = s.rites ?? [];
+  if (!rites.length) return null;
+  const held = F.slots.map((id, i) => ({ i, c: id === null ? null : s.deck.find(d => d.id === id)! })).filter((x): x is { i: number; c: Card } => !!x.c && !x.c.fog);
+  if (!held.length) return null;
+  const byValue = held.slice().sort((a, b) => plan.value(a.c) - plan.value(b.c));
+  for (let k = 0; k < rites.length; k++) {
+    switch (rites[k]) {
+      case 'surge': {
+        const opts = throwOptions(tune, s), best = opts.reduce((a, b) => (b.dmg > a.dmg ? b : a), opts[0]);
+        if (best && best.dmg < F.mon.hp && (F.mon.boss || best.dmg * tune.rite_surge >= F.mon.hp)) return { t: 'rite', i: k, slots: [] };
+        break;
+      }
+      case 'sunder': if (s.deck.length - 2 >= tune.minDeck) return { t: 'rite', i: k, slots: byValue.slice(0, 2).map(x => x.i) }; break;
+      case 'echo': return { t: 'rite', i: k, slots: [byValue[byValue.length - 1].i] };
+      case 'shift': {
+        const counts: Record<string, number> = {};
+        held.forEach(x => { counts[x.c.s] = (counts[x.c.s] || 0) + 1; });
+        const suit = plan.suit ?? (Object.entries(counts).sort((a, b) => b[1] - a[1])[0][0] as Suit);
+        const anchor = held.find(x => x.c.s === suit), off = byValue.filter(x => x.c.s !== suit).slice(-2);
+        if (anchor && off.length) return { t: 'rite', i: k, slots: [anchor.i, ...off.map(x => x.i)] };
+        break;
+      }
+      case 'raise': if (!plan.low) { const t = byValue.filter(x => x.c.r < 14).slice(-2); if (t.length) return { t: 'rite', i: k, slots: t.map(x => x.i) }; } break;
+      case 'gild': case 'rune': { const t = byValue.filter(x => !x.c.enh); if (t.length) return { t: 'rite', i: k, slots: [t[t.length - 1].i] }; break; }
+    }
+  }
+  return null;
+}
+
 export const greedyPolicy: Policy = (tune, s, rand) => {
   const acts = legalActions(tune, s);
   const pickT = (t: string) => acts.find(a => a.t === t);
@@ -47,6 +83,8 @@ export const greedyPolicy: Policy = (tune, s, rand) => {
       return enters.slice().sort((a, b) => score(b) - score(a))[0];
     }
     case 'fight': {
+      const ra = riteAction(tune, s, { value: c => cardPts(c.r) + (c.enh ? 20 : 0) });
+      if (ra) return ra;
       const F = s.fight!, opts = throwOptions(tune, s);
       const best = opts.reduce((a, b) => (b.dmg > a.dmg || (b.dmg === a.dmg && b.slots.length < a.slots.length) ? b : a), opts[0]);
       const kills = best && best.dmg >= F.mon.hp;
@@ -73,6 +111,7 @@ export const greedyPolicy: Policy = (tune, s, rand) => {
       const buys = acts.filter((a): a is Extract<Action, { t: 'buy' }> => a.t === 'buy')
         .sort((a, b) => itemCost(tune, s.shop!.offers[b.i]!) - itemCost(tune, s.shop!.offers[a.i]!));
       if (buys.length) return buys[0];
+      if (pickT('buyRite')) return pickT('buyRite')!;
       return pickT('leave')!;
     }
     case 'camp':
@@ -114,6 +153,14 @@ export function familyPolicy(f: Family): Policy {
         return enters.slice().sort((a, b) => score(b) - score(a))[0];
       }
       case 'fight': {
+        const suit = f.id === 'tide' ? targetSuit(s) : undefined;
+        const value = (c: Card) => f.id === 'tide' ? (c.s === suit ? 100 : 0) + c.r
+          : f.id === 'gutter' ? (c.r <= 5 ? 100 - c.r : 0)
+          : f.id === 'aces' ? (c.r === 14 ? 100 : c.r)
+          : f.id === 'court' ? (c.r >= 11 && c.r <= 13 ? 100 : c.r)
+          : cardPts(c.r) + (c.enh && f.upgrades.includes(c.enh) ? 50 : c.enh ? 10 : 0);
+        const ra = riteAction(tune, s, { value, suit, low: f.id === 'gutter' });
+        if (ra) return ra;
         if (f.id !== 'tide') return greedyPolicy(tune, s, rand);
         const F = s.fight!, opts = throwOptions(tune, s);
         const best = opts.reduce((a, b) => (b.dmg > a.dmg ? b : a), opts[0]);
@@ -142,6 +189,7 @@ export function familyPolicy(f: Family): Policy {
           if (junk >= 0) return { t: 'sell', slot: junk };
         }
         if (pickT('buyPack')) return pickT('buyPack')!;
+        if (pickT('buyRite')) return pickT('buyRite')!;
         const gen = S.offers.map((id, i) => ({ id, i })).filter(x => x.id && generic.includes(x.id) && s.gold >= itemCost(tune, x.id) && s.items.length < tune.itemSlots);
         if (gen.length) return { t: 'buy', i: gen[0].i };
         const anyBuy = acts.filter((a): a is Extract<Action, { t: 'buy' }> => a.t === 'buy')

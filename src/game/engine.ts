@@ -2,7 +2,7 @@
 // The view sends an Action; step() returns the new state and the events that happened, and the
 // view plays those events as effects. The bot calls the same step() with no view at all.
 // Design: docs/designs/rulebreaker-phone-overhaul.md (round 1, the split).
-import { BOSS_RULES, HEROES, ITEM_IDS, ITEM_RARITY, LEVELABLE, MAPS, PACK_UPGRADES, POOL_HARSH, POOL_MED, POOL_MILD, SUITS, UPGRADES } from './data';
+import { BOSS_RULES, HEROES, ITEM_IDS, ITEM_RARITY, LEVELABLE, MAPS, PACK_UPGRADES, POOL_HARSH, POOL_MED, POOL_MILD, SUITS, UPGRADES, RITES, COMMON_RITES } from './data';
 import type { HeroId, RuleId } from './data';
 import { cardPts, evaluate, handMult, handPts, HAND_IDS, isFace } from './hands';
 import { intIn, makeStreams, next, pick, shuffle, type Streams } from './rng';
@@ -24,7 +24,7 @@ export type RoomType = 'fight' | 'elite' | 'heal' | 'artifact' | 'gold' | 'altar
 export interface MapNode { id: number; r: number; c: number; jx: number; type: RoomType; next: number[]; visited: boolean }
 
 /** A fight in progress. Cards are referred to by id; slots are the hand, null where a card has gone. */
-export interface Fight { mon: Monster; draw: number[]; pile: number[]; slots: (number | null)[]; throws: number; lastType: HandId | null; hex: number; disc: number }
+export interface Fight { mon: Monster; draw: number[]; pile: number[]; slots: (number | null)[]; throws: number; lastType: HandId | null; hex: number; disc: number; /** xMult a Surge Rite gives the next throw; 0 when none. */ surge?: number }
 
 /** An offer at the Card Altar. */
 export interface AltarOffer { kind: 'add' | 'enh' | 'remove'; card?: Card; cardId?: number; enh?: Upgrade; cost: number; done: boolean }
@@ -46,6 +46,8 @@ export interface RunState {
   deck: Card[];
   nextCardId: number;
   items: string[];
+  /** Rites held, cast in fights. Saves from before Rites have none. */
+  rites?: string[];
   counters: Record<string, number>;
   levels: Record<HandId, number>;
   mapIndex: number;
@@ -54,7 +56,7 @@ export interface RunState {
   screen: Screen;
   fight: Fight | null;
   reward: { kind: string; base: number; interest: number; purse: number; hands: HandId[]; boss: boolean } | null;
-  shop: { offers: (string | null)[]; reroll: number; heal: number; nextMap: boolean; pack: { cost: number; sold: boolean } } | null;
+  shop: { offers: (string | null)[]; reroll: number; heal: number; nextMap: boolean; pack: { cost: number; sold: boolean }; rite?: { id: string; cost: number; sold: boolean } } | null;
   /** An opened Card pack: its rarity (0 Common, 1 Uncommon, 2 Rare) and the cards to pick one from. */
   pack: { rarity: 0 | 1 | 2; cards: Card[] } | null;
   camp: { choices: HandId[] | null } | null;
@@ -81,6 +83,8 @@ export type Action =
   | { t: 'altarBuy'; i: number }
   | { t: 'altarRemove'; cardId: number }
   | { t: 'buyPack' }
+  | { t: 'buyRite' }
+  | { t: 'rite'; i: number; slots: number[] }
   | { t: 'packPick'; i: number }
   | { t: 'packSkip' }
   | { t: 'leave' };
@@ -111,6 +115,8 @@ export type GameEvent =
   | { t: 'reroll' }
   | { t: 'altar'; kind: 'add' | 'enh' | 'remove' }
   | { t: 'packOpen'; rarity: 0 | 1 | 2; cards: Card[] }
+  | { t: 'buyRite'; rite: string }
+  | { t: 'rite'; rite: string; slots: number[]; cardIds: number[]; copy: Card | null }
   | { t: 'packPick'; card: Card | null }
   | { t: 'newMap'; mapIndex: number; healed: number }
   | { t: 'screen'; to: Screen }
@@ -183,7 +189,7 @@ export function newRun(tune: Tune, seed: number, heroId: HeroId, mode: Mode = 'n
   const s: RunState = {
     version: 2, seed, streams: makeStreams(seed), heroId, mode,
     hp: tune[`${heroId}_hp`], maxHp: tune[`${heroId}_hp`], gold: tune.startGold,
-    deck, nextCardId: id + 1, items: [], counters: {}, levels, mapIndex: 0,
+    deck, nextCardId: id + 1, items: [], rites: [], counters: {}, levels, mapIndex: 0,
     map: { rows: 0, nodes: [] }, nodeId: null, screen: 'map',
     fight: null, reward: null, shop: null, pack: null, camp: null, relic: null, cache: null, altar: null,
     stats: { kills: 0, best: 0, score: 0, throws: 0, discards: 0 },
@@ -372,6 +378,7 @@ export function scoreThrow(tune: Tune, s: RunState, slots: number[], preview: bo
     }
   });
   if (hid === 'gambler' && !preview && next(s.streams, 'combat') * 100 < tune.gambler_chance) { mult *= tune.gambler_x; push(H, `Lucky! x${f1(tune.gambler_x)} Mult`, 'xmult'); }
+  if (F.surge) { mult *= F.surge; push({ t: 'hero' }, `Surge x${f1(F.surge)} Mult`, 'xmult'); }
   if (rule('weary')) { mult /= 2; push({ t: 'rule' }, 'Weary: Mult halved', 'bad'); }
   let dmg = Math.floor(pts * mult);
   if (hid === 'rogue' && F.throws === 0) { dmg = Math.floor(dmg * tune.rogue_ambush); push(H, `Ambush x${f1(tune.rogue_ambush)} damage`, 'xmult'); }
@@ -402,7 +409,7 @@ function doThrow(tune: Tune, s: RunState, slots: number[], ev: GameEvent[]): voi
   const res = scoreThrow(tune, s, slots, false);
   res.cards.forEach(c => { c.fog = false; });
   slots.forEach(i => { F.slots[i] = null; });
-  F.throws++; F.lastType = res.ev.type; F.hex = 0; s.stats.throws++;
+  F.throws++; F.lastType = res.ev.type; F.hex = 0; F.surge = 0; s.stats.throws++;
   m.hp -= res.dmg; s.stats.score += res.dmg; s.stats.best = Math.max(s.stats.best, res.dmg);
   if (res.gold) s.gold += res.gold;
   res.cards.forEach(c => { if (!res.shatter.includes(c)) F.pile.push(c.id); });
@@ -521,6 +528,11 @@ function levelHand(s: RunState, id: HandId, ev: GameEvent[]): void {
   ev.push({ t: 'level', hand: id, lv: s.levels[id] });
 }
 
+/** The Rite a shop offers: Surge at riteSurgeChance %, otherwise one of the common Rites. */
+function rollRite(tune: Tune, s: RunState): string {
+  return next(s.streams, 'shop') * 100 < tune.riteSurgeChance ? 'surge' : pick(s.streams, 'shop', COMMON_RITES);
+}
+
 /** Opens a Card pack: its rarity from the pack stream, then cards that are upgraded more often the rarer it is. */
 function openPack(tune: Tune, s: RunState): NonNullable<RunState['pack']> {
   const roll = next(s.streams, 'pack') * 100;
@@ -581,6 +593,42 @@ export function step(tune: Tune, state: RunState, action: Action): StepResult {
       ev.push({ t: 'turn' });
       break;
     }
+    case 'rite': {
+      if (s.screen !== 'fight') bad();
+      const F = s.fight!, rites = s.rites ?? [], id = rites[action.i], R = id ? RITES[id] : null;
+      if (!R) bad();
+      if (action.slots.some(i => F.slots[i] == null) || new Set(action.slots).size !== action.slots.length) bad();
+      const n = action.slots.length;
+      if (n < R!.min || n > R!.max) return msg(R!.max === 0 ? 'Lower your cards to cast this Rite' : R!.min === R!.max ? `Raise exactly ${R!.min} card${R!.min > 1 ? 's' : ''}` : `Raise ${R!.min} to ${R!.max} cards`);
+      const ids = action.slots.map(i => F.slots[i]!);
+      let copy: Card | null = null;
+      switch (id) {
+        case 'sunder':
+          if (s.deck.length - n < tune.minDeck) return msg(`Your deck can't go below ${tune.minDeck} cards`);
+          s.deck = s.deck.filter(c => !ids.includes(c.id)); action.slots.forEach(i => { F.slots[i] = null; }); break;
+        case 'echo': copy = { ...card(s, ids[0]), id: s.nextCardId++, fog: false }; s.deck.push(copy); F.draw.push(copy.id); break;
+        case 'shift': { const suit = card(s, ids[0]).s; ids.forEach(cid => { card(s, cid).s = suit; }); break; }
+        case 'raise': ids.forEach(cid => { const c = card(s, cid); c.r = Math.min(14, c.r + 1); }); break;
+        case 'gild': card(s, ids[0]).enh = 'gilded'; break;
+        case 'rune': card(s, ids[0]).enh = 'runed'; break;
+        case 'surge': F.surge = tune.rite_surge; break;
+      }
+      ids.forEach(cid => { const c = s.deck.find(d => d.id === cid); if (c) c.fog = false; });
+      s.rites = rites.filter((_, k) => k !== action.i);
+      ev.push({ t: 'rite', rite: id!, slots: action.slots.slice(), cardIds: ids, copy: copy ? { ...copy } : null });
+      if (id === 'sunder') refill(tune, s);
+      break;
+    }
+    case 'buyRite': {
+      if (s.screen !== 'shop') bad();
+      const R = s.shop!.rite;
+      if (!R || R.sold) bad();
+      if (s.gold < R!.cost) return msg('Not enough gold');
+      if ((s.rites ?? []).length >= tune.riteSlots) return msg(`You can hold ${tune.riteSlots} Rites`);
+      s.gold -= R!.cost; R!.sold = true; s.rites = (s.rites ?? []).concat(R!.id);
+      ev.push({ t: 'buyRite', rite: R!.id });
+      break;
+    }
     case 'throw': {
       const why = throwBlocked(s, action.slots);
       if (why === 'No fight' || why === 'Pick cards from your hand' || why === 'Up to 5 cards') bad();
@@ -593,7 +641,7 @@ export function step(tune: Tune, state: RunState, action: Action): StepResult {
       const id = s.reward!.hands[action.i];
       if (!id) bad();
       levelHand(s, id, ev);
-      s.shop = { offers: rollItems(s, 3, 0, 'shop'), reroll: tune.rerollCost, heal: tune.healCost, nextMap: s.reward!.boss, pack: { cost: tune.packCost, sold: false } };
+      s.shop = { offers: rollItems(s, 3, 0, 'shop'), reroll: tune.rerollCost, heal: tune.healCost, nextMap: s.reward!.boss, pack: { cost: tune.packCost, sold: false }, rite: { id: rollRite(tune, s), cost: tune.riteCost, sold: false } };
       s.reward = null; s.screen = 'shop';
       ev.push({ t: 'screen', to: 'shop' });
       break;
@@ -753,6 +801,10 @@ export function legalActions(tune: Tune, s: RunState): Action[] {
         if (!throwBlocked(s, sub)) out.push({ t: 'throw', slots: sub });
         if (F.disc > 0) out.push({ t: 'discard', slots: sub });
       }
+      (s.rites ?? []).forEach((id, i) => {
+        const R = RITES[id];
+        for (const sub of R.max === 0 ? [[]] : subsets(held, R.max)) if (sub.length >= R.min) out.push({ t: 'rite', i, slots: sub });
+      });
       break;
     }
     case 'reward': s.reward!.hands.forEach((_, i) => out.push({ t: 'reward', i })); break;
@@ -762,6 +814,7 @@ export function legalActions(tune: Tune, s: RunState): Action[] {
       s.items.forEach((_, slot) => out.push({ t: 'sell', slot }));
       if (s.gold >= S.reroll) out.push({ t: 'reroll' });
       if (!S.pack.sold && s.gold >= S.pack.cost) out.push({ t: 'buyPack' });
+      if (S.rite && !S.rite.sold && s.gold >= S.rite.cost && (s.rites ?? []).length < tune.riteSlots) out.push({ t: 'buyRite' });
       if (s.gold >= S.heal && s.hp < s.maxHp) out.push({ t: 'heal' });
       out.push({ t: 'leave' });
       break;

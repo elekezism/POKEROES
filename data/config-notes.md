@@ -72,3 +72,6 @@ holds no comments. The values themselves are in `data/config.json`.
 - normal_hp / normal_atk, brutal_hp / brutal_atk, hell_hp / hell_atk: % of monster HP and attack in each difficulty mode (Normal 100)
 - hellFirstCd: in Hell, every monster's first countdown (its reset after attacking stays its own)
 - it_lowblow: extra times each scored 2-5 scores with Low Blow
+- riteCost / riteSlots: price of the shop's Rite and how many Rites you can hold
+- riteSurgeChance: % chance the shop's Rite is Surge
+- rite_surge: xMult a Surge Rite gives the next throw

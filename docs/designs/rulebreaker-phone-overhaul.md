@@ -67,6 +67,7 @@ is built.
 | 5 Modes, unlocks, held-out sign-off | Done 2026-11-30 | `production/qa/bot/round-5-heldout-{normal,brutal,hell}.md` (seeds 1,000,000 to 1,000,299): best family Normal 23.7%, Brutal 9.7%, Hell 1.3%; random 0.0% in every mode. `production/qa/evidence/round5/` |
 | 6 Ten build families | Done 2026-11-30 | `production/qa/bot/round-6-normal.md`: all 10 families at 5% or better on Normal (7.5% to 26.0%); `round-6-brutal.md`: best 13.0% |
 | 7 Death recap, one-tap retry, boss preview, hero buffs | Done 2026-11-30 | `production/qa/bot/round-7-{normal,brutal,hell}.md`: best 25.5% / 13.0% / 2.0%, all 10 families at 5% or better on Normal; `production/qa/evidence/round7/`; rubric round 6: 38 of 70 (`production/qa/rubric-round-6.md`) |
+| 8 Rites | Done 2026-11-30 | `production/qa/bot/round-8-heldout-{normal,brutal,hell}.md`: best 20.3% / 9.7% / 1.0% on held-out seeds; 7 of 10 families at 5% on Normal (Hoard 4.3%, Thornwall 4.7%, Gutter 4.7%: a narrow miss of Goal 5); `production/qa/evidence/round8/` |
 
 Round 1 notes:
 *   The rules live in `src/game/engine.ts` behind `step(tune, state, action) -> { state, events }`. The view keeps drawing its own copy of the run until a step's events have played.
@@ -82,6 +83,23 @@ Round 3 notes:
 *   **Transitions:** every screen change plays a dithered wipe. Throws, hits, kills, level-ups and boss intros keep their effects from earlier rounds.
 *   **Saves:** the run is saved after every step in `rb.run`, and the title offers Continue. A save from a different version is set aside with a message. The game asks the browser to keep its storage (`navigator.storage.persist()`), and the title suggests adding it to the Home Screen when it isn't installed.
 *   **Not done:** the service worker still updates itself on its own. With saves after every step, a reload resumes the run, so no update prompt was added. Packs, shiny cards and the build families are round 4.
+
+Round 8 notes (Rites, from the round 6 rubric's third change):
+*   **Rites:** one-use charms. The shop sells one per visit for $5, and you can hold 2. In a fight, raise cards and tap a Rite (keys Q and W) to cast it on them. The changes last for the rest of the run.
+    *   Sunder destroys 1 or 2 cards.
+    *   Echo adds a copy of a card, which you draw next. Copies make Five of a Kind possible.
+    *   Shift gives 2 or 3 cards the suit of the first one raised.
+    *   Raise adds one rank to 1 or 2 cards.
+    *   Gild and Rune upgrade a card.
+    *   Surge (15% of offers) gives the next throw x2 Mult.
+*   **Bots:** every bot buys Rites and casts them for its plan. Tide shifts cards to its suit, Gutter sunders high cards, and Surge is kept for bosses or a kill it would complete.
+*   **Retune:** at $3, Rites lifted the best family to 38% on Normal.
+    *   Rites now cost $5, the Matron has 6,600 HP and the Wyrm 22,000.
+    *   Tide's retrigger is x1.25.
+    *   Buffed: Ace Charm 30 points and +6 Mult, Hoard Idol +1 Mult per $3, Grudge Stone +4, Low Blow 2s to 5s score 4 times.
+*   **Held-out result:** every mode's best family is inside its band.
+    *   Three families fall just under 5% on Normal: 13 to 14 wins in 300, against 15 needed.
+    *   They were not tuned further on held-out seeds, which would make those seeds part of tuning.
 
 Round 7 notes (from the round 6 rubric, 38 of 70 against Balatro's 61):
 *   **Loss screen:** shows the killer's HP left as a bar ("So close" at 70% or more taken), the mode, the build family started or nearest, and the items held.

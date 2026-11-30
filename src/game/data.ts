@@ -12,6 +12,22 @@ export const UPGRADES: Upgrade[] = ['serrated', 'runed', 'crystal', 'gilded'];
 /** Upgrades a Card pack can roll: the altar's four, and Resonant (the card scores twice), which only packs give. */
 export const PACK_UPGRADES: Upgrade[] = ['serrated', 'runed', 'crystal', 'gilded', 'resonant'];
 
+/**
+ * Rites (round 8): one-use charms cast in a fight on the raised cards, which change the deck for
+ * the rest of the run. min and max are how many raised cards a Rite needs. Surge needs none.
+ */
+export const RITES: Record<string, { min: number; max: number }> = {
+  sunder: { min: 1, max: 2 },  // destroy the cards
+  echo: { min: 1, max: 1 },    // add a copy of the card to the deck, drawn next
+  shift: { min: 2, max: 3 },   // the cards take the suit of the first one raised
+  raise: { min: 1, max: 2 },   // +1 rank, up to Ace
+  gild: { min: 1, max: 1 },    // the card becomes Gilded
+  rune: { min: 1, max: 1 },    // the card becomes Runed
+  surge: { min: 0, max: 0 },   // the next throw this fight has extra xMult
+};
+/** Every Rite but Surge, which is rarer. */
+export const COMMON_RITES = ['sunder', 'echo', 'shift', 'raise', 'gild', 'rune'];
+
 /** A hero: its id, and which hands get a Mult bonus from which config key. */
 export interface HeroData { id: HeroId; bonus: Partial<Record<HandId, string>> }
 

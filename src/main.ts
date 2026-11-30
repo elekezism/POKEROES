@@ -497,6 +497,16 @@ const ENH = {
   gilded: { name: 'Gilded', col: '#e0b030', desc: () => `+$${tune.enh_gilded} when scored` },
   resonant: { name: 'Resonant', col: '#c070ff', desc: () => 'Scores twice (only from Rare packs)' },
 };
+const RITE = {
+  sunder: { name: 'Sunder', col: '#c83a2a', need: '1 or 2 cards', desc: () => 'Destroy the raised cards for good. New cards are drawn.' },
+  echo: { name: 'Echo', col: '#9ad8f0', need: '1 card', desc: () => 'Add a copy of the raised card to your deck. You draw it next.' },
+  shift: { name: 'Shift', col: '#7ac87a', need: '2 or 3 cards', desc: () => 'The raised cards take the suit of the first one you raised.' },
+  raise: { name: 'Raise', col: '#e0b030', need: '1 or 2 cards', desc: () => 'The raised cards go up one rank, to Ace at most.' },
+  gild: { name: 'Gild', col: '#ffd040', need: '1 card', desc: () => `The raised card becomes Gilded: +$${tune.enh_gilded} when scored.` },
+  rune: { name: 'Rune', col: '#3a8ae0', need: '1 card', desc: () => `The raised card becomes Runed: +${tune.enh_runed} Mult when scored.` },
+  surge: { name: 'Surge', col: '#c070ff', need: 'no cards', desc: () => `Your next throw this fight gets x${tune.rite_surge} Mult. Rare.` },
+};
+const riteTip = id => `${RITE[id].name} Rite (raise ${RITE[id].need}): ${RITE[id].desc()}`;
 const HERO_TEXT = {
   knight: { title: 'The Knight', ability: 'Bulwark', desc: () => `Monster hits deal ${tune.knight_block}% less damage.` },
   rogue: { title: 'The Rogue', ability: 'Ambush', desc: () => `First throw of each fight deals x${tune.rogue_ambush} damage.` },
@@ -644,6 +654,7 @@ function sync() {
   const prevMode = state.mode;
   state.hero = HEROES.find(h => h.id === r.heroId);
   state.hp = r.hp; state.maxHp = r.maxHp; state.gold = r.gold;
+  state.rites = (r.rites || []).slice();
   state.items = r.items.map(id => ({ id })); state.counters = { ...r.counters }; state.levels = { ...r.levels };
   state.deck = r.deck.map(vcard); state.mapIndex = r.mapIndex;
   state.kills = r.stats.kills; state.best = r.stats.best; state.score = r.stats.score;
@@ -671,7 +682,7 @@ function sync() {
     lines: [[`Kill: ${FIG[r.reward.kind].name}`, r.reward.base], ['Interest', r.reward.interest]].concat(r.reward.purse ? [['Coin Purse', r.reward.purse]] : []),
     hands: r.reward.hands.slice(), boss: r.reward.boss,
   } : null;
-  state.shop = r.shop ? { offers: r.shop.offers.map(id => (id ? ITEM[id] : null)), reroll: r.shop.reroll, heal: r.shop.heal, nextMap: r.shop.nextMap, pack: { ...r.shop.pack } } : null;
+  state.shop = r.shop ? { offers: r.shop.offers.map(id => (id ? ITEM[id] : null)), reroll: r.shop.reroll, heal: r.shop.heal, nextMap: r.shop.nextMap, pack: { ...r.shop.pack }, rite: r.shop.rite ? { ...r.shop.rite } : null } : null;
   state.pack = r.pack ? { rarity: r.pack.rarity, cards: r.pack.cards.map(c => ({ ...c })) } : null;
   state.camp = r.camp ? { choices: r.camp.choices ? r.camp.choices.slice() : null } : null;
   state.relic = r.relic ? { offers: r.relic.offers.map(id => ITEM[id]) } : null;
@@ -813,6 +824,14 @@ function play(evs) {
       case 'buy': sfx.coin(); break;
       case 'sell': sfx.coin(); popup(mouse.x, mouse.y - 10, `+$${e.value}`, '#ffd040', 11); break;
       case 'reroll': sfx.click(); break;
+      case 'buyRite': sfx.coin(); popup(W / 2, 420, `${RITE[e.rite].name} Rite ready`, RITE[e.rite].col, 12); break;
+      case 'rite': after(T, () => {
+        const R = RITE[e.rite]; sfx.level(); popup(W / 2, 400, `${R.name}!`, R.col, 16, 1.1);
+        const F = state.fight;
+        e.slots.forEach(i => { const c = F && F.slots[i]; if (c) burst(c.x + CW / 2, c.y + CH / 2, e.rite === 'sunder' ? 26 : 16, [R.col, '#ffffff'], e.rite === 'sunder' ? 160 : 100, 2); });
+        if (e.rite === 'surge') burst(W / 2, 470, 40, [R.col, '#ffffff', '#ffe070'], 180, 3);
+        if (F) F.sel = [];
+      }); T += 0.35; break;
       case 'packOpen': after(T, () => { state.packT = state.t; sfx.level(); });
         e.cards.forEach((c, i) => { if (c.enh) after(T + PACK_REVEAL + i * PACK_STEP + 0.12, () => { const p = packCardPos(i); burst(p.x + PACK_W / 2, p.y + PACK_H / 2, c.enh === 'resonant' ? 40 : 24, [ENH[c.enh].col, '#ffffff', '#ffe070'], 140, 2); sfx.coin(); }); });
         break;
@@ -842,6 +861,8 @@ function toggleCard(i) {
   else tip(`Up to ${tune.throwMax} cards`);
 }
 function doDiscard() { const F = state.fight; if (!F || F.phase !== 'choose') return; act({ t: 'discard', slots: F.sel.slice() }); }
+function castRite(k) { const F = state.fight; if (!F || F.phase !== 'choose' || busy() || !state.rites[k]) return; act({ t: 'rite', i: k, slots: F.sel.slice() }); }
+function buyRite() { act({ t: 'buyRite' }); }
 function doThrow() { const F = state.fight; if (!F || F.phase !== 'choose') return; act({ t: 'throw', slots: F.sel.slice() }); }
 /** The scoring preview for the raised cards: no random draws, nothing changes. */
 function scoreThrow(cards, preview) { return engineScoreThrow(tune, run, state.fight.sel, true); }
@@ -1092,6 +1113,7 @@ function commonUpdate(dt) {
 }
 function fightUpdate(dt) {
   const F = state.fight, m = F.mon;
+  if (pressed('KeyQ')) castRite(0); if (pressed('KeyW')) castRite(1);
   const n = F.slots.length;
   F.slots.forEach((c, i) => { if (!c) return; const k = F.sel.indexOf(i);
     const tgt = k >= 0 ? arcPos(k, F.sel.length) : { ...slotPos(i, n), rot: 0 };
@@ -1203,7 +1225,7 @@ const scenes = {
       if (md === 'fight') fightUpdate(dt);
       else if (md === 'map') { const R = reachable(); navKeys(R.length); if (pressed('Enter') || pressed('Space')) enterNode(R[state.sel] || R[0]); }
       else if (md === 'reward') { for (let i = 0; i < 3; i++) if (pressed('Digit' + (i + 1))) chooseReward(i); navKeys(3); if (pressed('Enter') || pressed('Space')) chooseReward(state.sel); }
-      else if (md === 'shop') { for (let i = 0; i < 3; i++) if (pressed('Digit' + (i + 1))) buyItem(i); if (pressed('KeyR')) reroll(); if (pressed('KeyH')) buyHeal(); if (pressed('KeyP')) buyPack(); if (pressed('Enter') || pressed('Space')) leaveShop(); }
+      else if (md === 'shop') { for (let i = 0; i < 3; i++) if (pressed('Digit' + (i + 1))) buyItem(i); if (pressed('KeyR')) reroll(); if (pressed('KeyH')) buyHeal(); if (pressed('KeyP')) buyPack(); if (pressed('KeyI')) buyRite(); if (pressed('Enter') || pressed('Space')) leaveShop(); }
       else if (md === 'pack') { for (let i = 0; i < 3; i++) if (pressed('Digit' + (i + 1))) packPick(i); if (pressed('Enter') || pressed('Escape')) packSkip(); }
       else if (md === 'camp') { const C = state.camp; if (C.choices) { for (let i = 0; i < 3; i++) if (pressed('Digit' + (i + 1))) campPick(i); } else { if (pressed('Digit1')) campRest(); if (pressed('Digit2')) campTrain(); } }
       else if (md === 'relic') { for (let i = 0; i < 3; i++) if (pressed('Digit' + (i + 1))) relicPick(i); if (pressed('Enter')) toMap(); }
@@ -1330,9 +1352,12 @@ function drawFight() {
   } else para(state.tut ? 'Tap cards to raise up to 5 above your hand. Only cards that make the hand deal damage.' : 'Raise up to 5 cards. Throw them, or discard and draw new ones.', W / 2, PY + (state.tut ? 12 : 18), 330, 9, '#c8b498', 12, 'center');
   if (F.tipT > 0) text(F.tip, W / 2, PY - 10, 10, '#ff9a80', 'center', true, true);
   const can = F.phase === 'choose' && !busy();
-  button(6, 460, 128, 36, `Discard (${F.disc})`, doDiscard, { key: 'D', disabled: !can || !F.disc || !F.sel.length, col: '#3a3f66', size: 12, tip: `Throw away the raised cards and draw new ones. ${F.disc} left this turn; the monster does not act.` });
+  button(6, 460, 92, 36, `Discard ${F.disc}`, doDiscard, { key: 'D', disabled: !can || !F.disc || !F.sel.length, col: '#3a3f66', size: 12, tip: `Throw away the raised cards and draw new ones. ${F.disc} left this turn; the monster does not act.` });
   const greedyBad = hasRule('greedy') && !(has('nullstone') && F.throws === 0) && F.sel.length && F.sel.length !== 5;
-  button(142, 460, 212, 36, greedyBad ? 'Greedy: throw 5' : 'Throw', doThrow, { key: 'Space', disabled: !can || !F.sel.length || greedyBad, col: '#c4562a', size: 14, tip: 'Throw the raised cards at the monster. Its countdown ticks after every throw.' });
+  for (let k = 0; k < tune.riteSlots && k < 2; k++) { const id = state.rites[k], x = 102 + k * 48;
+    if (id) { button(x, 460, 44, 36, RITE[id].name, () => castRite(k), { key: k ? 'W' : 'Q', disabled: !can, col: '#2a2236', size: 8, tip: riteTip(id) }); rect(x + 4, 462, 36, 2, RITE[id].col); }
+    else { rect(x, 460, 44, 36, 'rgba(20,14,24,0.7)'); text('Rite', x + 22, 478, 8, '#4a4050'); reg(x, 460, 44, 36, null, 'An empty Rite slot. The shop sells Rites.'); } }
+  button(198, 460, 156, 36, greedyBad ? 'Greedy: throw 5' : 'Throw', doThrow, { key: 'Space', disabled: !can || !F.sel.length || greedyBad, col: '#c4562a', size: 14, tip: 'Throw the raised cards at the monster. Its countdown ticks after every throw.' });
   // hand row
   const n = F.slots.length;
   chamfer(6, HY - 6, 348, 60, 6); ctx.fillStyle = 'rgba(10,7,14,0.72)'; ctx.fill(); ctx.strokeStyle = '#2c2330'; ctx.lineWidth = 1; ctx.stroke();
@@ -1439,7 +1464,11 @@ function drawRoom() {
     button(12, 386, 164, 36, `Reroll  $${S.reroll}`, reroll, { key: 'R', col: '#3a3f66', size: 12, tip: 'New items. The price rises each time in this shop.' });
     button(184, 386, 164, 36, `Heal +${tune.healAmount}  $${S.heal}`, buyHeal, { key: 'H', col: '#2f6a3a', size: 12, tip: `Restore ${tune.healAmount} HP` });
     const P = S.pack;
-    button(12, 430, 336, 40, P.sold ? 'Card Pack: opened' : `Card Pack  $${P.cost}`, P.sold ? null : buyPack,
+    const RO = S.rite;
+    if (RO) button(184, 430, 164, 40, RO.sold ? 'Rite: bought' : `${RITE[RO.id].name} Rite  $${RO.cost}`, RO.sold ? null : buyRite,
+      { key: 'I', col: RO.sold ? '#2a2430' : '#2a4a5a', size: 11, disabled: RO.sold || state.gold < RO.cost || state.rites.length >= tune.riteSlots,
+        tip: `${riteTip(RO.id)} One use, cast in a fight. You hold ${state.rites.length} of ${tune.riteSlots}.` });
+    button(12, 430, RO ? 164 : 336, 40, P.sold ? 'Pack: opened' : `Card Pack  $${P.cost}`, P.sold ? null : buyPack,
       { key: 'P', col: P.sold ? '#2a2430' : '#5a2a6a', size: 13, disabled: P.sold || state.gold < P.cost,
         tip: `Open ${tune.packSize} cards and keep one. Common ${100 - tune.packRareChance - tune.packUncommonChance}%, Uncommon ${tune.packUncommonChance}%, Rare ${tune.packRareChance}%. Rare packs always hold upgraded cards and can hold Resonant ones.` });
     button(12, 478, 336, 40, S.nextMap ? 'Descend deeper' : 'Back to the map', leaveShop, { key: 'Enter', size: 13 });

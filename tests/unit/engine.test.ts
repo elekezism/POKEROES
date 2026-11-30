@@ -140,3 +140,47 @@ describe('difficulty modes', () => {
     expect(step(tune, s, enter).state.fight!.mon.maxHp).toBe(firstMonster('normal').maxHp);
   });
 });
+
+describe('Rites', () => {
+  /** A run in its first fight, holding the given Rites. */
+  function inFight(rites: string[]): RunState {
+    const s = newRun(tune, 21, 'knight');
+    const f = step(tune, s, legalActions(tune, s).find(a => a.t === 'enter')!).state;
+    return { ...f, rites };
+  }
+  const held = (s: RunState, i: number) => s.deck.find(c => c.id === s.fight!.slots[i])!;
+
+  it('Shift gives the raised cards the suit of the first one raised, and uses the Rite up', () => {
+    const s = inFight(['shift']);
+    const after = step(tune, s, { t: 'rite', i: 0, slots: [2, 0, 1] }).state;
+    const suit = held(s, 2).s;
+    expect([0, 1, 2].map(i => held(after, i).s)).toEqual([suit, suit, suit]);
+    expect(after.rites).toEqual([]);
+  });
+
+  it('Sunder removes the cards from the deck for good and draws new ones', () => {
+    const s = inFight(['sunder']);
+    const gone = [s.fight!.slots[0], s.fight!.slots[1]];
+    const after = step(tune, s, { t: 'rite', i: 0, slots: [0, 1] }).state;
+    expect(after.deck).toHaveLength(s.deck.length - 2);
+    expect(after.deck.some(c => gone.includes(c.id))).toBe(false);
+    expect(after.fight!.slots.every(c => c !== null)).toBe(true);
+  });
+
+  it('Echo adds a copy that is drawn next, and Surge multiplies only the next throw', () => {
+    const s = inFight(['echo', 'surge']);
+    const e = step(tune, s, { t: 'rite', i: 0, slots: [3] }).state;
+    expect(e.deck).toHaveLength(s.deck.length + 1);
+    expect(e.fight!.draw.at(-1)).toBe(e.deck.at(-1)!.id);
+    const surged = step(tune, e, { t: 'rite', i: 0, slots: [] }).state;
+    expect(surged.fight!.surge).toBe(tune.rite_surge);
+    expect(step(tune, surged, { t: 'throw', slots: [0] }).state.fight?.surge ?? 0).toBe(0);
+  });
+
+  it('refuses a Rite with the wrong number of raised cards, with a message', () => {
+    const s = inFight(['echo']);
+    const r = step(tune, s, { t: 'rite', i: 0, slots: [0, 1] });
+    expect(r.state).toEqual(s);
+    expect(r.events.some(e => e.t === 'msg')).toBe(true);
+  });
+});
