@@ -1,0 +1,66 @@
+# The values' notes
+
+What `prototypes/rulebreaker-bosses/config.js` said beside its values, kept here because `data/config.json`
+holds no comments. The values themselves are in `data/config.json`.
+
+- `seed`: every gameplay random call reads rng(), seeded from this (or ?seed= in the address)
+
+---- Turn and hand
+- `handSize`: cards held
+- `discardsPerTurn`: discards each turn, before hero bonus
+- `throwMax`: most cards raised, thrown or discarded at once
+
+---- Economy (gold)
+- `goldFight`: gold for a normal kill
+- `interestPer`: +1 gold per this much held, after a kill
+- `rerollCost`: first shop reroll
+- `rerollStep`: added per reroll in one shop
+- `healCost`: first heal bought in one shop
+- `healAmount`: HP per heal bought
+- `costCommon`: item prices by rarity
+- `sellPct`: % of price back when selling
+
+---- Rooms
+- `restHealPct`: campfire rest, % of max HP
+- `mapHealPct`: healed when a new map starts
+- `altarEnhChance`: % an added card comes enhanced
+- `minDeck`: removal stops at this deck size
+
+---- Map
+- `mapRows`: rooms before the boss
+- `mapCount`: maps in a run
+- `pElite`: room weights (%), the rest are fights
+
+---- Monster scaling (the challenge ramp)
+- `rowHpGrowth`: % monster HP per room deeper
+- `rowAtkGrowth`: % monster attack per room deeper
+- `map2Hp`: % HP on map 2
+- `map2Atk`: % attack on map 2
+- `armorBase`: Armored rule, map 1
+- `spiteGain`: Spite: attack gained per failed throw
+- `leechPct`: Leech: heals this % of its attack
+- `thornsCost`: Thorned: HP per discard
+- `fogCount`: Fog: cards dealt face down
+
+---- Hands: base Mult, and what each level adds (points, Mult)
+
+---- Card enhancements (altar)
+- `enh_serrated`: +points when scored
+- `enh_runed`: +Mult when scored
+- `enh_crystal`: xMult when scored
+- `enh_gilded`: gold when scored
+
+---- Heroes: HP, extra discards, hand Mult bonuses, ability values
+- `knight_block`: % less damage taken
+- `rogue_ambush`: first throw's damage multiplier
+- `witch_hex`: points per discard, on the next throw
+- `brute_rage`: HP missing per +1 Mult
+
+---- Monsters: HP, attack, turns between attacks (map-1 values; maps scale them)
+
+---- Items (Joker-like): their numbers
+- `it_thorn`: damage back per hit, times the map number
+
+---- Feel (seconds)
+- `arcHang`: cards hang in the arc before flying
+- `shakeMax`: screen shake cap, pixels
