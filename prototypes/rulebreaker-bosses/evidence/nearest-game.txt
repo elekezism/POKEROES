@@ -1,0 +1,1 @@
+Nearest game: Balatro; this one differs in that hands are thrown at a monster with HP and an attack countdown that hits back, each monster carries its own rule against you, a hero is picked with HP and hand bonuses, and the run is a branching three-map dungeon with heal, artifact, gold and card-altar rooms.

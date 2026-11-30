@@ -1,0 +1,17 @@
+dark-fantasy pixel art	sprites drawn in code at half resolution, hardened to whole pixels, one dark outline	evidence/play.png
+Doomdepths	dark torch-lit dungeon look, a chosen hero, rooms of monsters, elites and bosses	evidence/play.png
+torch-lit dungeon	brick wall with two flickering torches and dithered falloff light	evidence/play.png
+chunky monsters	13 monster figures at 2x art pixels, each its own silhouette	evidence/figures.png
+glowing card throw	raised cards glow in an arc above the hero hand, then fly with a glow	evidence/play.png
+CRT glow and dither	scanlines and vignette over every screen, Bayer-dithered torch light	evidence/play.png
+balatro	points x mult scoring, hand levels, Joker-like items in slots	evidence/play.png
+back of hero will face the viewer	heroes drawn from behind, raised hand toward the monster	evidence/play.png
+hero on the bottom left	hero figure at bottom left of the fight screen	evidence/play.png
+monster on the top right	monster figure at top right	evidence/play.png
+hero hp and items on the bottom right	HP bar and 4 item slots in the bottom-right panel	evidence/play.png
+monster hp on the top left	monster HP bar, rules and countdown top left	evidence/play.png
+fan out 5 cards in the air above his hand	raised cards hang in an arc above the hero hand	evidence/play.png
+doomfields	branching web map of rooms (fight, elite, heal, artifact, gold, altar) with a boss at the top, three maps in a row	evidence/map.png
+in the image	the pasted map screenshot shape: a vertical web of round room badges joined by dotted lines, bottom to top, boss last; no shop rooms	evidence/map.png
+pixel art	all figures, icons and suits drawn as pixel masks and hardened sprites at 2x art pixels	evidence/figures.png
+deckbuilder	52-card deck changed at card altars: add, remove, enhance	evidence/map.png

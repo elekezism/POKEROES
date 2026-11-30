@@ -1,0 +1,81 @@
+time	2026-11-30 12:17:53
+keep	lines	0	pinned	0
+briefword	in the image	unlisted
+briefword	pixel art	unlisted
+briefword	doomfields	shown	evidence/play.png
+briefword	deckbuilder	unlisted
+checklist	L1	unlisted	-	Look: dark-fantasy pixel art, torch-lit stone dungeon, chunky monsters with distinct silhouettes; cards glow as they fan out and fly with a trail; CRT scanlines and dither over the whole screen. Palette: deep blue-black stone (ground), warm torch orange (light, hero), blood red (threat, monster HP), pale bone and gold (cards, accent); shadows cooler, light warmer. Art at 320×180 (2×2 logical pixels on a 640×360 screen), scaled up by whole numbers. Signature: the 5 thrown cards hang in a glowing arc above the hero's hand before they fly. Every figure drawn, no emoji, no plain circles.	
+checklist	L2	unlisted	-	References: Doomdepths and Doomfields (the dark pixel dungeon, the branching map web, the acts), Balatro (hand ranks × points, Joker-style items, CRT glow, rule-changing bosses); references/ sketch (screen layout) and map screenshot (map shape).	
+checklist	L3	unlisted	-	View: 2D · Camera: static fight screen, the hero seen from behind at left, the monster facing them at top right.	
+checklist	F1	unlisted	-	Fight screen in the sketch's layout: hero, monster, HP bars, 4 item slots, 8-card hand	
+checklist	F2	unlisted	-	Poker scoring: only scoring cards count; points (A 11, faces 10) × hand mult; damage counts up card by card	
+checklist	F3	unlisted	-	3 discards of up to 5 cards each, then throw; a monster countdown that ticks per throw and hits for its attack	
+checklist	F4	unlisted	-	Monster rules (8+ kinds), elites and 3 bosses; at least 4 monster kinds per map, each with its own speed and attack	
+checklist	F5	unlisted	-	5 heroes: HP, per-hand mult bonuses, bonus discards, one ability each	
+checklist	F6	unlisted	-	After a kill: pick 1 of 3 hands to level up, plus gold; shop with ~25 Joker-like items, reroll and buy health	
+checklist	F7	unlisted	-	3-map branching dungeon: fight, elite, heal, artifact, gold, card altar (add, remove or enhance cards for gold) and boss rooms	
+checklist	F8	unlisted	-	Juice: card arc and throw, rising count, screen shake, kill burst, CRT glow	
+checklist	S1	unlisted	-	choose a hero (5 heroes) · in the slice	
+checklist	S2	unlisted	-	poker hand combat with discards · in the slice	
+checklist	S3	unlisted	-	monster countdown and rules · in the slice	
+checklist	S4	unlisted	-	hand level up after a kill · in the slice	
+checklist	S5	unlisted	-	shop after each fight (items, reroll, health) · in the slice	
+checklist	S6	unlisted	-	Joker-like items · in the slice	
+checklist	S7	unlisted	-	branching dungeon map, several maps · in the slice	
+checklist	S8	unlisted	-	card add / remove / enhance rooms · in the slice	
+checklist	M1	unlisted	-	Pick 1 of 5 heroes (portrait, HP, hand bonus, ability).	
+checklist	M2	unlisted	-	The map appears and you click the first fight.	
+checklist	M3	unlisted	-	A rat-thing appears with "attacks in 1".	
+checklist	M4	unlisted	-	You're dealt 8 cards, select a pair, and a hint shows "Pair: 2 cards × 2".	
+checklist	M5	unlisted	-	You discard junk once, find three of a kind, and throw: the cards arc up above your hand, fly, and the damage counts up card by card, then × mult, and the monster bursts.	
+checklist	M6	unlisted	-	You pick 1 of 3 hands to level up, take gold, buy your first item in the shop, and you're back on the map.	
+checklist	C1	unlisted	-	Fights 1–2 are gentle.	
+checklist	C2	unlisted	-	The third room on any path is a real fight: an elite or a fast monster whose rule bites.	
+checklist	C3	unlisted	-	Monster HP, attack and rule harshness grow each row and each map.	
+checklist	C4	unlisted	-	Bosses have big HP, a slow but heavy attack and the harshest rules.	
+checklist	C5	unlisted	-	Dying ends the run; you restart with a fresh hero choice.	
+browser	HeadlessChrome/158.0.0.0
+scene	play	0	title
+scene	play	1	select
+scene	play	5	play
+console	play	6821	[ProtocolLaunch] handler constructed; wiring port events.
+digits	log	10px "Palatino Linotype", "Book Antiqua", Georgia, serif	tabular	0
+digits	log	bold 13px "Palatino Linotype", "Book Antiqua", Georgia, serif	tabular	0
+digits	log	bold 9px "Palatino Linotype", "Book Antiqua", Georgia, serif	tabular	0
+digits	log	9px "Palatino Linotype", "Book Antiqua", Georgia, serif	tabular	0
+digits	log	bold 11px "Palatino Linotype", "Book Antiqua", Georgia, serif	tabular	0
+digits	log	bold 10px "Palatino Linotype", "Book Antiqua", Georgia, serif	tabular	0
+digits	log	11px "Palatino Linotype", "Book Antiqua", Georgia, serif	tabular	0
+measure	step-time	play	0.085	2.300	118
+lane	play	stop	2.0	401
+uncaught	play	0
+text	play	canvas	1121,126,1133,144	39.0	9.37	inside	1
+text	play	canvas	42,32,140,50	39.0	14.89	inside	Gnawer
+text	play	canvas	295,70,347,84	27.0	5.87	inside	45 / 45
+text	play	canvas	42,104,420,124	30.0	7.06	inside	Attacks after your next throw: 5 damage
+text	play	canvas	66,126,342,144	27.0	12.70	inside	Leech: Heals itself when it hits you
+text	play	canvas	1036,18,1264,36	27.0	5.18	inside	The Gnawing Crypt  ·  room 1
+text	play	canvas	362,463,450,479	33.0	15.09	inside	Pair  Lv1
+text	play	canvas	810,466,904,478	27.0	9.61	inside	2 cards score
+text	play	canvas	514,490,540,508	39.0	10.61	inside	10
+text	play	canvas	559,497,571,507	33.0	14.91	inside	x
+text	play	canvas	590,490,602,508	39.0	6.27	inside	3
+text	play	canvas	780,491,904,513	33.0	14.86	inside	~ 30 damage
+text	play	canvas	403,555,511,573	33.0	8.81	inside	Discard (3)
+text	play	canvas	546,539,556,549	21.0	6.19	inside	D
+text	play	canvas	701,554,805,572	39.0	6.30	inside	THROW
+text	play	canvas	872,539,908,553	21.0	4.42	inside	Space
+text	play	canvas	946,408,974,422	30.0	8.42	inside	HP
+text	play	canvas	1200,408,1256,422	30.0	19.16	inside	70 / 70
+text	play	canvas	946,466,994,480	30.0	11.81	inside	Items
+text	play	canvas	1232,468,1256,482	27.0	6.87	inside	0/4
+text	play	canvas	974,573,996,593	33.0	13.24	inside	$4
+text	play	canvas	1082,578,1158,590	27.0	10.85	inside	Discards 3
+text	play	canvas	946,618,1010,630	27.0	9.59	inside	Deck 44
+text	play	canvas	946,646,998,658	27.0	9.59	inside	Used 0
+text	play	canvas	946,678,1046,690	24.0	4.66	inside	L: hand levels
+text	play	canvas	441,276,845,320	63.0	13.78	inside	The Gnawing Crypt
+text	play	canvas	508,331,776,353	33.0	13.52	inside	Map 1 of 3: choose a room
+screen	play	drawn
+shot	play	prototypes/rulebreaker-bosses/evidence/play.png
+responds	changed	8

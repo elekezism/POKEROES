@@ -1,0 +1,30 @@
+L1	pass	evidence/play.png	torch-lit brick dungeon with Bayer-dithered light, chunky outlined pixel figures, glowing raised cards, CRT scanlines and vignette; palette roles as written
+L2	pass	evidence/play.png	Balatro-style points x mult preview and item slots; dark dungeon look; branching map built at index.html:633; sketch layout followed
+L3	pass	evidence/play.png	static 2D fight screen, hero from behind bottom left, monster top right
+F1	pass	evidence/play.png	hero, monster, monster HP top left, hero HP and 4 item slots bottom right, 8-card hand row
+F2	pass	index.html:749	scoreThrow: only evaluate()'s scoring cards add points (A 11, faces 10), then x mult; applyStep counts up card by card (index.html:845)
+F3	pass	index.html:738	doDiscard up to 5 cards, 3 per turn (config); monsterTurn index.html:877 ticks the countdown per throw and hits for attack
+F4	pass	index.html:497	13 rules, 2 elites, 3 bosses with rules at index.html:520; each map lists 4 kinds with their own HP, attack and countdown in config.js
+F5	pass	index.html:488	5 heroes with HP, hand Mult bonuses, discard bonus and an ability each; select screen index.html:1158
+F6	pass	index.html:918	openReward: 3 hands to level plus gold; openShop index.html:944 with 30 items (index.html:524), reroll and heal
+F7	pass	index.html:633	genMap: 3 maps of fight, elite, heal, artifact, gold, altar rooms and a boss; altar add/remove/enhance index.html:983
+F8	pass	evidence/play.png	glowing arc shown; fly, rising-pitch count, shake and kill burst at index.html:845, index.html:854, index.html:906; CRT index.html:63
+S1	pass	index.html:1158	5-hero select screen
+S2	pass	index.html:738	discards and throws with poker evaluation index.html:566
+S3	pass	evidence/play.png	countdown badge and rule line shown on the Gnawer
+S4	pass	index.html:918	pick 1 of 3 hands to level after a kill
+S5	pass	index.html:944	shop after every kill: items, reroll, heal
+S6	pass	index.html:524	30 Joker-like items applied in scoreThrow
+S7	pass	index.html:965	leaveShop after a boss starts the next map, 3 maps
+S8	pass	index.html:983	card altar room: add, enhance, remove for gold
+M1	pass	index.html:1158	hero select shows figure, HP, discards, hand bonus and ability
+M2	pass	index.html:1328	map opens with row-0 rooms lit; click or Enter
+M3	pass	evidence/play.png	first room of map 1 is the Gnawer (index.html:688) with Attacks after your next throw (countdown 1)
+M4	pass	evidence/play.png	8 cards dealt; raising a pair shows Pair Lv1, 2 cards score, 10 x 3
+M5	pass	index.html:854	discard, then throw: arc hang, fly, card-by-card count, x mult, damage; killMonster burst index.html:906
+M6	pass	index.html:918	reward, gold, shop, back to map
+C1	pass	index.html:682	rows 0-1 of map 1 draw only mild rules; first room is the weak Gnawer
+C2	not_assessed	index.html:633	row 2+ adds medium rules and elites (one forced in rows 2-3), but whether the third room feels like a real fight needs play
+C3	pass	index.html:682	HP and attack scale per row (rowHpGrowth, rowAtkGrowth) and per map; harsh rules join from map 2
+C4	pass	index.html:520	bosses 480/1400/3800 HP, countdown 2, heavy attack, two or three rules each
+C5	pass	index.html:1003	die() goes to the game-over screen; Enter returns to the title and hero choice

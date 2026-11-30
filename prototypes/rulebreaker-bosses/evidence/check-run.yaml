@@ -1,0 +1,161 @@
+# The one-shot's small check (check-run/1).
+# Written by one-shot-check.sh --record: the results are /prototype's reading of
+# evidence/self-check.tsv; never edited by hand.
+kind: check-run/1
+engine: web
+browser: "HeadlessChrome/158.0.0.0"
+time: "2026-11-30 12:17:53"
+checks:
+  - id: boots
+    result: pass
+    evidence:
+      - "evidence/self-check.tsv"
+  - id: shot
+    result: pass
+    evidence:
+      - "evidence/play.png"
+  - id: outlines
+    result: pass
+    evidence:
+      - "evidence/figures.png"
+  - id: brief-words
+    result: pass
+    evidence:
+      - "evidence/brief-words.tsv"
+  - id: emoji
+    result: pass
+    evidence:
+      - "evidence/self-check.tsv"
+  - id: nearest-game
+    result: pass
+    evidence:
+      - "evidence/nearest-game.txt"
+brief_checklist:
+  - id: L1
+    result: pass
+    evidence: "evidence/play.png"
+    item: "Look: dark-fantasy pixel art, torch-lit stone dungeon, chunky monsters with distinct silhouettes; cards glow as they fan out and fly with a trail; CRT scanlines and dither over the whole screen. Palette: deep blue-black stone (ground), warm torch orange (light, hero), blood red (threat, monster HP), pale bone and gold (cards, accent); shadows cooler, light warmer. Art at 320×180 (2×2 logical pixels on a 640×360 screen), scaled up by whole numbers. Signature: the 5 thrown cards hang in a glowing arc above the hero's hand before they fly. Every figure drawn, no emoji, no plain circles."
+  - id: L2
+    result: pass
+    evidence: "evidence/play.png"
+    item: "References: Doomdepths and Doomfields (the dark pixel dungeon, the branching map web, the acts), Balatro (hand ranks × points, Joker-style items, CRT glow, rule-changing bosses); references/ sketch (screen layout) and map screenshot (map shape)."
+  - id: L3
+    result: pass
+    evidence: "evidence/play.png"
+    item: "View: 2D · Camera: static fight screen, the hero seen from behind at left, the monster facing them at top right."
+  - id: F1
+    result: pass
+    evidence: "evidence/play.png"
+    item: "Fight screen in the sketch's layout: hero, monster, HP bars, 4 item slots, 8-card hand"
+  - id: F2
+    result: pass
+    evidence: "index.html:749"
+    item: "Poker scoring: only scoring cards count; points (A 11, faces 10) × hand mult; damage counts up card by card"
+  - id: F3
+    result: pass
+    evidence: "index.html:738"
+    item: "3 discards of up to 5 cards each, then throw; a monster countdown that ticks per throw and hits for its attack"
+  - id: F4
+    result: pass
+    evidence: "index.html:497"
+    item: "Monster rules (8+ kinds), elites and 3 bosses; at least 4 monster kinds per map, each with its own speed and attack"
+  - id: F5
+    result: pass
+    evidence: "index.html:488"
+    item: "5 heroes: HP, per-hand mult bonuses, bonus discards, one ability each"
+  - id: F6
+    result: pass
+    evidence: "index.html:918"
+    item: "After a kill: pick 1 of 3 hands to level up, plus gold; shop with ~25 Joker-like items, reroll and buy health"
+  - id: F7
+    result: pass
+    evidence: "index.html:633"
+    item: "3-map branching dungeon: fight, elite, heal, artifact, gold, card altar (add, remove or enhance cards for gold) and boss rooms"
+  - id: F8
+    result: pass
+    evidence: "evidence/play.png"
+    item: "Juice: card arc and throw, rising count, screen shake, kill burst, CRT glow"
+  - id: S1
+    result: pass
+    evidence: "index.html:1158"
+    item: "choose a hero (5 heroes) · in the slice"
+  - id: S2
+    result: pass
+    evidence: "index.html:738"
+    item: "poker hand combat with discards · in the slice"
+  - id: S3
+    result: pass
+    evidence: "evidence/play.png"
+    item: "monster countdown and rules · in the slice"
+  - id: S4
+    result: pass
+    evidence: "index.html:918"
+    item: "hand level up after a kill · in the slice"
+  - id: S5
+    result: pass
+    evidence: "index.html:944"
+    item: "shop after each fight (items, reroll, health) · in the slice"
+  - id: S6
+    result: pass
+    evidence: "index.html:524"
+    item: "Joker-like items · in the slice"
+  - id: S7
+    result: pass
+    evidence: "index.html:965"
+    item: "branching dungeon map, several maps · in the slice"
+  - id: S8
+    result: pass
+    evidence: "index.html:983"
+    item: "card add / remove / enhance rooms · in the slice"
+  - id: M1
+    result: pass
+    evidence: "index.html:1158"
+    item: "Pick 1 of 5 heroes (portrait, HP, hand bonus, ability)."
+  - id: M2
+    result: pass
+    evidence: "index.html:1328"
+    item: "The map appears and you click the first fight."
+  - id: M3
+    result: pass
+    evidence: "evidence/play.png"
+    item: "A rat-thing appears with \"attacks in 1\"."
+  - id: M4
+    result: pass
+    evidence: "evidence/play.png"
+    item: "You're dealt 8 cards, select a pair, and a hint shows \"Pair: 2 cards × 2\"."
+  - id: M5
+    result: pass
+    evidence: "index.html:854"
+    item: "You discard junk once, find three of a kind, and throw: the cards arc up above your hand, fly, and the damage counts up card by card, then × mult, and the monster bursts."
+  - id: M6
+    result: pass
+    evidence: "index.html:918"
+    item: "You pick 1 of 3 hands to level up, take gold, buy your first item in the shop, and you're back on the map."
+  - id: C1
+    result: pass
+    evidence: "index.html:682"
+    item: "Fights 1–2 are gentle."
+  - id: C2
+    result: not_run
+    mark: not assessed
+    why: "row 2+ adds medium rules and elites (one forced in rows 2-3), but whether the third room feels like a real fight needs play"
+    evidence: "index.html:633"
+    item: "The third room on any path is a real fight: an elite or a fast monster whose rule bites."
+  - id: C3
+    result: pass
+    evidence: "index.html:682"
+    item: "Monster HP, attack and rule harshness grow each row and each map."
+  - id: C4
+    result: pass
+    evidence: "index.html:520"
+    item: "Bosses have big HP, a slow but heavy attack and the harshest rules."
+  - id: C5
+    result: pass
+    evidence: "index.html:1003"
+    item: "Dying ends the run; you restart with a fresh hero choice."
+measures:
+  - id: step-time
+    value: 2.300
+    unit: ms
+    by: browser
+    detail: "mean 0.085 ms, slowest 2.300 ms, 118 steps"
