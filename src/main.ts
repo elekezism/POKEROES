@@ -6,7 +6,8 @@ import '../assets/backdrop.js';
 import { CONFIG, tune } from './config';
 import { params, manual, clock, seedFrom, audioContext, install } from './hook';
 import { HAND_IDS, HAND_NAME, rankLabel, cardPts, isFace, fmt, handMult as handMultOf, handPts as handPtsOf } from './game/hands';
-import { HEROES as ENGINE_HEROES, ITEM_IDS as ENGINE_ITEM_IDS, ITEM_RARITY as ENGINE_ITEM_RARITY, SUITS as ENGINE_SUITS } from './game/data';
+import { HEROES as ENGINE_HEROES, ITEM_IDS as ENGINE_ITEM_IDS, ITEM_RARITY as ENGINE_ITEM_RARITY, SUITS as ENGINE_SUITS, MAPS as ENGINE_MAPS, BOSS_RULES } from './game/data';
+import { FAMILIES, assembled } from './game/families';
 import { newRun as engineNewRun, step as engineStep, reachable as engineReachable, scoreThrow as engineScoreThrow, heroBonus as engineHeroBonus, itemCost as engineItemCost } from './game/engine';
 import { hashSeed } from './game/rng';
 // The game: the one-shot's script, carried over as it was. The grow step splits it
@@ -868,12 +869,32 @@ function altarBuy(i) {
   act({ t: 'altarBuy', i });
 }
 function altarRemove(c) { if (state.altar) state.altar.picking = false; act({ t: 'altarRemove', cardId: c.id }); }
-function die() { state.gained = `${HEROES_NAME()} fell in ${MAPS[state.mapIndex].name}`; scene = 'over'; sfx.lose(); events.push({ type: 'over' }); }
+function die() { state.recap = deathRecap(); state.lastRunMode = (run && run.mode) || 'normal'; state.gained = `${HEROES_NAME()} fell in ${MAPS[state.mapIndex].name}`; scene = 'over'; sfx.lose(); events.push({ type: 'over' }); }
 function win() {
+  state.lastRunMode = (run && run.mode) || 'normal'; state.recap = null;
   const got = run ? recordWin(run.heroId, run.mode || 'normal') : [];
   state.unlocked = got;
   state.gained = `${FIG.wyrm.name} is slain on ${MODE_NAME[(run && run.mode) || 'normal']}.` + (got.length ? ` Unlocked: ${got.join(', ')}.` : ' The dungeon is yours.'); scene = 'results'; sfx.win(); events.push({ type: 'win' }); }
 const HEROES_NAME = () => FIG[state.hero.id].name;
+/** What the loss screen shows: the killer and its HP left, the best throw, and the build. */
+function deathRecap() {
+  const F = state.fight, m = F && F.mon;
+  const items = run ? run.items.slice() : [];
+  const built = run ? FAMILIES.filter(f => assembled(f, run)) : [];
+  let near = null;
+  if (!built.length && run) FAMILIES.forEach(f => { const k = f.items.filter(id => items.includes(id)).length; if (k > 0 && (!near || k > near.k)) near = { f, k }; });
+  return {
+    killer: m ? { name: FIG[m.kind].name, hp: Math.max(0, m.hp), max: m.maxHp, boss: m.boss } : null,
+    best: state.best, items,
+    family: built.length ? `${built[0].name}: built` : near ? `${near.f.name}: ${near.k} of 2 key items` : 'No build family started',
+  };
+}
+/** One tap from the end screen: a new run with the same hero and mode, on a fresh seed. */
+function againRun() {
+  const hi = Math.max(0, HEROES.findIndex(h => h.id === state.hero.id)), mode = state.lastRunMode || 'normal';
+  reset(); state.modeSel = mode; startRun(hi);
+}
+function toTitle() { reset(); scene = 'title'; transition(); }
 
 // ---- UI widgets: drawn each frame, clicked in the next step ----------------------------
 let ui = [];
@@ -1206,20 +1227,36 @@ const scenes = {
     },
   },
   over: {
-    update(dt) { state.t += dt; if (pressed('Enter') || pressed('KeyR')) { reset(); scene = 'title'; transition(); } },
-    draw() { scenes.play.draw(); endPanel('You have fallen', '#ff6a5a', 'Enter: try again with any hero'); },
+    update(dt) { state.t += dt; if (pressed('Enter') || pressed('KeyR')) againRun(); else if (pressed('KeyT') || pressed('Escape')) toTitle(); },
+    draw() { scenes.play.draw(); endPanel('You have fallen', '#ff6a5a'); },
   },
   results: {
-    update(dt) { state.t += dt; if (pressed('Enter')) { reset(); scene = 'title'; transition(); } },
-    draw() { scenes.play.draw(); endPanel('Victory', '#ffd060', 'Enter: play another run'); },
+    update(dt) { state.t += dt; if (pressed('Enter') || pressed('KeyR')) againRun(); else if (pressed('KeyT') || pressed('Escape')) toTitle(); },
+    draw() { scenes.play.draw(); endPanel('Victory', '#ffd060'); },
   },
 };
-function endPanel(title, col, foot) {
-  rect(0, 0, W, H, 'rgba(6,2,8,0.72)'); panel(20, 150, 320, 300, 'rgba(18,10,16,0.96)', col);
-  dtext(title, W / 2, 190, 26, col); para(state.gained, W / 2, 222, 290, 11, '#f0e0c8', 14, 'center');
-  const rows = [['Hero', HEROES_NAME()], ['Maps cleared', String(state.mapIndex + (scene === 'results' ? 1 : 0)) + ' of ' + tune.mapCount], ['Monsters slain', String(state.kills)], ['Best throw', String(state.best)], ['Total damage', String(state.score)]];
-  rows.forEach(([a, b], i) => { text(a, 50, 268 + i * 22, 11, '#c8b498', 'left', true, false); text(b, 310, 268 + i * 22, 11, '#ffe0a0', 'right'); });
-  button(70, 392, 220, 36, foot.split(':')[1].trim(), () => { reset(); scene = 'title'; transition(); }, { key: 'Enter', size: 12 });
+function endPanel(title, col) {
+  const R = state.recap;
+  rect(0, 0, W, H, 'rgba(6,2,8,0.72)'); panel(16, 96, 328, 460, 'rgba(18,10,16,0.96)', col);
+  dtext(title, W / 2, 130, 26, col); para(state.gained, W / 2, 160, 290, 11, '#f0e0c8', 14, 'center');
+  let y = 200;
+  if (R && R.killer) {
+    // How close it was: the killer's HP bar, left as it was when you fell.
+    text(`${R.killer.name} had`, 32, y, 10, '#c8b498', 'left', true, false); text(`${fmt(R.killer.hp)} / ${fmt(R.killer.max)} HP left`, 328, y, 11, '#ff8a7a', 'right');
+    bar(32, y + 10, 296, 10, R.killer.hp / R.killer.max, '#c02a2a');
+    const pct = Math.round((1 - R.killer.hp / R.killer.max) * 100);
+    text(pct >= 70 ? `So close: you took ${pct}% of its HP` : `You took ${pct}% of its HP`, W / 2, y + 34, 10, pct >= 70 ? '#ffd060' : '#e0d0b8');
+    y += 50;
+  }
+  const rows = [['Hero', `${HEROES_NAME()} · ${MODE_NAME[state.lastRunMode || 'normal']}`], ['Maps cleared', String(state.mapIndex + (scene === 'results' ? 1 : 0)) + ' of ' + tune.mapCount], ['Monsters slain', String(state.kills)], ['Best throw', fmt(state.best)], ['Total damage', fmt(state.score)]];
+  if (R) rows.push(['Build', R.family]);
+  rows.forEach(([a, b], i) => { text(a, 32, y + i * 20, 10, '#c8b498', 'left', true, false); text(b, 328, y + i * 20, 10, '#ffe0a0', 'right'); });
+  y += rows.length * 20 + 6;
+  const its = R ? R.items : state.items.map(it => it.id);
+  its.forEach((id, i) => { const x = 32 + i * 40; rect(x, y, 34, 34, '#0a060c'); rect(x + 2, y + 2, 30, 30, '#22181e'); drawItemIcon({ id }, x + 5, y + 5); reg(x, y, 34, 34, null, `${ITEM[id].name}: ${ITEM[id].desc()}`); });
+  if (!its.length) text('No items', 32, y + 17, 10, '#6a6060', 'left', true, false);
+  button(32, 482, 296, 40, `Again: ${HEROES_NAME()}, ${MODE_NAME[state.lastRunMode || 'normal']}`, againRun, { key: 'Enter', size: 13, col: '#c4562a' });
+  button(32, 528, 296, 22, 'Title screen', toTitle, { key: 'T', size: 10, col: '#3a2a34' });
 }
 
 // ---- Drawing: fight --------------------------------------------------------------------
@@ -1333,6 +1370,9 @@ function drawMap() {
   text(`${state.hero.ability}: ${state.hero.desc()}`, 76, 36, 8, '#d8c0e8', 'left', true, false);
   dtext(MAPS[state.mapIndex].name, 344, 52, 11, '#ffcf70', 'right'); text(`Map ${state.mapIndex + 1} of ${tune.mapCount}`, 76, 52, 9, '#c8b498', 'left', true, false);
   panel(6, 70, 348, 490, 'rgba(26,24,32,0.82)', '#3a3440');
+  { const bk = ENGINE_MAPS[state.mapIndex].boss, rules = BOSS_RULES[bk].map(id => RULES[id].name).join(', ') + (bk === 'wyrm' ? ', +1 random rule' : '');
+    text(`Boss: ${FIG[bk].name} · ${rules}`, W / 2, 84, 9, '#ff9a80', 'center', true, false);
+    reg(6, 74, 348, 20, null, `The boss of this map, ${FIG[bk].name}, always has: ` + BOSS_RULES[bk].map(id => `${RULES[id].name} (${typeof RULES[id].desc === 'function' ? RULES[id].desc({ v: tune.armorBase + tune.armorPerMap * state.mapIndex, suit: 'S' }) : RULES[id].desc || ''})`).join('; ')); }
   const R = reachable(); const pulse = (Math.sin(state.t * 5) + 1) / 2;
   ctx.save(); ctx.setLineDash([2, 4]); ctx.lineWidth = 2;
   M.nodes.forEach(n => n.next.forEach(id => { const b = M.nodes[id]; const lit = n.visited && (b.visited || (state.node === n));
@@ -1350,7 +1390,7 @@ function drawMap() {
     if (state.node === n) { rect(n.x - 3, n.y - rad - 10, 6, 6, '#ffe070'); rect(n.x - 1, n.y - rad - 4, 2, 2, '#ffe070'); }
     reg(n.x - rad - 4, n.y - rad - 4, rad * 2 + 8, rad * 2 + 8, can ? () => enterNode(n) : null, `${info.name}${can ? ': tap to enter' : n.visited ? ' (visited)' : ''}`);
   });
-  text('Tap a lit room', W / 2, 82, 9, '#c8b498', 'center', true, false);
+  text('Tap a lit room', W / 2, 551, 9, '#c8b498', 'center', true, false);
   drawStatusPanel(false, null);
 }
 
@@ -1471,6 +1511,10 @@ function drawRoom() {
 // ---- Loop: fixed step, frame time clamped ---------------------------------------------
 function step() {
   if (pressed('KeyM')) { setMuted(!muted); hit.delete('KeyM'); }
+  if (clicks.length && scene === 'play' && tasks.length && tasks[tasks.length - 1].at - animT > 0.3) {
+    // Tap to skip: play every pending step of the animation now.
+    clicks.length = 0; animT = tasks[tasks.length - 1].at;
+  }
   if (clicks.length) { const c = clicks.shift(); clicks.length = 0;
     for (let i = ui.length - 1; i >= 0; i--) { const b = ui[i]; if (c.x >= b.x && c.x < b.x + b.w && c.y >= b.y && c.y < b.y + b.h) { if (b.act) { b.act(); ui = []; } break; } } }
   if (state && state.trans && (state.trans.t += STEP) > state.trans.dur) state.trans = null;

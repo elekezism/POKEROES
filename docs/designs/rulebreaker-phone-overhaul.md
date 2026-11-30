@@ -66,6 +66,7 @@ is built.
 | 4 Card packs, shiny cards, build families | Done 2026-11-30 | `production/qa/bot/round-4-normal.md`: best family 25.5% (20.0% to 32.0%), all 7 families 10% to 25.5%, random 0.0%, no-plan greedy 7.5%; `production/qa/evidence/round4/` (shop with pack, pack flipping, pack open) |
 | 5 Modes, unlocks, held-out sign-off | Done 2026-11-30 | `production/qa/bot/round-5-heldout-{normal,brutal,hell}.md` (seeds 1,000,000 to 1,000,299): best family Normal 23.7%, Brutal 9.7%, Hell 1.3%; random 0.0% in every mode. `production/qa/evidence/round5/` |
 | 6 Ten build families | Done 2026-11-30 | `production/qa/bot/round-6-normal.md`: all 10 families at 5% or better on Normal (7.5% to 26.0%); `round-6-brutal.md`: best 13.0% |
+| 7 Death recap, one-tap retry, boss preview, hero buffs | Done 2026-11-30 | `production/qa/bot/round-7-{normal,brutal,hell}.md`: best 25.5% / 13.0% / 2.0%, all 10 families at 5% or better on Normal; `production/qa/evidence/round7/`; rubric round 6: 38 of 70 (`production/qa/rubric-round-6.md`) |
 
 Round 1 notes:
 *   The rules live in `src/game/engine.ts` behind `step(tune, state, action) -> { state, events }`. The view keeps drawing its own copy of the run until a step's events have played.
@@ -81,6 +82,17 @@ Round 3 notes:
 *   **Transitions:** every screen change plays a dithered wipe. Throws, hits, kills, level-ups and boss intros keep their effects from earlier rounds.
 *   **Saves:** the run is saved after every step in `rb.run`, and the title offers Continue. A save from a different version is set aside with a message. The game asks the browser to keep its storage (`navigator.storage.persist()`), and the title suggests adding it to the Home Screen when it isn't installed.
 *   **Not done:** the service worker still updates itself on its own. With saves after every step, a reload resumes the run, so no update prompt was added. Packs, shiny cards and the build families are round 4.
+
+Round 7 notes (from the round 6 rubric, 38 of 70 against Balatro's 61):
+*   **Loss screen:** shows the killer's HP left as a bar ("So close" at 70% or more taken), the mode, the build family started or nearest, and the items held.
+*   **Again:** its main button starts a new run straight away with the same hero and mode on a fresh seed. The title screen is a second button.
+*   **Map:** the header names this map's boss and its rules from the start.
+*   **Tap to skip:** a tap during a long animation plays it to the end at once.
+*   **Hero buffs:** the Witch and the Gambler won almost nothing.
+    *   Witch: 65 HP, Hex +15, +1 discard.
+    *   Gambler: 60 HP, 35% luck.
+    *   To keep Normal in its band, the Wyrm has 20,000 HP and Crystal shatters 45% of the time.
+*   **Not taken from the rubric:** replacing Brutal and Hell with eight Curse levels. The owner chose those two modes and their unlock rules.
 
 Round 6 notes:
 *   **Three new families:** Aces High (Ace Charm, Scattershot, Whetstone), Thornwall (Thorn Mail, Grudge Stone, Last Breath, Iron Skin, Vampire Fang) and Gutter (Low Blow, Scattershot, Extra Pocket, with 35% of the deck at 2 to 5).
