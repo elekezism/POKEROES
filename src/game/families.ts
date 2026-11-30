@@ -25,9 +25,10 @@ const suitShare = (s: RunState): { suit: Suit; share: number } => {
   const [suit, k] = Object.entries(n).sort((a, b) => b[1] - a[1])[0] as [Suit, number];
   return { suit, share: k / s.deck.length };
 };
+const lowShare = (s: RunState) => s.deck.filter(c => c.r <= 5).length / s.deck.length;
 const upgraded = (s: RunState, ups: Upgrade[]) => s.deck.filter(c => c.enh && ups.includes(c.enh)).length;
 
-/** The families built in round 4, in order. */
+/** The build families: seven from round 4, three from round 6. */
 export const FAMILIES: Family[] = [
   { id: 'tide', name: 'Tide (flushes)', items: ['tide', 'glove', 'ringH', 'ringD', 'ringS', 'ringC'], hands: ['flush'], upgrades: ['runed', 'resonant'],
     deck: { text: '40% or more of the deck in one suit', ok: s => suitShare(s).share >= 0.4 } },
@@ -39,6 +40,10 @@ export const FAMILIES: Family[] = [
   { id: 'hoard', name: 'Hoard (gold into Mult)', items: ['hoard', 'purse', 'whetstone'], hands: ['pair', 'twopair'], upgrades: ['gilded', 'resonant'],
     deck: { text: '4 or more Gilded cards', ok: s => upgraded(s, ['gilded']) >= 4 } },
   { id: 'trinity', name: 'Trinity (three of a kind)', items: ['trinity', 'mirror', 'hunter'], hands: ['three', 'full', 'four'], upgrades: ['runed', 'resonant'] },
+  { id: 'aces', name: 'Aces High (aces and stray cards)', items: ['ace', 'scatter', 'whetstone'], hands: ['high', 'pair'], upgrades: ['serrated', 'runed'] },
+  { id: 'thorns', name: 'Thornwall (take hits, hit back)', items: ['thornmail', 'grudge', 'lastbreath', 'ironskin', 'vamp'], hands: ['pair', 'twopair'], upgrades: ['runed', 'resonant'] },
+  { id: 'gutter', name: 'Gutter (low cards)', items: ['lowblow', 'scatter', 'pocket'], hands: ['pair', 'twopair', 'three'], upgrades: ['runed', 'resonant'],
+    deck: { text: '35% or more of the deck is 2s to 5s', ok: s => lowShare(s) >= 0.35 } },
 ];
 
 /** True when the run has put this family together. */

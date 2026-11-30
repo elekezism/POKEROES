@@ -324,7 +324,7 @@ export function scoreThrow(tune: Tune, s: RunState, slots: number[], preview: bo
   cards.forEach((c, i) => {
     if (!scoring.includes(c)) return;
     let times = 1;
-    if (has(s, 'lowblow') && c.r >= 2 && c.r <= 5) times++;
+    if (has(s, 'lowblow') && c.r >= 2 && c.r <= 5) times += tune.it_lowblow;
     if (has(s, 'mirror') && first) times += 2;
     if (c.enh === 'resonant') times++;
     first = false;

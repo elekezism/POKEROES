@@ -65,6 +65,7 @@ is built.
 | 3 Portrait, touch, effects, saves | Done 2026-11-30 | `production/qa/evidence/round3/` (title, select, map, fight, shop at 390x844); browser test: a run survives a reload |
 | 4 Card packs, shiny cards, build families | Done 2026-11-30 | `production/qa/bot/round-4-normal.md`: best family 25.5% (20.0% to 32.0%), all 7 families 10% to 25.5%, random 0.0%, no-plan greedy 7.5%; `production/qa/evidence/round4/` (shop with pack, pack flipping, pack open) |
 | 5 Modes, unlocks, held-out sign-off | Done 2026-11-30 | `production/qa/bot/round-5-heldout-{normal,brutal,hell}.md` (seeds 1,000,000 to 1,000,299): best family Normal 23.7%, Brutal 9.7%, Hell 1.3%; random 0.0% in every mode. `production/qa/evidence/round5/` |
+| 6 Ten build families | Done 2026-11-30 | `production/qa/bot/round-6-normal.md`: all 10 families at 5% or better on Normal (7.5% to 26.0%); `round-6-brutal.md`: best 13.0% |
 
 Round 1 notes:
 *   The rules live in `src/game/engine.ts` behind `step(tune, state, action) -> { state, events }`. The view keeps drawing its own copy of the run until a step's events have played.
@@ -80,6 +81,15 @@ Round 3 notes:
 *   **Transitions:** every screen change plays a dithered wipe. Throws, hits, kills, level-ups and boss intros keep their effects from earlier rounds.
 *   **Saves:** the run is saved after every step in `rb.run`, and the title offers Continue. A save from a different version is set aside with a message. The game asks the browser to keep its storage (`navigator.storage.persist()`), and the title suggests adding it to the Home Screen when it isn't installed.
 *   **Not done:** the service worker still updates itself on its own. With saves after every step, a reload resumes the run, so no update prompt was added. Packs, shiny cards and the build families are round 4.
+
+Round 6 notes:
+*   **Three new families:** Aces High (Ace Charm, Scattershot, Whetstone), Thornwall (Thorn Mail, Grudge Stone, Last Breath, Iron Skin, Vampire Fang) and Gutter (Low Blow, Scattershot, Extra Pocket, with 35% of the deck at 2 to 5).
+*   **Buffs that made them viable:**
+    *   Low Blow now scores 2s to 5s three times. Its new tuning value is `it_lowblow`.
+    *   Grudge Stone: +3 Mult per hit.
+    *   Thorn Mail: 30 x map number.
+    *   Last Breath now starts below 40% HP.
+*   **Result:** all 10 families reach 5% on Normal, which beats Goal 5's 8 of 10. On Brutal, 3 of 10 reach 5%, so Brutal favours a few strong builds.
 
 Round 5 notes:
 *   **Modes:**

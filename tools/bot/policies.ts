@@ -154,6 +154,8 @@ export function familyPolicy(f: Family): Policy {
         const cards = s.pack!.cards;
         let i = cards.findIndex(c => c.enh && f.upgrades.includes(c.enh) && (f.id !== 'tide' || c.s === suit));
         if (i < 0 && f.id === 'tide') i = cards.findIndex(c => c.s === suit);
+        if (i < 0 && f.id === 'gutter') i = cards.findIndex(c => c.r <= 5);
+        if (i < 0 && f.id === 'aces') i = cards.findIndex(c => c.r === 14);
         if (i < 0 && f.id !== 'tide') i = cards.findIndex(c => c.enh);
         return i >= 0 ? { t: 'packPick', i } : { t: 'packSkip' };
       }
@@ -173,6 +175,15 @@ export function familyPolicy(f: Family): Policy {
             if (off) return { t: 'altarRemove', cardId: off.id };
           }
           const add = A.offers.findIndex(o => o.kind === 'add' && !o.done && o.card!.s === suit && s.gold >= o.cost);
+          if (add >= 0) return { t: 'altarBuy', i: add };
+        }
+        if (f.id === 'gutter') {
+          const rm = A.offers.find(o => o.kind === 'remove');
+          if (rm && !rm.done && s.gold >= rm.cost && s.deck.length > tune.minDeck) {
+            const high = s.deck.filter(c => c.r > 5 && !c.enh).sort((a, b) => b.r - a.r)[0];
+            if (high) return { t: 'altarRemove', cardId: high.id };
+          }
+          const add = A.offers.findIndex(o => o.kind === 'add' && !o.done && o.card!.r <= 5 && s.gold >= o.cost);
           if (add >= 0) return { t: 'altarBuy', i: add };
         }
         const enh = acts.find(a => {
