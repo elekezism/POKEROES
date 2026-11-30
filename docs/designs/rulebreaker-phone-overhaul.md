@@ -70,6 +70,7 @@ is built.
 | 8 Rites | Done 2026-11-30 | `production/qa/bot/round-8-heldout-{normal,brutal,hell}.md`: best 20.3% / 9.7% / 1.0% on held-out seeds; 7 of 10 families at 5% on Normal (Hoard 4.3%, Thornwall 4.7%, Gutter 4.7%: a narrow miss of Goal 5); `production/qa/evidence/round8/` |
 | 9 Codex: item unlocks, builds discovered, best results | Done 2026-11-30 | `production/qa/evidence/round9/` (title with Codex, Codex fresh and fully unlocked); unit test: locked items never reach a shop |
 | 10 Finished builds pay off; shops steer toward the nearest build | Done 2026-11-30 | `production/qa/bot/round-10-heldout-{normal,brutal,hell}.md`: best family 26.0% / 13.7% / 2.7% against greedy 7.3% / 3.0% / 0.0%; 10 of 10 families at 5% on Normal, 8 of 10 on Brutal; rubric round 9: 41 of 70 (`production/qa/rubric-round-9.md`) |
+| 11 Rotating boss rules, no Chaos | Done 2026-11-30 | `production/qa/bot/round-11-heldout-{normal,brutal,hell}.md`: best family 18.0% / 9.3% / 3.3%, greedy 7.3% / 3.3% / 0.7%; 9 of 10 families at 5% on Normal; `production/qa/evidence/round11/` |
 
 Round 1 notes:
 *   The rules live in `src/game/engine.ts` behind `step(tune, state, action) -> { state, events }`. The view keeps drawing its own copy of the run until a step's events have played.
@@ -85,6 +86,14 @@ Round 3 notes:
 *   **Transitions:** every screen change plays a dithered wipe. Throws, hits, kills, level-ups and boss intros keep their effects from earlier rounds.
 *   **Saves:** the run is saved after every step in `rb.run`, and the title offers Continue. A save from a different version is set aside with a message. The game asks the browser to keep its storage (`navigator.storage.persist()`), and the title suggests adding it to the Home Screen when it isn't installed.
 *   **Not done:** the service worker still updates itself on its own. With saves after every step, a reload resumes the run, so no update prompt was added. Packs, shiny cards and the build families are round 4.
+
+Round 11 notes (the round 9 rubric's third change):
+*   **Boss variants:** each boss has three rule sets, and a map draws one when it is made. The map header shows them from the start.
+*   **The Wyrm:** it no longer takes Chaos (a new rule every turn) or a hidden random rule. Each of its sets has three readable rules.
+*   **The ramp:** deaths now spread across the three bosses instead of piling up at the Wyrm. The greedy bot clears map 1 in 88% of runs, near the rubric's 90% target.
+    *   For most families, no single boss causes more than about half the deaths.
+    *   Fang Pack still dies mostly to the Wyrm.
+*   **Not done:** turn timing on a real phone, which needs a person playing.
 
 Round 10 notes (the round 9 rubric's first change; it scored 41 of 70, Balatro 60):
 *   **Build payoff:** once a family is put together, its hands get x1.5 Mult for the rest of the run, or x2 with 3 or more of its key items. It shows as a scoring step ("Fang Pack build x1.5 Mult").

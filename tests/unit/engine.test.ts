@@ -198,3 +198,16 @@ describe('Codex locks', () => {
     expect(seen.size).toBeGreaterThan(10);
   });
 });
+
+describe('boss variants', () => {
+  it('draws each map\'s boss rules from its three sets, and runs differ', async () => {
+    const { BOSS_VARIANTS, MAPS } = await import('../../src/game/data');
+    const sets = new Set<string>();
+    for (let seed = 0; seed < 30; seed++) {
+      const r = newRun(tune, seed, 'knight').map.bossRules!;
+      expect(BOSS_VARIANTS[MAPS[0].boss].map(v => v.join())).toContain(r.join());
+      sets.add(r.join());
+    }
+    expect(sets.size).toBe(3);
+  });
+});

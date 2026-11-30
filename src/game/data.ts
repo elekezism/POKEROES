@@ -53,6 +53,16 @@ export const HEROES: HeroData[] = [
 export type RuleId = 'deadSuit' | 'thorns' | 'leech' | 'armor' | 'faceless' | 'fog' | 'cramped' | 'clumsy'
   | 'spite' | 'weary' | 'greedy' | 'noRepeat' | 'chaos';
 
+/**
+ * Each boss's three rule sets (round 11). A map draws one when it is made, so the map shows its
+ * boss's rules from the start and runs differ. Every rule is readable in advance: no Chaos.
+ */
+export const BOSS_VARIANTS: Record<string, RuleId[][]> = {
+  warden: [['armor', 'fog'], ['thorns', 'cramped'], ['deadSuit', 'clumsy']],
+  matron: [['noRepeat', 'leech'], ['faceless', 'spite'], ['greedy', 'thorns']],
+  wyrm: [['spite', 'weary', 'fog'], ['noRepeat', 'armor', 'cramped'], ['greedy', 'leech', 'faceless']],
+};
+
 /** Rules by how hard they bite. */
 export const POOL_MILD: RuleId[] = ['deadSuit', 'thorns', 'leech', 'armor'];
 export const POOL_MED: RuleId[] = ['faceless', 'fog', 'cramped', 'clumsy', 'spite'];

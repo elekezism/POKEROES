@@ -2,7 +2,7 @@
 // The view sends an Action; step() returns the new state and the events that happened, and the
 // view plays those events as effects. The bot calls the same step() with no view at all.
 // Design: docs/designs/rulebreaker-phone-overhaul.md (round 1, the split).
-import { BOSS_RULES, HEROES, ITEM_IDS, ITEM_RARITY, LEVELABLE, MAPS, PACK_UPGRADES, POOL_HARSH, POOL_MED, POOL_MILD, SUITS, UPGRADES, RITES, COMMON_RITES } from './data';
+import { BOSS_RULES, BOSS_VARIANTS, HEROES, ITEM_IDS, ITEM_RARITY, LEVELABLE, MAPS, PACK_UPGRADES, POOL_HARSH, POOL_MED, POOL_MILD, SUITS, UPGRADES, RITES, COMMON_RITES } from './data';
 import { FAMILIES, assembled } from './families';
 import type { HeroId, RuleId } from './data';
 import { cardPts, evaluate, handMult, handPts, HAND_IDS, isFace } from './hands';
@@ -54,7 +54,7 @@ export interface RunState {
   counters: Record<string, number>;
   levels: Record<HandId, number>;
   mapIndex: number;
-  map: { rows: number; nodes: MapNode[] };
+  map: { rows: number; nodes: MapNode[]; /** The boss's rules on this map, drawn when the map is made. */ bossRules?: RuleId[] };
   nodeId: number | null;
   screen: Screen;
   fight: Fight | null;
@@ -242,7 +242,8 @@ function genMap(tune: Tune, s: RunState): RunState['map'] {
     });
   }
   byRow[rows - 1].forEach(a => a.next.push(boss.id));
-  return { rows, nodes };
+  const bossRules = pick(s.streams, 'map', BOSS_VARIANTS[MAPS[s.mapIndex].boss]).slice();
+  return { bossRules, rows, nodes };
 }
 
 // ---- Monsters ----------------------------------------------------------------------------
@@ -259,8 +260,7 @@ function makeMonster(tune: Tune, s: RunState, node: MapNode): Monster {
   let kind: string, rules: Rule[];
   if (node.type === 'boss') {
     kind = M.boss;
-    rules = BOSS_RULES[kind].map(id => makeRule(tune, s, id));
-    if (kind === 'wyrm') rules.push(makeRule(tune, s, pick(s.streams, 'combat', POOL_MED.concat(POOL_HARSH).filter(x => x !== 'spite'))));
+    rules = (s.map.bossRules ?? BOSS_RULES[kind]).map(id => makeRule(tune, s, id));
   } else if (node.type === 'elite') {
     kind = pick(s.streams, 'combat', M.elites);
     rules = [makeRule(tune, s, pick(s.streams, 'combat', POOL_MED.concat(POOL_HARSH))), makeRule(tune, s, pick(s.streams, 'combat', POOL_MILD))];

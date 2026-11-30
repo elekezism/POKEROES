@@ -1458,9 +1458,9 @@ function drawMap() {
   text(`${state.hero.ability}: ${state.hero.desc()}`, 76, 36, 8, '#d8c0e8', 'left', true, false);
   dtext(MAPS[state.mapIndex].name, 344, 52, 11, '#ffcf70', 'right'); text(`Map ${state.mapIndex + 1} of ${tune.mapCount}`, 76, 52, 9, '#c8b498', 'left', true, false);
   panel(6, 70, 348, 490, 'rgba(26,24,32,0.82)', '#3a3440');
-  { const bk = ENGINE_MAPS[state.mapIndex].boss, rules = BOSS_RULES[bk].map(id => RULES[id].name).join(', ') + (bk === 'wyrm' ? ', +1 random rule' : '');
+  { const bk = ENGINE_MAPS[state.mapIndex].boss, bRules = (run && run.map.bossRules) || BOSS_RULES[bk], rules = bRules.map(id => RULES[id].name).join(', ');
     text(`Boss: ${FIG[bk].name} · ${rules}`, W / 2, 84, 9, '#ff9a80', 'center', true, false);
-    reg(6, 74, 348, 20, null, `The boss of this map, ${FIG[bk].name}, always has: ` + BOSS_RULES[bk].map(id => `${RULES[id].name} (${typeof RULES[id].desc === 'function' ? RULES[id].desc({ v: tune.armorBase + tune.armorPerMap * state.mapIndex, suit: 'S' }) : RULES[id].desc || ''})`).join('; ')); }
+    reg(6, 74, 348, 20, null, `The boss of this map, ${FIG[bk].name}, has: ` + bRules.map(id => `${RULES[id].name} (${typeof RULES[id].desc === 'function' ? RULES[id].desc({ v: tune.armorBase + tune.armorPerMap * state.mapIndex, suit: 'S' }) : RULES[id].desc || ''})`).join('; ')); }
   const R = reachable(); const pulse = (Math.sin(state.t * 5) + 1) / 2;
   ctx.save(); ctx.setLineDash([2, 4]); ctx.lineWidth = 2;
   M.nodes.forEach(n => n.next.forEach(id => { const b = M.nodes[id]; const lit = n.visited && (b.visited || (state.node === n));
