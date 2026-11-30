@@ -46,6 +46,8 @@ export interface RunState {
   deck: Card[];
   nextCardId: number;
   items: string[];
+  /** Items this player has not unlocked; shops and Reliquaries never offer them. */
+  locked?: string[];
   /** Rites held, cast in fights. Saves from before Rites have none. */
   rites?: string[];
   counters: Record<string, number>;
@@ -180,7 +182,7 @@ export const MODES = ['normal', 'brutal', 'hell'] as const;
 export type Mode = typeof MODES[number];
 
 /** Starts a run with a hero, from a seed, in a difficulty mode. */
-export function newRun(tune: Tune, seed: number, heroId: HeroId, mode: Mode = 'normal'): RunState {
+export function newRun(tune: Tune, seed: number, heroId: HeroId, mode: Mode = 'normal', locked: string[] = []): RunState {
   const deck: Card[] = [];
   let id = 0;
   for (const s of SUITS) for (let r = 2; r <= 14; r++) deck.push({ id: ++id, r, s, enh: null, fog: false });
@@ -189,7 +191,7 @@ export function newRun(tune: Tune, seed: number, heroId: HeroId, mode: Mode = 'n
   const s: RunState = {
     version: 2, seed, streams: makeStreams(seed), heroId, mode,
     hp: tune[`${heroId}_hp`], maxHp: tune[`${heroId}_hp`], gold: tune.startGold,
-    deck, nextCardId: id + 1, items: [], rites: [], counters: {}, levels, mapIndex: 0,
+    deck, nextCardId: id + 1, items: [], locked: locked.slice(), rites: [], counters: {}, levels, mapIndex: 0,
     map: { rows: 0, nodes: [] }, nodeId: null, screen: 'map',
     fight: null, reward: null, shop: null, pack: null, camp: null, relic: null, cache: null, altar: null,
     stats: { kills: 0, best: 0, score: 0, throws: 0, discards: 0 },
@@ -482,7 +484,7 @@ function rollHands(s: RunState, n: number): HandId[] {
 // ---- Shop and rooms ----------------------------------------------------------------------
 
 function rollItems(s: RunState, n: number, boost: number, stream: 'shop' | 'loot'): string[] {
-  const pool = ITEM_IDS.filter(id => !has(s, id));
+  const pool = ITEM_IDS.filter(id => !has(s, id) && !(s.locked ?? []).includes(id));
   const out: string[] = [];
   while (out.length < n && pool.length) {
     const roll = next(s.streams, stream) * 100 - boost * 15;

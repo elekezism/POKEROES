@@ -68,6 +68,7 @@ is built.
 | 6 Ten build families | Done 2026-11-30 | `production/qa/bot/round-6-normal.md`: all 10 families at 5% or better on Normal (7.5% to 26.0%); `round-6-brutal.md`: best 13.0% |
 | 7 Death recap, one-tap retry, boss preview, hero buffs | Done 2026-11-30 | `production/qa/bot/round-7-{normal,brutal,hell}.md`: best 25.5% / 13.0% / 2.0%, all 10 families at 5% or better on Normal; `production/qa/evidence/round7/`; rubric round 6: 38 of 70 (`production/qa/rubric-round-6.md`) |
 | 8 Rites | Done 2026-11-30 | `production/qa/bot/round-8-heldout-{normal,brutal,hell}.md`: best 20.3% / 9.7% / 1.0% on held-out seeds; 7 of 10 families at 5% on Normal (Hoard 4.3%, Thornwall 4.7%, Gutter 4.7%: a narrow miss of Goal 5); `production/qa/evidence/round8/` |
+| 9 Codex: item unlocks, builds discovered, best results | Done 2026-11-30 | `production/qa/evidence/round9/` (title with Codex, Codex fresh and fully unlocked); unit test: locked items never reach a shop |
 
 Round 1 notes:
 *   The rules live in `src/game/engine.ts` behind `step(tune, state, action) -> { state, events }`. The view keeps drawing its own copy of the run until a step's events have played.
@@ -83,6 +84,13 @@ Round 3 notes:
 *   **Transitions:** every screen change plays a dithered wipe. Throws, hits, kills, level-ups and boss intros keep their effects from earlier rounds.
 *   **Saves:** the run is saved after every step in `rb.run`, and the title offers Continue. A save from a different version is set aside with a message. The game asks the browser to keep its storage (`navigator.storage.persist()`), and the title suggests adding it to the Home Screen when it isn't installed.
 *   **Not done:** the service worker still updates itself on its own. With saves after every step, a reload resumes the run, so no update prompt was added. Packs, shiny cards and the build families are round 4.
+
+Round 9 notes (the Codex, for the rubric's lowest part, meta progression):
+*   **Locked items:** Gambler's Die, Mirror, Scattershot, Hourglass, Big Hands and Nullstone start locked.
+*   **Codex points:** each build family put together for the first time and each win is a Codex point. Each point unlocks the next item.
+*   **Build discovered:** the first time a run puts a family together, a banner names it.
+*   **The Codex screen:** opened from the title. It shows the items found (locked items show as ?), the 10 builds (unknown ones hidden until found), and each hero's best map or win in each mode.
+*   **Bots:** they play with every item unlocked, as a veteran would, so the win-rate targets are unchanged.
 
 Round 8 notes (Rites, from the round 6 rubric's third change):
 *   **Rites:** one-use charms. The shop sells one per visit for $5, and you can hold 2. In a fight, raise cards and tap a Rite (keys Q and W) to cast it on them. The changes last for the rest of the run.

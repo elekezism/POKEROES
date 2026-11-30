@@ -6,7 +6,7 @@ import '../assets/backdrop.js';
 import { CONFIG, tune } from './config';
 import { params, manual, clock, seedFrom, audioContext, install } from './hook';
 import { HAND_IDS, HAND_NAME, rankLabel, cardPts, isFace, fmt, handMult as handMultOf, handPts as handPtsOf } from './game/hands';
-import { HEROES as ENGINE_HEROES, ITEM_IDS as ENGINE_ITEM_IDS, ITEM_RARITY as ENGINE_ITEM_RARITY, SUITS as ENGINE_SUITS, MAPS as ENGINE_MAPS, BOSS_RULES } from './game/data';
+import { HEROES as ENGINE_HEROES, ITEM_IDS as ENGINE_ITEM_IDS, ITEM_RARITY as ENGINE_ITEM_RARITY, SUITS as ENGINE_SUITS, MAPS as ENGINE_MAPS, BOSS_RULES, CODEX_LOCKED } from './game/data';
 import { FAMILIES, assembled } from './game/families';
 import { newRun as engineNewRun, step as engineStep, reachable as engineReachable, scoreThrow as engineScoreThrow, heroBonus as engineHeroBonus, itemCost as engineItemCost } from './game/engine';
 import { hashSeed } from './game/rng';
@@ -612,14 +612,40 @@ function modeUnlocked(p, mode) {
 }
 function lockText(p, i) { return `Win a run with ${FIG[HEROES[i - 1].id].name} to unlock`; }
 function modeLockText(mode) { const prev = MODE_NAME[MODE_LIST[MODE_LIST.indexOf(mode) - 1]]; return `Win on ${prev} with every hero to unlock ${MODE_NAME[mode]}`; }
+// ---- The Codex (round 9): what this player has found. Each family put together for the first
+// time and each win is a Codex point; each point unlocks the next item in CODEX_LOCKED.
+function codexOf(p) { const c = p.codex || (p.codex = {}); c.items = c.items || []; c.families = c.families || []; c.best = c.best || {}; return c; }
+function codexPoints(p) { return codexOf(p).families.length + MODE_LIST.reduce((n, m) => n + winsOf(p, m).length, 0) + (p.extraWins || 0); }
+function lockedItems(p) { return UNLOCK_ALL ? [] : CODEX_LOCKED.slice(Math.min(CODEX_LOCKED.length, codexPoints(p))); }
+/** After every step: record items held and families put together; announce the first of each. */
+function checkDiscoveries() {
+  if (!run) return;
+  const p = loadProfile(), c = codexOf(p), before = lockedItems(p);
+  let changed = false;
+  run.items.forEach(id => { if (!c.items.includes(id)) { c.items.push(id); changed = true; } });
+  FAMILIES.forEach(f => { if (!c.families.includes(f.id) && assembled(f, run)) {
+    c.families.push(f.id); changed = true;
+    banner('Build discovered', f.name); sfx.win && sfx.level(); burst(W / 2, 300, 50, ['#ffe070', '#ffffff', '#c070ff'], 200, 3);
+  } });
+  if (!changed) return;
+  saveProfile(p);
+  const got = before.filter(id => !lockedItems(p).includes(id));
+  if (got.length) after(1.2, () => popup(W / 2, 330, `Unlocked: ${got.map(id => ITEM[id].name).join(', ')}`, '#ffd060', 12, 2));
+}
+/** Records how far a hero got in a mode: maps cleared, or a win. */
+function recordBest(heroId, mode, maps, won) {
+  const p = loadProfile(), c = codexOf(p), b = c.best[heroId] || (c.best[heroId] = {});
+  const v = won ? 99 : maps; if ((b[mode] ?? -1) < v) b[mode] = v; saveProfile(p);
+}
 /** Records a win and returns what it unlocked, as names. */
 function recordWin(heroId, mode) {
-  const p = loadProfile(), before = { heroes: HEROES.map((_, i) => heroUnlocked(p, i)), modes: MODE_LIST.map(m => modeUnlocked(p, m)) };
+  const p = loadProfile(), before = { heroes: HEROES.map((_, i) => heroUnlocked(p, i)), modes: MODE_LIST.map(m => modeUnlocked(p, m)), items: lockedItems(p) };
   p.wins = p.wins || {}; p.wins[mode] = winsOf(p, mode).includes(heroId) ? winsOf(p, mode) : winsOf(p, mode).concat(heroId);
   saveProfile(p);
   const got = [];
   HEROES.forEach((h, i) => { if (!before.heroes[i] && heroUnlocked(p, i)) got.push(FIG[h.id].name); });
   MODE_LIST.forEach((m, i) => { if (!before.modes[i] && modeUnlocked(p, m)) got.push(`${MODE_NAME[m]} mode`); });
+  before.items.filter(id => !lockedItems(p).includes(id)).forEach(id => got.push(ITEM[id].name));
   return got;
 }
 function saveProfile(p) { try { localStorage.setItem(PROFILE_KEY, JSON.stringify(p)); } catch { /* private mode: runs still play */ } }
@@ -635,7 +661,7 @@ function startRun(hi) {
   if (!heroUnlocked(p, hi)) { state.msg = { s: lockText(p, hi), t: 2 }; sfx.click(); return; }
   const mode = modeUnlocked(p, state.modeSel || 'normal') ? state.modeSel || 'normal' : 'normal';
   p.lastMode = mode; saveProfile(p);
-  run = engineNewRun(tune, nextRunSeed(), h.id, mode);
+  run = engineNewRun(tune, nextRunSeed(), h.id, mode, lockedItems(p));
   state.mode = 'map'; state.fight = null; state.tut = true;
   sync();
   banner(MAPS[0].name, (run.mode !== 'normal' ? MODE_NAME[run.mode] + ' · ' : '') + 'Map 1 of ' + tune.mapCount + ': choose a room');
@@ -727,6 +753,7 @@ function act(action) {
   run = res.state;
   saveRun();
   play(res.events);
+  checkDiscoveries();
 }
 function hurtVisual(d, why = '') {
   state.hurt = 0.3; shake(4 + d / 4); sfx.hurt();
@@ -890,9 +917,10 @@ function altarBuy(i) {
   act({ t: 'altarBuy', i });
 }
 function altarRemove(c) { if (state.altar) state.altar.picking = false; act({ t: 'altarRemove', cardId: c.id }); }
-function die() { state.recap = deathRecap(); state.lastRunMode = (run && run.mode) || 'normal'; state.gained = `${HEROES_NAME()} fell in ${MAPS[state.mapIndex].name}`; scene = 'over'; sfx.lose(); events.push({ type: 'over' }); }
+function die() { if (run) recordBest(run.heroId, run.mode || 'normal', run.mapIndex, false); state.recap = deathRecap(); state.lastRunMode = (run && run.mode) || 'normal'; state.gained = `${HEROES_NAME()} fell in ${MAPS[state.mapIndex].name}`; scene = 'over'; sfx.lose(); events.push({ type: 'over' }); }
 function win() {
   state.lastRunMode = (run && run.mode) || 'normal'; state.recap = null;
+  if (run) recordBest(run.heroId, run.mode || 'normal', tune.mapCount, true);
   const got = run ? recordWin(run.heroId, run.mode || 'normal') : [];
   state.unlocked = got;
   state.gained = `${FIG.wyrm.name} is slain on ${MODE_NAME[(run && run.mode) || 'normal']}.` + (got.length ? ` Unlocked: ${got.join(', ')}.` : ' The dungeon is yours.'); scene = 'results'; sfx.win(); events.push({ type: 'win' }); }
@@ -1142,6 +1170,7 @@ function navKeys(count) {
   if (pressed('ArrowRight') || pressed('ArrowDown')) { state.sel = (state.sel + 1) % count; sfx.click(); }
   if (pressed('ArrowLeft') || pressed('ArrowUp')) { state.sel = (state.sel + count - 1) % count; sfx.click(); }
 }
+function toCodex() { scene = 'codex'; sfx.click(); transition(); }
 function toSelect() { scene = 'select'; state.sel = 0; sfx.click(); transition(); }
 const scenes = {
   figures: {
@@ -1160,6 +1189,7 @@ const scenes = {
       if (vr() < 0.3) state.parts.push({ x: 20 + vr() * 320, y: 642, vx: (vr() - 0.5) * 10, vy: -20 - vr() * 30, t: 0, life: 6, c: vr() < 0.5 ? '#ff8a30' : '#ffd050', s: 2 });
       if (pressed('KeyC') && state.canContinue) continueRun();
       else if (pressed('Enter') || pressed('Space')) toSelect();
+      else if (pressed('KeyX')) toCodex();
     },
     draw() {
       backdrop(state.t, 0.45);
@@ -1173,8 +1203,41 @@ const scenes = {
       state.canContinue = !!(state.canContinueChecked ? state.canContinue : (state.canContinueChecked = true, (() => { try { return !!localStorage.getItem(RUN_KEY); } catch { return false; } })()));
       if (state.canContinue) button(70, 440, 220, 38, 'Continue run', continueRun, { size: 14, key: 'C', col: '#c4562a' });
       button(70, state.canContinue ? 490 : 450, 220, 38, state.canContinue ? 'New run' : 'Begin', toSelect, { size: 14, key: 'Enter', col: state.canContinue ? '#5a2e2a' : '#c4562a' });
-      if (!standalone()) para('Add this game to your Home Screen to play offline and keep your saves.', W / 2, 560, 300, 9, '#8a7a6a', 12, 'center');
+      button(100, state.canContinue ? 536 : 496, 160, 30, 'Codex', toCodex, { size: 12, key: 'X', col: '#2a3a5a', tip: 'Items, builds and best results you have found' });
+      if (!standalone()) para('Add this game to your Home Screen to play offline and keep your saves.', W / 2, 584, 300, 9, '#8a7a6a', 12, 'center');
       if (state.msg) { panel(20, 600, 320, 24, 'rgba(60,14,14,0.95)', '#c04030'); text(state.msg.s, W / 2, 612, 9, '#ffe0d0'); }
+    },
+  },
+  codex: {
+    update(dt) { state.t += dt; if (pressed('Escape') || pressed('Enter') || pressed('KeyX')) { scene = 'title'; transition(); } },
+    draw() {
+      backdrop(state.t, 0.7);
+      const p = loadProfile(), c = codexOf(p), locked = lockedItems(p), pts = codexPoints(p);
+      dtext('Codex', W / 2, 22, 20, '#ffcf70');
+      const nextId = locked[0];
+      para(nextId ? `${pts} Codex point${pts === 1 ? '' : 's'}. Next unlock: ${ITEM[nextId].name}. Put a new build together or win a run.` : `${pts} Codex points. Every item is unlocked.`, W / 2, 42, 330, 9, '#e0d0b8', 12, 'center');
+      // Items: found ones in colour, unfound ones dark, locked ones marked
+      text(`Items found ${c.items.length} of ${ENGINE_ITEM_IDS.length}`, 12, 76, 10, '#ffe0a0', 'left');
+      ENGINE_ITEM_IDS.forEach((id, i) => { const x = 12 + (i % 9) * 38, y = 86 + Math.floor(i / 9) * 38, d = ITEM[id];
+        const found = c.items.includes(id), isLocked = locked.includes(id);
+        rect(x, y, 34, 34, '#0a060c'); rect(x + 2, y + 2, 30, 30, found ? '#22181e' : '#120c14');
+        if (isLocked) { text('?', x + 17, y + 18, 14, '#5a4a5a'); reg(x, y, 34, 34, null, `Locked. It unlocks at ${CODEX_LOCKED.indexOf(id) + 1} Codex points.`); }
+        else { ctx.save(); if (!found) ctx.globalAlpha = 0.25; rect(x + 2, y + 2, 30, 2, RAR_COL[d.rar]); drawItemIcon({ id }, x + 5, y + 5); ctx.restore();
+          reg(x, y, 34, 34, null, found ? `${d.name} (${RAR[d.rar]}): ${d.desc()}` : `${d.name}: not found yet. ${d.desc()}`); } });
+      // Build families
+      let y = 86 + Math.ceil(ENGINE_ITEM_IDS.length / 9) * 38 + 14;
+      text(`Builds discovered ${c.families.length} of ${FAMILIES.length}`, 12, y, 10, '#ffe0a0', 'left'); y += 14;
+      FAMILIES.forEach((f, i) => { const x = 12 + (i % 2) * 172, yy = y + Math.floor(i / 2) * 18, got = c.families.includes(f.id);
+        text(got ? f.name : '? ? ?', x + 14, yy + 6, 9, got ? '#c8f0c0' : '#6a6070', 'left', true, false); rect(x, yy + 1, 8, 8, got ? '#5ac85a' : '#2a2230');
+        reg(x, yy - 4, 168, 18, null, got ? `${f.name}. Key items: ${f.items.map(id => ITEM[id].name).join(', ')}${f.deck ? `. Deck: ${f.deck.text}` : ''}` : 'Put this build together in a run to reveal it. Each new build is a Codex point.'); });
+      y += Math.ceil(FAMILIES.length / 2) * 18 + 12;
+      // Best result per hero and mode
+      text('Best results', 12, y, 10, '#ffe0a0', 'left'); y += 14;
+      HEROES.forEach((h, i) => { const b = c.best[h.id] || {}, yy = y + i * 17;
+        text(FIG[h.id].name, 12, yy + 6, 9, '#e0d4c0', 'left', true, false);
+        MODE_LIST.forEach((m, k) => { const v = b[m]; text(v === undefined ? '-' : v >= 99 ? 'Won' : `Map ${v + 1}`, 150 + k * 70, yy + 6, 9, v >= 99 ? '#ffd060' : v === undefined ? '#5a5060' : '#c8b498', 'center', true, false); }); });
+      MODE_LIST.forEach((m, k) => text(MODE_NAME[m], 150 + k * 70, y - 8, 8, '#a89880', 'center', true, false));
+      button(70, 600, 220, 32, 'Back', () => { scene = 'title'; transition(); }, { key: 'Esc', size: 12, col: '#4a3038' });
     },
   },
   select: {

@@ -184,3 +184,16 @@ describe('Rites', () => {
     expect(r.events.some(e => e.t === 'msg')).toBe(true);
   });
 });
+
+describe('Codex locks', () => {
+  it('never offers a locked item in a shop, however often it rerolls', () => {
+    const locked = ['die', 'mirror', 'scatter', 'hourglass', 'bighands', 'nullstone'];
+    let s = newRun(tune, 5, 'knight', 'normal', locked);
+    s = { ...s, screen: 'shop', gold: 10_000,
+      shop: { offers: [null, null, null], reroll: 0, heal: tune.healCost, nextMap: false, pack: { cost: tune.packCost, sold: true } } };
+    const seen = new Set<string>();
+    for (let i = 0; i < 60; i++) { s = step(tune, s, { t: 'reroll' }).state; s.shop!.offers.forEach(id => id && seen.add(id)); }
+    expect(locked.some(id => seen.has(id))).toBe(false);
+    expect(seen.size).toBeGreaterThan(10);
+  });
+});
