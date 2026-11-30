@@ -1,0 +1,1340 @@
+===== Page 1 =====
+Roguelite Mechanics Reference
+Balatro, Doomdepths and Doomfields: every system, rule and number found
+What this is. A study of the mechanics of three roguelites, written as a design reference. Part 1 covers Balatro
+(LocalThunk, 2024), a poker-hand deckbuilder. Part 2 covers Doomdepths (KJGames, 2023), a turn-based
+dungeon roguelite. Part 3 covers Doomfields (KJGames, 2024 mobile, 2025 Steam), an autobattler built around a
+five-hero team. Part 4 compares them.
+How reliable it is. The three parts are not equally solid, and each says where its information comes from.
+-
+Balatro is documented in depth from knowledge of the 1.0.1 release. It was not re-checked against a live
+source for this document, so treat individual numbers as very likely but not guaranteed, and check the official
+wiki before you rely on one.
+-
+Doomdepths and Doomfields are small mobile-first games. Their fan wikis could not be read (both returned
+an access error), and there are no Steam guides. Everything here comes from the developer's store
+descriptions and patch notes, plus a few player reviews, which are marked as unverified. Some systems are
+known to exist but not how they work, and those are listed as gaps.
+Compiled 30 November 2026.
+
+===== Page 2 =====
+Roguelite Mechanics Reference
+2
+Part 1. Balatro
+Balatro is a single-player roguelike deckbuilder. You never play poker against anyone. Each round sets a score
+target, you reach it by playing poker hands from a 52-card deck, and between rounds you buy Jokers and cards
+that change how hands score. The whole game is about building scoring combinations that grow faster than the
+targets.
+1.1 Run structure
+-
+A run is 8 Antes. Winning Ante 8 wins the run. After that you can continue in Endless mode until you lose.
+-
+Each Ante has three Blinds in order: Small Blind, Big Blind, Boss Blind.
+-
+Each Blind has a score target. Beat it within your hands and you're paid and sent to the shop. Fall short and
+the run ends.
+-
+You can skip the Small Blind or the Big Blind (never the Boss). Skipping gives you a Tag (1.10) but you lose
+that Blind's payout and its shop visit.
+-
+The Boss Blind for the coming Ante is shown in advance, so you can plan around it.
+Ante
+Base target (White Stake)
+Small (x1)
+Big (x1.5)
+Boss (x2, usually)
+1
+300
+300
+450
+600
+2
+800
+800
+1,200
+1,600
+3
+2,000
+2,000
+3,000
+4,000
+4
+5,000
+5,000
+7,500
+10,000
+5
+11,000
+11,000
+16,500
+22,000
+6
+20,000
+20,000
+30,000
+40,000
+7
+35,000
+35,000
+52,500
+70,000
+8
+50,000
+50,000
+75,000
+100,000
+Higher Stakes (Green and Purple) raise this curve. In Endless mode the targets grow very fast, which is what
+eventually ends every run.
+Blind payouts: Small $3, Big $4, Boss $5 (the Boss pays more on later finisher Blinds). At Red Stake and above
+the Small Blind pays nothing.
+1.2 A round: hands, discards, hand size
+-
+Default: 8 cards in hand, 4 hands and 3 discards per Blind.
+-
+Play: select 1 to 5 cards and play them. They are judged as the best poker hand they form, scored, and then
+discarded. You draw back up to hand size.
+-
+Discard: select 1 to 5 cards, throw them away, draw replacements. This uses a discard, not a hand.
+-
+Your deck is shuffled at the start of each Blind. Cards played or discarded don't come back until the next Blind.
+-
+The Blind ends as soon as your total score reaches the target, even with hands left. Unused hands pay $1
+each.
+-
+Cards can be sorted by rank or suit and reordered by dragging. Order matters, because cards score left to
+right.
+1.3 Scoring: Chips x Mult
+Every played hand scores Chips x Mult, worked out in this order:
+-
+1. Hand type. The poker hand sets base Chips and Mult (table below), raised by that hand's level.
+-
+2. Scoring cards, left to right. Only the cards that form the hand score (a Pair scores 2 cards; the other 3
+played cards do nothing unless you own Splash). Each scoring card adds its rank as Chips: 2 to 10 at face
+
+===== Page 3 =====
+Roguelite Mechanics Reference
+3
+value, J/Q/K 10, Ace 11. Then its enhancement, edition and seal trigger, then any Joker that reacts to that
+card. Retriggers run the whole card again.
+-
+3. Cards held in hand, left to right. Effects from unplayed cards trigger here (Steel cards, Baron, Shoot the
+Moon, Raised Fist and others).
+-
+4. Jokers, left to right. Each Joker's main effect applies: Joker editions first, then the Joker's ability.
+-
+5. Final score = Chips x Mult, added to your round total.
+There are three kinds of bonus: +Chips, +Mult (adds to Mult) and xMult (multiplies Mult). Because everything is
+applied left to right, put +Mult before xMult. Example: base Mult 4, then +10 then x3 gives 42. Applied the other
+way round, x3 then +10, it gives 22.
+Poker hand
+Base Chips x Mult
+Per level (Planet)
+Planet card
+High Card
+5 x 1
++10 / +1
+Pluto
+Pair
+10 x 2
++15 / +1
+Mercury
+Two Pair
+20 x 2
++20 / +1
+Uranus
+Three of a Kind
+30 x 3
++20 / +2
+Venus
+Straight
+30 x 4
++30 / +3
+Saturn
+Flush
+35 x 4
++15 / +2
+Jupiter
+Full House
+40 x 4
++25 / +2
+Earth
+Four of a Kind
+60 x 7
++30 / +3
+Mars
+Straight Flush
+100 x 8
++40 / +4
+Neptune
+Five of a Kind*
+120 x 12
++35 / +3
+Planet X
+Flush House*
+140 x 14
++40 / +4
+Ceres
+Flush Five*
+160 x 16
++50 / +3
+Eris
+* Secret hands. They need duplicate cards (from Cryptid, DNA, Death and so on) and stay hidden until you first
+play one. A Royal Flush is just a Straight Flush. A-2-3-4-5 counts as a Straight; Straights don't wrap around past
+the Ace.
+1.4 Money and interest
+-
+Income: the Blind payout, $1 per unused hand, money from Jokers, Gold cards and seals, Tags, and selling
+cards.
+-
+Interest: at the end of each round you earn $1 for every $5 held, up to $5 (reached at $25). The Seed Money
+voucher raises the cap to $10, and Money Tree raises it to $20.
+-
+Selling: any Joker or consumable sells for about half its buy price, rounded down (minimum $1).
+-
+The main tension: spend now to get stronger, or save $25 to collect maximum interest every round.
+1.5 The shop
+-
+Shows up after every Blind you beat. It has 2 card slots (Jokers, Tarots, Planets, sometimes playing cards or
+Spectrals), 2 Booster Packs and 1 Voucher.
+-
+Reroll refreshes the card slots only. It costs $5, then $1 more each time; the price resets every shop.
+-
+Booster Packs and the Voucher are not rerolled. The Voucher changes only when you buy it or after a Boss.
+-
+Rarity weights for Jokers in the shop: about 70% Common, 25% Uncommon, 5% Rare. Legendaries only come
+from The Soul.
+Booster Pack
+Contents
+Sizes
+Arcana
+Tarot cards (Spectrals possible with Omen Globe); used
+immediately on your hand
+Normal: pick 1 of 3. Jumbo: 1 of 5.
+Mega: 2 of 5
+Celestial
+Planet cards
+same
+
+===== Page 4 =====
+Roguelite Mechanics Reference
+4
+Booster Pack
+Contents
+Sizes
+Spectral
+Spectral cards
+Normal 1 of 2, Jumbo 1 of 4, Mega 2 of
+4
+Standard
+Playing cards, often with enhancements, editions or seals;
+added to deck
+Normal 1 of 3, Jumbo 1 of 5, Mega 2 of
+5
+Buffoon
+Jokers
+Normal 1 of 2, Jumbo 1 of 4, Mega 2 of
+4
+1.6 Jokers
+-
+5 Joker slots by default. Jokers are passive rules that apply every hand. They are the main source of a build's
+power.
+-
+Rarities: Common, Uncommon, Rare, Legendary. There are 150 Jokers; the full list is in Appendix A.
+-
+Order matters: Jokers trigger left to right, and Blueprint and Brainstorm copy by position.
+-
+Joker stickers (from higher Stakes): Eternal means it can't be sold or destroyed; Perishable means it's
+debuffed after 5 rounds; Rental means it costs $1 to buy but $3 per round to keep.
+-
+A debuffed card or Joker does nothing until the debuff ends.
+1.7 Changing playing cards
+Your deck starts as a standard 52 cards. You get stronger by changing those cards: adding, removing, changing
+suit or rank, and adding modifiers. A card can have one enhancement, one edition and one seal at the same time.
+Enhancement
+Effect
+Bonus
++30 Chips when scored
+Mult
++4 Mult when scored
+Wild
+Counts as every suit
+Glass
+x2 Mult when scored; 1 in 4 chance to break (destroyed)
+Steel
+x1.5 Mult while held in hand
+Stone
++50 Chips; no rank or suit; always scores
+Gold
+$3 if held in hand at end of round
+Lucky
+1 in 5 chance for +20 Mult; 1 in 15 chance for $20
+Edition
+On a playing card
+On a Joker
+Foil
++50 Chips
++50 Chips
+Holographic
++10 Mult
++10 Mult
+Polychrome
+x1.5 Mult
+x1.5 Mult
+Negative
+(not on playing cards normally)
++1 Joker slot. On a consumable: +1 consumable slot
+Seal
+Effect
+Gold
+$3 when this card is scored
+Red
+Retriggers this card once
+Blue
+If held in hand at end of round, creates the Planet for the final hand played
+Purple
+Creates a Tarot when discarded
+1.8 Consumables
+You have 2 consumable slots. Consumables are bought in the shop or picked from packs and used whenever
+you choose.
+
+===== Page 5 =====
+Roguelite Mechanics Reference
+5
+Planet cards (12) raise one poker hand by one level (table 1.3). The Black Hole Spectral raises every hand at
+once.
+Tarot cards (22):
+Tarot
+Effect
+The Fool
+Creates a copy of the last Tarot or Planet used (not The Fool)
+The Magician
+Up to 2 cards become Lucky
+The High Priestess
+Creates up to 2 random Planets
+The Empress
+Up to 2 cards become Mult
+The Emperor
+Creates up to 2 random Tarots
+The Hierophant
+Up to 2 cards become Bonus
+The Lovers
+1 card becomes Wild
+The Chariot
+1 card becomes Steel
+Justice
+1 card becomes Glass
+The Hermit
+Doubles your money (max +$20)
+The Wheel of Fortune
+1 in 4 chance to add Foil, Holo or Polychrome to a random Joker
+Strength
+Raises rank of up to 2 cards by 1
+The Hanged Man
+Destroys up to 2 cards
+Death
+Select 2 cards: the left one becomes a copy of the right one
+Temperance
+Gives the total sell value of your Jokers (max $50)
+The Devil
+1 card becomes Gold
+The Tower
+1 card becomes Stone
+The Star / Moon / Sun / World
+Up to 3 cards become Diamonds / Clubs / Hearts / Spades
+Judgement
+Creates a random Joker (needs a free slot)
+Spectral cards (18) are rare and strong, and most have a cost:
+Spectral
+Effect
+Familiar
+Destroy 1 random card in hand; add 3 random enhanced face cards
+Grim
+Destroy 1 random card; add 2 random enhanced Aces
+Incantation
+Destroy 1 random card; add 4 random enhanced number cards
+Talisman
+Add a Gold seal to 1 card
+Aura
+Add Foil, Holo or Polychrome to 1 card
+Wraith
+Create a random Rare Joker; money set to $0
+Sigil
+All cards in hand become one random suit
+Ouija
+All cards in hand become one random rank; -1 hand size
+Ectoplasm
+Add Negative to a random Joker; -1 hand size
+Immolate
+Destroy 5 random cards in hand; gain $20
+Ankh
+Copy a random Joker; destroy all others
+Deja Vu
+Add a Red seal to 1 card
+Hex
+Add Polychrome to a random Joker; destroy all others
+Trance
+Add a Blue seal to 1 card
+Medium
+Add a Purple seal to 1 card
+Cryptid
+Create 2 copies of 1 selected card
+The Soul
+Create a Legendary Joker (very rare)
+Black Hole
+Upgrade every poker hand by 1 level (very rare)
+
+===== Page 6 =====
+Roguelite Mechanics Reference
+6
+1.9 Boss Blinds
+Each Boss Blind adds a rule against you, picked from a pool by Ante. They're designed to break any one build.
+Ante 8 uses a finisher Boss with a harsher rule.
+Boss
+Rule
+The Hook
+Discards 2 random cards from hand after every hand played
+The Ox
+Playing your most-played hand sets money to $0
+The House
+First hand is dealt face down
+The Wall
+Extra large target (x4)
+The Wheel
+1 in 7 cards drawn face down
+The Arm
+Lowers the level of the hand you play
+The Club / Goad / Window / Head
+All Clubs / Spades / Diamonds / Hearts debuffed
+The Fish
+Cards drawn face down after each hand
+The Psychic
+Must play exactly 5 cards
+The Water
+Start with 0 discards
+The Manacle
+-1 hand size
+The Eye
+No hand type can be repeated
+The Mouth
+Only one hand type allowed
+The Plant
+All face cards debuffed
+The Serpent
+After each play or discard, always draw exactly 3 cards
+The Pillar
+Cards played earlier this Ante are debuffed
+The Needle
+Only 1 hand (target x1)
+The Tooth
+Lose $1 per card played
+The Flint
+Base Chips and Mult are halved
+The Mark
+All face cards drawn face down
+Amber Acorn (finisher)
+Flips all Jokers face down and shuffles them
+Verdant Leaf (finisher)
+All cards debuffed until 1 Joker is sold
+Violet Vessel (finisher)
+Very large target (x6)
+Crimson Heart (finisher)
+One random Joker disabled each hand
+Cerulean Bell (finisher)
+One card is always forced to be selected
+1.10 Skip Tags
+Tag
+Reward
+Uncommon / Rare Tag
+Next shop has a free Uncommon / Rare Joker
+Foil / Holographic / Polychrome / Negative Tag
+Next base-edition shop Joker gets that edition for free
+Investment Tag
+$25 after beating the next Boss
+Voucher Tag
+Adds a Voucher to the next shop
+Boss Tag
+Rerolls the Boss Blind
+Standard / Charm / Meteor / Buffoon / Ethereal
+Tag
+Free Mega Standard / Mega Arcana / Mega Celestial / Mega Buffoon /
+Spectral pack
+Handy Tag
+$1 per hand played this run
+Garbage Tag
+$1 per unused discard this run
+Coupon Tag
+Next shop's cards and packs are free
+
+===== Page 7 =====
+Roguelite Mechanics Reference
+7
+Tag
+Reward
+Double Tag
+Copies the next Tag you take
+Juggle Tag
++3 hand size next round
+D6 Tag
+Rerolls in the next shop start at $0
+Top-up Tag
+Up to 2 Common Jokers
+Speed Tag
+$5 per Blind skipped this run
+Orbital Tag
+Upgrades one poker hand by 3 levels
+Economy Tag
+Doubles your money (max +$40)
+1.11 Vouchers
+Vouchers are permanent upgrades for the rest of the run. There are 16 pairs; the upgraded version only appears
+once you own the base one.
+Base
+Upgrade
+Effect
+Overstock
+Overstock Plus
++1 shop card slot each
+Clearance Sale
+Liquidation
+25% / 50% off everything
+Hone
+Glow Up
+Editions appear 2x / 4x more often
+Reroll Surplus
+Reroll Glut
+Rerolls cost $2 less each
+Crystal Ball
+Omen Globe
++1 consumable slot / Spectrals can appear in Arcana packs
+Telescope
+Observatory
+Celestial packs always contain your most-played hand's Planet / Planets
+held give x1.5 Mult to their hand
+Grabber
+Nacho Tong
++1 hand each
+Wasteful
+Recyclomancy
++1 discard each
+Tarot Merchant
+Tarot Tycoon
+Tarots appear more often in shop
+Planet Merchant
+Planet Tycoon
+Planets appear more often
+Seed Money
+Money Tree
+Interest cap $10 / $20
+Blank
+Antimatter
+Nothing (unlock step) / +1 Joker slot
+Magic Trick
+Illusion
+Playing cards in the shop / they can carry modifiers
+Hieroglyph
+Petroglyph
+-1 Ante, and -1 hand / -1 discard
+Director's Cut
+Retcon
+Reroll the Boss once per Ante / unlimited, $10 each
+Paint Brush
+Palette
++1 hand size each
+1.12 Decks and Stakes
+Deck
+Starting rule
+Red
++1 discard
+Blue
++1 hand
+Yellow
++$10 at start
+Green
+No interest; $2 per unused hand and $1 per unused discard
+Black
++1 Joker slot, -1 hand
+Magic
+Crystal Ball voucher and 2 copies of The Fool
+Nebula
+Telescope voucher, -1 consumable slot
+Ghost
+Spectrals appear in the shop; starts with Hex
+Abandoned
+No face cards
+Checkered
+26 Spades and 26 Hearts
+
+===== Page 8 =====
+Roguelite Mechanics Reference
+8
+Deck
+Starting rule
+Zodiac
+Tarot Merchant, Planet Merchant and Overstock vouchers
+Painted
++2 hand size, -1 Joker slot
+Anaglyph
+A Double Tag after every Boss
+Plasma
+Chips and Mult are averaged before multiplying; targets x2
+Erratic
+All ranks and suits randomized
+Stakes are difficulty levels that stack: each one keeps every rule of the ones below it. White (base), Red (Small
+Blind pays nothing), Green (targets grow faster), Black (Eternal Jokers in shop), Blue (-1 discard), Purple (targets
+grow faster again), Orange (Perishable Jokers), Gold (Rental Jokers). Beating a Stake with a deck unlocks the
+next Stake for that deck.
+1.13 Meta progression
+-
+There's no permanent power. What carries over between runs is unlocks: Jokers, decks, vouchers and Stakes,
+each with an unlock condition (for example, win with a certain deck, or reach some score).
+-
+The Collection tracks everything you've found. Challenges are fixed runs with special rules. A seed lets you
+replay a specific run.
+1.14 Design takeaways
+-
+Familiar rules, a lot of depth. Everyone knows poker hands, so new players get started quickly. The depth
+comes from what the Jokers do to scoring.
+-
+Targets grow exponentially. Only multiplying effects can keep up, so players have to look for combinations
+instead of just piling up flat bonuses.
+-
+Decisions at two speeds. Each hand is a quick tactical choice (play or discard). Each shop visit is a long-term
+choice about what the build is.
+-
+Bosses test the build. Rotating rules stop one plan from winning every time and reward keeping a backup.
+-
+Saving money is a real choice. Interest makes holding money a decision you face every round.
+-
+Visible scoring. Chips and Mult count up on screen, so the moment a combination pays off is easy to see and
+feel.
+
+===== Page 9 =====
+Roguelite Mechanics Reference
+9
+Part 2. Doomdepths
+Sources and confidence. Developer: Kacper Jankowski (KJGames / KJGamez). The fan wiki was unreachable, so this
+part is built from the developer's App Store description and version history, the itch.io page, the fan wiki's summary in
+search results, and a few player reviews. Developer statements are treated as fact. Player claims are marked (player
+report). Where a system is known to exist but its rules aren't documented, that is said.
+2.1 Overview
+-
+A turn-based roguelite RPG with pixel art, released 23 July 2023 on iOS and Android. It's free with ads and
+in-app purchases. The latest listed version is 1.1.5 (November 2025).
+-
+Permadeath. When you die, the run is lost. What you unlock in town and through achievements stays.
+-
+Classless character development. You don't choose a class up front. Your skills depend on the weapon
+type you equip.
+-
+Dungeons, encounters and loot are procedurally generated.
+2.2 Run structure and map
+-
+A run goes through dungeon levels (stages). The fan wiki lists 5 main levels plus secret levels. Patches
+added more secret stages (versions 0.33 and 1.1.2) and two end-game maps (version 1.0.4).
+-
+Each level is a set of rooms: regular enemy fights, elites, and a boss.
+-
+Non-combat rooms: shops, a blacksmith, treasure rooms, blessing areas, holy shrines (described by
+players as cleansing, but one says they don't remove item curses), and a Star Room that offers talents.
+-
+Sacrificial Depths / Sacrificial Fields: an endurance mode where enemy power grows exponentially after
+floor 20. Enemies there are no longer elites, and enemy damage reduction is capped so damage never goes
+negative.
+-
+Daily runs exist, with leaderboards.
+-
+(player report) You can save and quit a run after a fight room using the settings icon. Hidden bonus resources
+can be found by tapping barely visible spots in the background.
+2.3 Combat
+-
+Turn-based fights between your hero and enemies. You act with weapon attacks and skills, and enemies take
+their turns.
+-
+Skills have cooldowns. Cooldown reduction is capped at 80% (lowered from 90% in 1.1.2).
+-
+Critical hits: the Brutality stat raises crit chance, capped at 50%.
+-
+Armor penetration ignores a percentage of enemy armor (changed from a flat amount in 1.0.4).
+-
+Thorns reflect damage to attackers. From 1.1.2, Thorns and self-damage abilities can't kill you; they leave you
+at 1 HP.
+-
+Healing scales from weapon damage. (player report) A priest heal of 300% weapon damage is described as
+very strong.
+-
+Potions last a few turns. (player report) The 'bigger vials' town upgrade is said not to change the 3-turn
+duration.
+2.4 Character: weapons, classes, talents
+-
+Weapon type defines your kit. Equipping a weapon gives you its skill set. Changing weapon type changes
+your role.
+-
+The game now names classes that come from weapon families. Mentioned: Priest (Smite, healing),
+Necromancer (Barrage), Ranger, Warlord, and Monk (added in 1.0.4 with fist weapons). Patch 1.1.2 added
+2 talents per class, 16 in total, which suggests 8 classes.
+
+===== Page 10 =====
+Roguelite Mechanics Reference
+10
+-
+Talents are passive perks. You get them from the Star Room and from forge augmentations. You can turn
+talents off to remove them from the pool and steer what you're offered.
+-
+Alignment system (added 1.0.4). It exists, but its rules aren't documented in available sources.
+-
+Abilities and upgrades unlock as you progress, and achievements unlock new weapons, levels and abilities.
+-
+(player report) Priest and Necromancer are seen as stronger than Ranger and Warlord.
+2.5 Items, loot and crafting
+-
+Items are procedurally generated, and their stats roll within ranges rather than fixed values (since 1.0.4).
+-
+Items come in tiers, with Tier 6 as the highest mentioned. The Beast Hunter Market lets you unlock Tier 6
+items.
+-
+Enchanting: items carry enchantments, and more types were added in 1.0.4.
+-
+Augmentation at the forge: you pick 1 of 3 talents to add to an item. Mastercrafted items have higher stats,
+and mastercrafted weapons get two augmentations.
+-
+Weapon variants such as cursed and ancient weapons (player report). Cursed items exist; curses are a
+downside that can be cleansed.
+-
+Runestones and Runewords: socketable stones that form named Runewords (4 were added in 0.33). The
+exact recipes aren't documented.
+-
+Alchemy: crafting potions. The wiki lists it as a feature, but no recipes are documented.
+-
+Bracelet slot with its own level and progression track (1.0.4).
+-
+Gift/upgrade system (1.0.4).
+2.6 Town and meta progression
+-
+Resources from runs go into buildings in your town, and each building unlocks new mechanics for future
+runs (for example a potion upgrade like 'bigger vials').
+-
+The town's look changes with your achievements and unlocks.
+-
+Achievements unlock weapons, levels, items and abilities. Some lead to hidden paths.
+-
+Leaderboards of several types, with an option to reset your personal ones. Cloud saves were added in
+1.0.13.
+2.7 Monetization (relevant to design)
+Ads are tied to item rerolls and entering new dungeons. In-app purchases on iOS: Resource pack $4.99, Remove
+ads $9.99, Primal weapon $9.99, Blood gem $4.99, Mecha beast $17.99, Skull of curses $4.99, Fire wisp $5.99,
+Galla the cat $9.99, Crown $9.99, Founder pack $24.99. Several of these look like cosmetic companions or
+special items.
+2.8 Known gaps
+Not documented in any reachable source: exact stat lists and formulas, the full weapon and skill list, enemy and
+boss names, how alignment works, Runeword recipes, alchemy recipes, and the list of town buildings.
+
+===== Page 11 =====
+Roguelite Mechanics Reference
+11
+Part 3. Doomfields
+Sources and confidence. Same developer as Doomdepths. Built from the Steam store page, the iOS App Store
+description and its long version history, the Google Play listing, and Steam reviews. The fan wiki was unreachable and
+there are no Steam guides. Item and class names below come from the developer's patch notes. (player report) marks
+claims from reviews.
+3.1 Overview
+-
+A roguelite autobattler with dark-fantasy pixel art. It came out on mobile in October 2024 (free with ads and
+IAP) and on Steam on 31 July 2025 ($4.99, no microtransactions, separate leaderboards). It's built in Unity.
+-
+You lead a team of up to five heroes through procedurally generated dungeons. Combat is fully automatic;
+your decisions are about team building, items, map routes and tactics.
+-
+Tags: permadeath, class-based, asynchronous PvP. Steam reviews were 'Very Positive' (82% of 90) at the
+time of reading.
+3.2 Run structure and map
+-
+A branching node map similar to Slay the Spire (player report). You pick a route through rooms; most rooms
+are fights.
+-
+After each boss the map opens into a 'messy web' of new routes. (player report) The game doesn't explain the
+route types well.
+-
+You gain a new character at each stage, until the team has 5.
+-
+Room types in the patch notes: fights, elite fights (better loot), Encounter rooms (events), Treasure rooms,
+a Merchant (sells relics and has a Wheel of Fortune), the Adventurer's Guild (recruits a Level 0 character,
+sometimes a ready-made one), the Shrine of Darkness (upgrades a gem, with a 30% chance to break it), and
+the Forge.
+-
+Tower of Doom: a 10-floor challenge with a floor counter. Fallen allies revive for free there.
+-
+Stages include 'The Seed' stages; four improved versions were added in 1.3. Two new stages arrived in 1.2.
+-
+Progress auto-saves when you enter the map.
+3.3 Classes: a three-tier evolution tree
+-
+Each new hero starts as one of three base archetypes: Fighter, Rogue or Mystic.
+-
+At level 10 a hero becomes one of 3 tier II classes. The store's example: Fighter becomes Warrior, Knight or
+Guard.
+-
+At level 20 it picks a tier III class from 3 options that depend on the earlier choice.
+-
+That gives 3 base, 9 tier II and 27 tier III classes, each with its own abilities and mechanics. More classes
+have been added since: Arcane Champion, Alchemist, Protector and Pilgrim (1.2) and Silvertongue (1.3, along
+with 26 new abilities and a new ability for every tier III class). Some tier III classes unlock through upgrades; for
+example, Templar unlocks after Guard.
+Class (from patch notes)
+Known mechanic
+Warrior
+War Cry, a timed team buff (duration +2 s in 1.3)
+Guard
+Empowered Movement: debuff resistance 10/12/16/20/25 by rank. Cleave damage to
+bosses capped at 1% of their HP
+Templar
+Unlocks after Guard
+Dark Avenger / Oppressor
+Gains Thorns when hit or when dodging. At 10% Thorns, +1% attack speed per
+friendly unit, then resets and repeats
+Dreadnought
+Repulsing Armor: 33% chance to reflect negative effects. Ascended abilities: Watch
+Them Fall, Cleave
+
+===== Page 12 =====
+Roguelite Mechanics Reference
+12
+Class (from patch notes)
+Known mechanic
+Ritualist
+Voices of the Old Ones: each debuff cast gives a charge. At 10 charges: +100 Magic
+Damage, +20 Lifesteal and Spell Vamp
+Warlock
+Demonic Presence affects all friendly units
+Hermit
+Glass of Water: attack speed bonus (capped at 100)
+Spellblade
+Ancient Imbuement (no longer gives attack speed)
+Silvertongue
+Added in 1.3; its abilities aren't detailed
+Arcane Champion, Alchemist,
+Protector, Pilgrim
+Added in 1.2; their abilities aren't detailed
+Ascended abilities are stronger versions of class abilities (for example Arcane Knowledge, Watch Them Fall
+A/B, Cleave A). Summons exist, and since a patch they no longer stack on top of each other. Single-target heals
+always choose the ally with the lowest HP percentage.
+3.4 Stats and combat rules
+-
+Attributes: STR, AGI/DEX and INT. Derived stats: Physical Damage, Magic Damage, Attack Speed, Physical
+Defense, Magic Defense, Dodge, Lifesteal, Spell Vamp, Thorns, Debuff Resistance and Max Health.
+-
+Defense reduces incoming damage by a percentage. Physical and magic defense are separate.
+-
+Agility to Dodge conversion is 25% (cut from 100%).
+-
+Thorns are capped at 50% of the attacker's HP per hit, and reduced by 75% in PvP.
+-
+Patience is capped at 10, and from 1.3.12 only affects STR, DEX and INT. The name suggests it builds up
+over a fight, but how isn't documented.
+-
+Fatigue keeps fights from dragging on forever; it builds up over long battles.
+-
+You can change game speed. Combat stats show a detailed breakdown of where damage came from,
+including Keepsake damage.
+3.5 Items, enchantments and upgrades
+-
+Gear has random enchantments. The strongest items get weaker ones to balance them out.
+-
+Epic/unique items change certain abilities or have abilities of their own. Some are tied to a class's weapon
+type. (player report) Class-specific gear is rare in drops.
+-
+Items can be upgraded up to level 10. The Forge no longer rerolls base enchantments; it shifts their values
+by 10%.
+-
+Gems go into sockets and can be upgraded at the Shrine of Darkness (30% chance to break).
+-
+Ability cast runes give a chance to cast an ability, and the chance scales with rarity. Scrolls are consumables
+with set drop rates.
+-
+Curses exist on items. Remove Curse now cleans them fully without leaving negative stats.
+-
+Relics are sold by the Merchant. Keepsakes are team-wide support items that go into the Collection.
+Item (patch-note values)
+Stats / effect
+Goblin Stick
+Magic damage 25
+Goblin Sword
+Physical 30, magic 20
+Goblin Cleaver
+Attack speed bonus (capped at 100)
+Spine of the Thing
+Magic 50, attack speed 2
+Horn of the Beast
+Attack speed 6
+Dark Steel Bow
+Physical 15, magic 10, attack speed 7
+Spine of Nature
+Attack speed 5, random enchantments
+Necronomicon
+Magic 30, random enchantments
+
+===== Page 13 =====
+Roguelite Mechanics Reference
+13
+Item (patch-note values)
+Stats / effect
+Hope of the Weak
+Physical defense 20, magic defense 15
+Bastion of Hope
+Physical and magic defense 20 each
+Armor of Rage
+STR/AGI/INT bonuses 10/25
+Guteater
+Max-health based effect, 3% / 5%
+Leeching Horn
+20% proc chance
+Focused Crystal, Faithbreaker, Glass Staff
+Random enchantments
+Arcane Robes
+Magic armor (no details)
+3.6 Team Guidelines and Tactics
+-
+Team Guidelines (1.2): more than 100 team-wide effects spread over 12 skill trees. They shape how the
+whole team plays.
+-
+Team tactics change how the team behaves in combat. Cursed Team Tactics (7 added in 1.2) are optional
+handicaps for difficulty and reward, and players use them to tune challenge.
+-
+Example tactic: Deposit, which banks gold each room, capped at 100 gold per room.
+3.7 PvP, leaderboards and meta progression
+-
+Asynchronous PvP Arena. At the end of a run you can fight other players' saved teams or just submit your
+score.
+-
+Rating: +1 for beating a player with the same score. Since 1.3.12, how much rating you gain depends on the
+day of the month, with more later in the month. Leaderboards reset periodically.
+-
+Meta progression: a Collection (keepsakes and unlocks), class unlocks, character upgrades and small perks.
+(player report) These matter more for Arena than for clearing runs. There are more than 30 achievements.
+-
+Mobile currency: Doom coins, bought from 100 for $0.99 up to 7,500 for $34.99. In-run currency is gold.
+3.8 Known gaps
+Not documented in any reachable source: the full 27-class tree (most Rogue and Mystic branches), ability lists,
+boss names, the 12 Guideline trees, the full Keepsake and Relic lists, and the exact formulas for Patience and
+Fatigue. (player report) Players say the game itself barely explains these systems, with no tutorial and few
+tooltips.
+
+===== Page 14 =====
+Roguelite Mechanics Reference
+14
+Part 4. Side-by-side comparison
+Balatro
+Doomdepths
+Doomfields
+Genre
+Poker deckbuilder roguelike
+Turn-based dungeon RPG
+roguelite
+Team autobattler roguelite
+Player controls
+Every card played or discarded
+Every turn's action
+None during combat; all choices
+made between fights
+Main source of
+power
+Jokers multiplying each other
+Weapon type + talents + gear
+Team makeup + class evolution +
+gear
+Character identity
+No character; the deck is the
+build
+Classless; set by weapon
+3 to 9 to 27 class tree, per hero
+Run shape
+8 Antes x 3 Blinds, fixed
+Levels of rooms, branching,
+secret levels
+Branching node map, a hero per
+stage
+Run-ending threat
+Score target not reached
+Hero dies (permadeath)
+Team wiped
+Rule-breaking
+bosses
+Yes: each Boss changes a rule
+Elites and bosses
+Bosses (abilities not
+documented)
+Economy
+Money with interest; shop rerolls
+Shops, blacksmith; town
+resources
+Gold, Merchant, Wheel of
+Fortune, Deposit tactic
+What carries over
+Unlocks only
+Town buildings, unlocks,
+achievements
+Collection, perks, class unlocks
+Difficulty dial
+8 Stakes, decks
+Sacrificial endless mode, daily
+runs
+Cursed Tactics, Tower of Doom
+Multiplayer
+None
+Leaderboards
+Asynchronous PvP Arena
+Shared design patterns
+-
+Item counts that interact. All three cap something (Joker slots, gear slots, team size), so each new piece is
+judged by how it works with the rest.
+-
+Choices from a small offer. Shop slots, pick 1 of 3 packs, forge talents (1 of 3), class branches (1 of 3).
+Picking from a few options is the core decision in all three.
+-
+Caps keep the math in check. The Doom games patch in hard caps (cooldown 80%, crit 50%, Thorns 50% of
+HP, Patience 10, upgrade level 10). Balatro uses exponentially growing targets instead of caps.
+-
+Choosing your own difficulty. Stakes, Cursed Tactics and Sacrificial modes let skilled players raise the
+difficulty themselves.
+
+===== Page 15 =====
+Roguelite Mechanics Reference
+15
+Appendix A. All 150 Balatro Jokers
+Grouped by what they do. Written from knowledge of version 1.0.1; check exact numbers against the official wiki.
++Mult
+Joker
+Ability
+Joker
++4 Mult
+Greedy / Lusty / Wrathful / Gluttonous Joker
+Played Diamonds / Hearts / Spades / Clubs give +3 Mult
+Jolly Joker
++8 Mult if hand contains a Pair
+Zany Joker
++12 Mult if Three of a Kind
+Mad Joker
++10 Mult if Two Pair
+Crazy Joker
++12 Mult if Straight
+Droll Joker
++10 Mult if Flush
+Half Joker
++20 Mult if 3 or fewer cards played
+Mystic Summit
++15 Mult at 0 discards left
+Misprint
++0 to +23 Mult
+Raised Fist
+Adds 2x the rank of the lowest held card to Mult
+Fibonacci
+Played A, 2, 3, 5, 8 give +8 Mult
+Abstract Joker
++3 Mult per Joker
+Even Steven
+Even ranks give +4 Mult
+Gros Michel
++15 Mult; 1 in 6 chance to be destroyed each round
+Supernova
++Mult equal to times this hand was played
+Smiley Face
+Face cards give +5 Mult
+Onyx Agate
+Clubs give +7 Mult
+Shoot the Moon
+Each held Queen gives +13 Mult
+Fortune Teller
++1 Mult per Tarot used
+Popcorn
++20 Mult, -4 per round
+Swashbuckler
++Mult equal to other Jokers' sell value
+Bootstraps
++2 Mult per $5
+Erosion
++4 Mult per card below starting deck size
++Chips
+Joker
+Ability
+Sly / Wily / Clever / Devious / Crafty Joker
++50 Pair / +100 Three of a Kind / +80 Two Pair / +100 Straight / +80 Flush
+Banner
++30 Chips per discard left
+Scary Face
+Face cards give +30 Chips
+Odd Todd
+Odd ranks give +31 Chips
+Arrowhead
+Spades give +50 Chips
+Blue Joker
++2 Chips per card left in deck
+Ice Cream
++100 Chips, -5 per hand
+Stone Joker
++25 Chips per Stone card
+Bull
++2 Chips per $1
+Stuntman
++250 Chips, -2 hand size
+
+===== Page 16 =====
+Roguelite Mechanics Reference
+16
+Joker
+Ability
+Scholar
+Aces give +20 Chips and +4 Mult
+Walkie Talkie
+10s and 4s give +10 Chips and +4 Mult
+xMult
+Joker
+Ability
+The Duo / Trio / Family / Order / Tribe
+x2 Pair / x3 Three of a Kind / x4 Four of a Kind / x3 Straight / x2 Flush
+Cavendish
+x3; 1 in 1000 chance to be destroyed each round
+Card Sharp
+x3 if hand already played this round
+Acrobat
+x3 on final hand
+Blackboard
+x3 if all held cards are Spades or Clubs
+Flower Pot
+x3 if all four suits in hand
+Seeing Double
+x2 if a scoring Club plus another suit
+Photograph
+First face card scored gives x2
+Baron
+Held Kings give x1.5
+Bloodstone
+Hearts: 1 in 2 chance for x1.5
+Ancient Joker
+[suit] gives x1.5, suit changes each round
+The Idol
+[rank of suit] gives x2, changes each round
+Loyalty Card
+x4 every 6 hands
+Joker Stencil
+x1 per empty Joker slot
+Steel Joker
+x0.2 per Steel card
+Driver's License
+x3 with 16+ enhanced cards
+Baseball Card
+Uncommon Jokers give x1.5
+Ramen
+x2, -0.01 per card discarded
+Scaling
+Joker
+Ability
+Ride the Bus
++1 Mult per hand in a row with no scoring face card
+Green Joker
++1 Mult per hand, -1 per discard
+Runner
++15 Chips per Straight
+Square Joker
++4 Chips per 4-card hand
+Spare Trousers
++2 Mult per Two Pair
+Red Card
++3 Mult per pack skipped
+Flash Card
++2 Mult per reroll
+Castle
++3 Chips per [suit] discarded
+Wee Joker
++8 Chips per scored 2
+Ceremonial Dagger
+Destroys Joker to its right, gains 2x its sell value as Mult
+Constellation
+x0.1 per Planet used
+Hologram
+x0.25 per card added to deck
+Vampire
+x0.1 per enhanced card scored; strips the enhancement
+Lucky Cat
+x0.25 per Lucky trigger
+Glass Joker
+x0.75 per Glass card broken
+Madness
+x0.5 per Small/Big Blind; destroys a Joker
+
+===== Page 17 =====
+Roguelite Mechanics Reference
+17
+Joker
+Ability
+Obelisk
+x0.2 per hand in a row that isn't your most-played
+Campfire
+x0.25 per card sold; resets on Boss
+Throwback
+x0.25 per Blind skipped
+Hit the Road
+x0.5 per Jack discarded this round
+Retriggers
+Joker
+Ability
+Hack
+Retrigger 2, 3, 4, 5
+Sock and Buskin
+Retrigger face cards
+Hanging Chad
+First scored card triggers 2 more times
+Dusk
+Retrigger all on final hand
+Seltzer
+Retrigger all for 10 hands
+Mime
+Retrigger held-in-hand effects
+Money
+Joker
+Ability
+Golden Joker
+$4 per round
+Rocket
+$1 per round, +$2 per Boss beaten
+Cloud 9
+$1 per 9 in deck
+Satellite
+$1 per unique Planet used
+Delayed Gratification
+$2 per discard if none used
+Business Card
+Face cards: 1 in 2 chance for $2
+Reserved Parking
+Held face cards: 1 in 2 chance for $1
+Faceless Joker
+$5 for discarding 3+ face cards
+Mail-In Rebate
+$5 per discarded [rank]
+To Do List
+$4 for playing [hand]
+Trading Card
+First 1-card discard: destroy it, gain $3
+Rough Gem
+Diamonds earn $1
+Golden Ticket
+Gold cards earn $4 when scored
+Matador
+$8 when you trigger the Boss ability
+To the Moon
++$1 interest per $5
+Egg
++$3 sell value per round
+Gift Card
++$1 sell value to all Jokers and consumables per round
+Credit Card
+Can go to -$20
+Midas Mask
+Scored face cards become Gold
+Generators
+Joker
+Ability
+8 Ball
+Each 8: 1 in 4 chance for a Tarot
+Superposition
+Ace + Straight creates a Tarot
+Vagabond
+Tarot if you play with $4 or less
+Hallucination
+1 in 2 chance for a Tarot when opening a pack
+
+===== Page 18 =====
+Roguelite Mechanics Reference
+18
+Joker
+Ability
+Cartomancer
+Tarot on Blind select
+Seance
+Spectral on Straight Flush
+Sixth Sense
+A single 6 as first hand: destroy it, create a Spectral
+Space Joker
+1 in 4 chance to level up the played hand
+Burnt Joker
+Levels up the first discarded hand
+Riff-Raff
+2 Common Jokers on Blind select
+Marble Joker
+Adds a Stone card each Blind
+DNA
+1-card first hand: copies that card into the deck
+Certificate
+Adds a random sealed card each round
+Hiker
+Scored cards gain +5 Chips permanently
+Rule changers
+Joker
+Ability
+Four Fingers
+4-card Flushes and Straights
+Shortcut
+Straights can skip one rank
+Smeared Joker
+Hearts=Diamonds, Spades=Clubs
+Pareidolia
+All cards are face cards
+Splash
+Every played card scores
+Oops! All 6s
+Doubles all probabilities
+Showman
+Duplicate cards can appear
+Juggler
++1 hand size
+Drunkard
++1 discard
+Turtle Bean
++5 hand size, -1 per round
+Troubadour
++2 hand size, -1 hand
+Merry Andy
++3 discards, -1 hand size
+Burglar
++3 hands, no discards
+Chaos the Clown
+1 free reroll per shop
+Astronomer
+Planets and Celestial packs free
+Mr. Bones
+Survive at 25%+ of target, then destroyed
+Luchador
+Sell to disable the Boss
+Diet Cola
+Sell for a Double Tag
+Invisible Joker
+After 2 rounds, sell to copy a Joker
+Blueprint
+Copies the Joker to its right
+Brainstorm
+Copies the leftmost Joker
+Legendary
+Joker
+Ability
+Canio
++x1 Mult per face card destroyed
+Triboulet
+Kings and Queens give x2
+Yorick
++x1 Mult every 23 discards
+Chicot
+Disables every Boss ability
+Perkeo
+Negative copy of a consumable when leaving the shop
+
+===== Page 19 =====
+Roguelite Mechanics Reference
+19
+Sources
+-
+Balatro: from knowledge of the 1.0.1 release (not re-checked for this document).
+-
+Doomdepths: apps.apple.com/us/app/doomdepths/id6452016350 (description and version history);
+kjgamez.itch.io/doomdepths; the Doomdepths fan wiki summary as shown in search results (wiki pages
+themselves unreachable).
+-
+Doomfields: store.steampowered.com/app/3868720 (description);
+steamcommunity.com/app/3868720/reviews; apps.apple.com/us/app/doomfields/id6736937555 (description
+and version history); Google Play search listing.

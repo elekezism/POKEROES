@@ -4,15 +4,40 @@
 // Vitest reads the test block; Playwright has its own config.
 import { defineConfig } from 'vitest/config';
 import { viteSingleFile } from 'vite-plugin-singlefile';
+import { VitePWA } from 'vite-plugin-pwa';
+
+// The phone build (dist/) is an installable web app that plays offline: a manifest and a
+// service worker that stores every built file on first load. The single-file build that the
+// checks open from disk has neither. Design: docs/designs/rulebreaker-phone-overhaul.md (round 0).
+const pwa = VitePWA({
+  registerType: 'autoUpdate',
+  injectRegister: 'auto',
+  manifest: {
+    name: 'Rulebreaker Bosses',
+    short_name: 'Rulebreaker',
+    description: 'Throw poker hands at dungeon monsters that break the rules.',
+    start_url: './',
+    scope: './',
+    display: 'fullscreen',
+    orientation: 'any',
+    background_color: '#15111b',
+    theme_color: '#15111b',
+    icons: [
+      { src: 'icon-192.png', sizes: '192x192', type: 'image/png' },
+      { src: 'icon-512.png', sizes: '512x512', type: 'image/png' },
+      { src: 'icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+    ],
+  },
+  workbox: { globPatterns: ['**/*.{js,css,html,png,webmanifest}'] },
+});
 
 export default defineConfig(({ mode }) => ({
-  // Relative paths, so the build works from any folder, itch.io included.
+  // Relative paths, so the build works from any folder: GitHub Pages' /<repo>/ sub-path included.
   base: './',
-  // Assets are imported in the code (new URL('../assets/x.png', import.meta.url)),
-  // so Vite hashes them and the single file inlines them. A public folder would
-  // not be inlined, so there is none.
-  publicDir: false,
-  plugins: mode === 'single' ? [viteSingleFile()] : [],
+  // Assets are imported in the code, so Vite hashes them and the single file inlines them.
+  // Only the folder build copies the app icons, which the manifest names, from assets/icons/.
+  publicDir: mode === 'single' ? false : 'assets/icons',
+  plugins: mode === 'single' ? [viteSingleFile()] : [pwa],
   // The game's page only: other pages in the project (one-shots in prototypes/)
   // are not scanned for packages.
   optimizeDeps: { entries: ['index.html'] },
