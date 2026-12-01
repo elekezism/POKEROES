@@ -15,7 +15,9 @@
     "test:e2e": "npm run build:single && playwright test",
     "smoke": "npm run build:single && playwright test --grep @boot",
     "deploy": "node tools/deploy-pages.mjs",
-    "bot": "tsx tools/bot/run.ts"
+    "bot": "tsx tools/bot/run.ts",
+    "lb:schema": "wrangler d1 execute pokeroes-leaderboard --remote --config server/leaderboard/wrangler.toml --file server/leaderboard/schema.sql",
+    "lb:deploy": "wrangler deploy --config server/leaderboard/wrangler.toml"
   },
   "devDependencies": {
     "@playwright/test": "1.64.1",

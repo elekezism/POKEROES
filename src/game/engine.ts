@@ -660,8 +660,12 @@ function openPack(tune: Tune, s: RunState): NonNullable<RunState['pack']> {
  * An action the screen does not allow throws; a soft refusal (not enough gold) returns a msg event
  * and leaves the run as it was.
  */
-export function step(tune: Tune, state: RunState, action: Action): StepResult {
-  const s: RunState = structuredClone(state);
+/**
+ * Applies one action. Returns a new state and leaves `state` untouched, unless `inPlace` is true: then
+ * `state` itself is changed, which a replay of a finished run uses to stay fast (the online leaderboard).
+ */
+export function step(tune: Tune, state: RunState, action: Action, inPlace = false): StepResult {
+  const s: RunState = inPlace ? state : structuredClone(state);
   const ev: GameEvent[] = [];
   const msg = (text: string): StepResult => ({ state, events: [{ t: 'msg', text }] });
   const bad = (): never => { throw new Error(`Action ${action.t} is not allowed on ${s.screen}`); };

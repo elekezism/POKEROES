@@ -1,0 +1,9 @@
+# The online leaderboard Worker (round 22). Deploy with `npm run lb:deploy`.
+name = "pokeroes-leaderboard"
+main = "index.ts"
+compatibility_date = "2026-11-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "pokeroes-leaderboard"
+database_id = "76a1d562-ae47-44d8-a335-39fc6e4f8412"

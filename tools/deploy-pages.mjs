@@ -33,7 +33,7 @@ try {
   writeFileSync(join(dir, '.nojekyll'), '');
   run('git', ['init', '-q', '-b', 'gh-pages'], dir);
   run('git', ['add', '-A'], dir);
-  run('git', ['commit', '-q', '-m', `deploy ${new Date().toISOString()}`], dir);
+  run('git', ['commit', '-q', '-m', `deploy-${new Date().toISOString().replace(/[:.]/g, '-')}`], dir); // no spaces: Windows runs this through a shell
   run('git', ['push', '--force', repo, 'gh-pages'], dir);
   console.log('Published. GitHub Pages serves it at https://<you>.github.io/<repo>/ within a minute or two.');
 } finally {

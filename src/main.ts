@@ -10,6 +10,7 @@ import { HEROES as ENGINE_HEROES, ITEM_IDS as ENGINE_ITEM_IDS, ITEM_RARITY as EN
 import { FAMILIES, assembled } from './game/families';
 import { bossCheck, runScore, itemSlots as engineItemSlots, newRun as engineNewRun, step as engineStep, reachable as engineReachable, scoreThrow as engineScoreThrow, heroBonus as engineHeroBonus, itemCost as engineItemCost } from './game/engine';
 import { hashSeed } from './game/rng';
+import { LEADERBOARD_URL, POST_WHY } from './online';
 // The game: the one-shot's script, carried over as it was. The grow step splits it
 // by what the code does and moves it to TypeScript.
 
@@ -707,6 +708,35 @@ function todayKey() { const d = new Date(); return d.getFullYear() * 10000 + (d.
 function dailyBest(p) { return p.daily && p.daily.date === todayKey() ? p.daily.best : -1; }
 // ---- Scores and ranks (round 21): every finished run gets a score and a rank (D to SS); the
 // top ten stay in the profile, shown on the Scores screen.
+let runOrigin = null, runLog = null;
+const BOARDS = [['normal', 'Normal'], ['brutal', 'Brutal'], ['hell', 'Hell'], ['daily', 'Daily']];
+function boardName(b) { return b.startsWith('daily') ? 'today\'s Daily Run' : `the ${MODE_NAME[b] || b} board`; }
+/** Asks for a name and posts the run that just ended to the online leaderboard. */
+async function postOnline() {
+  const P = state.post; if (!P || P.sent || P.sending) return;
+  const p = loadProfile();
+  const name = window.prompt('Your name on the online leaderboard (up to 16 letters, numbers and spaces):', p.playerName || '');
+  if (name === null) return;
+  p.playerName = name.trim().slice(0, 16); saveProfile(p);
+  P.sending = true; P.result = 'Posting...'; sfx.click();
+  try {
+    const res = await fetch(`${LEADERBOARD_URL}/submit`, { method: 'POST', body: JSON.stringify({ name: p.playerName, origin: P.origin, log: P.log, score: P.score }) });
+    const j = await res.json();
+    if (j.ok) { P.sent = true; P.result = `Posted: #${j.place} on ${boardName(j.board)}`; sfx.level(); world.cache = {}; }
+    else P.result = POST_WHY[j.why] || 'The leaderboard could not take this run.';
+  } catch { P.result = 'Could not reach the leaderboard. Check your connection.'; }
+  P.sending = false;
+}
+// The online board screen: one board at a time, fetched when shown.
+const world = { board: 'normal', cache: {}, back: 'scores' };
+async function loadBoard(b) {
+  if (world.cache[b] && world.cache[b].rows) return;
+  world.cache[b] = { loading: true };
+  try { const j = await (await fetch(`${LEADERBOARD_URL}/top?board=${b}&limit=15`)).json(); world.cache[b] = j.ok ? { rows: j.rows } : { err: 'The leaderboard could not be read.' }; }
+  catch { world.cache[b] = { err: 'Could not reach the leaderboard. Check your connection.' }; }
+}
+function toWorld(board) { world.board = board || world.board; world.back = scene; world.cache = {}; loadBoard(world.board); scene = 'world'; sfx.click(); transition(); }
+function pickBoard(b) { world.board = b; loadBoard(b); sfx.click(); }
 const RANK_COL = { D: '#8a8090', C: '#5ac85a', B: '#4a9aff', A: '#c070ff', S: '#ffd050', SS: '#ff5a3a' };
 const SCORE_KEEP = 10;
 /** Scores the run that just ended, keeps it if it makes the top ten, and remembers where it placed. */
@@ -718,6 +748,7 @@ function recordScore() {
   const all = list.concat(entry).sort((a, b) => b.score - a.score), place = all.indexOf(entry) + 1;
   p.scores = all.slice(0, SCORE_KEEP); saveProfile(p);
   state.final = { ...R, place: place <= SCORE_KEEP ? place : 0, best: R.total > prevBest };
+  state.post = runOrigin && runLog ? { origin: runOrigin, log: runLog.slice(), score: R.total, sent: false, sending: false, result: '' } : null;
 }
 function rankBadge(rank, x, y, size) {
   const col = RANK_COL[rank]; chamfer(x, y, size, size, Math.round(size / 5)); ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fill(); ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.stroke();
@@ -758,7 +789,10 @@ function startRun(hi) {
   p.lastMode = mode; saveProfile(p);
   const daily = state.daily === todayKey();
   const oath = daily ? 0 : Math.max(0, Math.min(state.oathSel || 0, oathAvailable(p, h.id, mode)));
-  run = engineNewRun(tune, daily ? hashSeed(todayKey(), 0xda1) >>> 0 : nextRunSeed(), h.id, daily ? 'normal' : mode, lockedItems(p), oath);
+  const seed = daily ? hashSeed(todayKey(), 0xda1) >>> 0 : nextRunSeed(), locked = lockedItems(p);
+  run = engineNewRun(tune, seed, h.id, daily ? 'normal' : mode, locked, oath);
+  // The run's start and every move are kept so a finished run can be replayed by the online leaderboard.
+  runOrigin = { seed, hero: h.id, mode: run.mode, locked: locked.slice(), oath, ...(daily ? { daily: todayKey() } : {}) }; runLog = [];
   state.mode = 'map'; state.fight = null; state.tut = true;
   sync();
   banner(MAPS[0].name, (daily ? 'Daily run · ' : '') + (run.mode !== 'normal' ? MODE_NAME[run.mode] + ' · ' : '') + (run.oath ? `Oath ${run.oath} · ` : '') + 'Map 1 of ' + tune.mapCount + ': choose a room');
@@ -848,6 +882,7 @@ function act(action) {
   try { res = engineStep(tune, run, action); } catch (e) { console.warn(String(e && e.message || e)); return; }
   if (res.events.length === 1 && res.events[0].t === 'msg') { if (state.mode === 'fight') tip(res.events[0].text); else shopMsg(res.events[0].text); return; }
   run = res.state;
+  if (runLog) runLog.push(structuredClone(action));
   saveRun();
   play(res.events);
   checkDiscoveries();
@@ -1223,14 +1258,14 @@ function drawTransition() {
 
 // ---- Saves: the run after every step, the profile with the run counter ----
 const RUN_KEY = 'rb.run', RUN_VERSION = 2;
-function saveRun() { try { if (run && run.screen !== 'won' && run.screen !== 'lost') localStorage.setItem(RUN_KEY, JSON.stringify({ version: RUN_VERSION, run })); else localStorage.removeItem(RUN_KEY); } catch { state.msg = { s: 'Could not save: storage is full or blocked', t: 2 }; } }
+function saveRun() { try { if (run && run.screen !== 'won' && run.screen !== 'lost') localStorage.setItem(RUN_KEY, JSON.stringify({ version: RUN_VERSION, run, origin: runOrigin, log: runLog })); else localStorage.removeItem(RUN_KEY); } catch { state.msg = { s: 'Could not save: storage is full or blocked', t: 2 }; } }
 function loadRun() {
   let raw = null;
   try { raw = localStorage.getItem(RUN_KEY); } catch { return null; }
   if (!raw) return null;
   try {
     const sv = JSON.parse(raw);
-    if (sv && sv.version === RUN_VERSION && sv.run && sv.run.version === 2) return sv.run;
+    if (sv && sv.version === RUN_VERSION && sv.run && sv.run.version === 2) { runOrigin = sv.origin || null; runLog = sv.origin && Array.isArray(sv.log) ? sv.log : null; return sv.run; }
   } catch { /* unreadable: set aside below */ }
   try { localStorage.removeItem(RUN_KEY); } catch { /* ignore */ }
   state.msg = { s: 'This run was saved by a different version and can\'t be continued', t: 3 };
@@ -1335,8 +1370,33 @@ const scenes = {
       if (state.msg) { panel(20, 600, 320, 24, 'rgba(60,14,14,0.95)', '#c04030'); text(state.msg.s, W / 2, 612, 9, '#ffe0d0'); }
     },
   },
+  world: {
+    update(dt) {
+      state.t += dt;
+      BOARDS.forEach(([b], i) => { if (pressed('Digit' + (i + 1))) pickBoard(b); });
+      if (pressed('Escape') || pressed('Enter')) { scene = world.back; transition(); }
+    },
+    draw() {
+      backdrop(state.t, 0.7);
+      dtext('Online board', W / 2, 26, 20, '#ffcf70');
+      BOARDS.forEach(([b, label], i) => button(12 + i * 85, 46, 80, 26, label, () => pickBoard(b), { key: String(i + 1), size: 10, col: world.board === b ? '#c4562a' : '#3a2a34' }));
+      const C = world.cache[world.board], me = loadProfile().playerName;
+      if (!C || C.loading) text('Loading...', W / 2, 140, 11, '#a89880');
+      else if (C.err) para(C.err, W / 2, 140, 300, 10, '#ff9a80', 13, 'center');
+      else if (!C.rows.length) para(world.board === 'daily' ? 'No one has posted today\'s Daily Run yet. Be the first.' : 'No runs posted on this board yet. Be the first.', W / 2, 140, 300, 10, '#a89880', 13, 'center');
+      else C.rows.forEach((e, i) => { const y = 82 + i * 30, mine = me && e.name === me;
+        panel(12, y, 336, 27, i === 0 ? 'rgba(48,36,16,0.92)' : mine ? 'rgba(20,34,52,0.92)' : 'rgba(21,17,27,0.88)', i === 0 ? '#c8a040' : mine ? '#4a9aff' : T.edge);
+        text(String(i + 1), 26, y + 14, 10, '#a89880', 'center', true, true);
+        text(e.rank, 50, y + 14, e.rank.length > 1 ? 9 : 11, RANK_COL[e.rank] || '#fff', 'center', true, true);
+        text(e.name, 66, y + 10, 10, mine ? '#a8d0ff' : '#f0e2c8', 'left', true, false);
+        text(`${FIG[e.hero] ? FIG[e.hero].name : e.hero}${e.oath ? ` · Oath ${e.oath}` : ''} · ${e.won ? 'Won' : `map ${e.map}`}`, 66, y + 21, 8, '#a89880', 'left', false, false);
+        text(fmt(e.score), 340, y + 14, 12, '#ffe0a0', 'right', true, true); });
+      button(70, 552, 220, 32, 'Back', () => { scene = world.back; transition(); }, { key: 'Esc', size: 12, col: '#3a2a34' });
+      text('Every posted run is replayed by the server to check its score.', W / 2, 600, 8, '#8a7a6a', 'center', true, false);
+    },
+  },
   scores: {
-    update(dt) { state.t += dt; if (pressed('Escape') || pressed('Enter') || pressed('KeyK')) toTitle(); },
+    update(dt) { state.t += dt; if (pressed('KeyO')) toWorld('normal'); else if (pressed('Escape') || pressed('Enter') || pressed('KeyK')) toTitle(); },
     draw() {
       backdrop(state.t, 0.7);
       const list = loadProfile().scores || [];
@@ -1351,7 +1411,8 @@ const scenes = {
         text(`${FIG[e.hero] ? FIG[e.hero].name : e.hero} · ${MODE_NAME[e.mode] || e.mode}${e.oath ? ` · Oath ${e.oath}` : ''}${e.daily ? ' · Daily' : ''}`, 78, y + 30, 9, '#c8b498', 'left', false, false);
         text(e.won ? 'Won' : `Fell on map ${e.map}`, 340, y + 14, 10, e.won ? '#ffd050' : '#ff8a7a', 'right', true, false);
         text(dateText(e.date), 340, y + 30, 9, '#8a7a6a', 'right', false, false); });
-      button(70, 548, 220, 34, 'Back', toTitle, { key: 'Esc', size: 12, col: '#3a2a34' });
+      button(24, 548, 150, 34, 'Back', toTitle, { key: 'Esc', size: 12, col: '#3a2a34' });
+      button(186, 548, 150, 34, 'Online board', () => toWorld('normal'), { key: 'O', size: 12, col: '#2a4a6a', tip: 'The best runs posted by every player' });
       text(`Ranks: C ${fmt(tune.rank_C)} · B ${fmt(tune.rank_B)} · A ${fmt(tune.rank_A)} · S ${fmt(tune.rank_S)} · SS ${fmt(tune.rank_SS)}`, W / 2, 600, 9, '#a89880', 'center', true, false);
     },
   },
@@ -1474,11 +1535,11 @@ const scenes = {
     },
   },
   over: {
-    update(dt) { state.t += dt; if (pressed('Enter') || pressed('KeyR')) againRun(); else if (pressed('KeyT') || pressed('Escape')) toTitle(); },
+    update(dt) { state.t += dt; if (pressed('KeyO') && state.post) { if (state.post.sent) toWorld(state.post.origin.daily ? 'daily' : state.post.origin.mode); else postOnline(); } else if (pressed('Enter') || pressed('KeyR')) againRun(); else if (pressed('KeyT') || pressed('Escape')) toTitle(); },
     draw() { scenes.play.draw(); endPanel('You have fallen', '#ff6a5a'); },
   },
   results: {
-    update(dt) { state.t += dt; if (pressed('Enter') || pressed('KeyR')) againRun(); else if (pressed('KeyT') || pressed('Escape')) toTitle(); },
+    update(dt) { state.t += dt; if (pressed('KeyO') && state.post) { if (state.post.sent) toWorld(state.post.origin.daily ? 'daily' : state.post.origin.mode); else postOnline(); } else if (pressed('Enter') || pressed('KeyR')) againRun(); else if (pressed('KeyT') || pressed('Escape')) toTitle(); },
     draw() { scenes.play.draw(); endPanel('Victory', '#ffd060'); },
   },
 };
@@ -1517,7 +1578,11 @@ function endPanel(title, col) {
     reg(32, 436, 296, 42, null, `Rank ${S.rank}. ` + S.parts.filter(([, v]) => v).map(([k, v]) => `${k} ${fmt(v)}`).join(', ') + (S.mult !== 1 ? `; all times ${S.mult.toFixed(2)}` : '') + `. Ranks: C ${fmt(tune.rank_C)}, B ${fmt(tune.rank_B)}, A ${fmt(tune.rank_A)}, S ${fmt(tune.rank_S)}, SS ${fmt(tune.rank_SS)}.`);
   }
   button(32, 482, 296, 40, `Again: ${HEROES_NAME()}, ${MODE_NAME[state.lastRunMode || 'normal']}`, againRun, { key: 'Enter', size: 13, col: '#c4562a' });
-  button(32, 528, 296, 22, 'Title screen', toTitle, { key: 'T', size: 10, col: '#3a2a34' });
+  const P = state.post;
+  button(32, 528, P ? 144 : 296, 22, 'Title screen', toTitle, { key: 'T', size: 10, col: '#3a2a34' });
+  if (P) button(184, 528, 144, 22, P.sent ? 'See online board' : P.sending ? 'Posting...' : 'Post score online', P.sent ? () => toWorld(P.origin.daily ? 'daily' : P.origin.mode) : postOnline,
+    { key: 'O', size: 10, col: '#2a4a6a', disabled: P.sending, tip: 'Put your name and this score on the online leaderboard. The server replays your run to check it.' });
+  if (P && P.result) { panel(16, 560, 328, 30, 'rgba(10,8,14,0.95)', P.sent ? '#4a9aff' : '#c08040'); para(P.result, W / 2, 572, 310, 9, P.sent ? '#a8d0ff' : '#ffd0a0', 11, 'center'); }
 }
 
 // ---- Drawing: fight --------------------------------------------------------------------

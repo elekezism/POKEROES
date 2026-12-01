@@ -81,6 +81,7 @@ is built.
 | 19 Each map a climb: Gate elites, steeper rows, lighter first boss | Done 2026-12-01 | `production/qa/bot/round-19-heldout-*.md`: best family 19.0% / 12.3% / 0.7%; 10 of 10 families at 5% on Normal, 7 of 10 on Brutal; family-bot deaths at a boss 36% on Normal (target 50% or less), 45% of boss deaths with the boss at 25% HP or less; `production/qa/evidence/round19/`; rubric round 18: 42 of 70 (`production/qa/rubric-round-18.md`) |
 | 20 Monster intents | Rejected 2026-12-01 | `production/qa/bot/round-20-rejected-intents-normal.md`: the intent-reading greedy bot won 4.0% against 5.3% for one that ignores intents (400 seeds); families at 5% fell to 7 of 10 on Normal and 2 of 10 on Brutal; reverted |
 | 21 Owner's requests: sorted hand, 3 discards a fight, 9-card hand, run score and ranks | Done 2026-12-01 | `production/qa/bot/round-21-heldout-*.md`: best family 22.3% / 15.0% / 2.7%, greedy 5.3%, random 0.0%; 10 of 10 families at 5% on Normal, 6 of 10 on Brutal; `production/qa/evidence/round21/` (sorted 9-card hand, score on the loss screen, Scores screen, title) |
+| 22 Online leaderboard (Cloudflare Worker + D1) and GitHub Pages deploy | Done 2026-12-01 | `tests/unit/leaderboard.test.ts` (6 tests: a real run passes; a faked score, a cut-short run, an impossible move, a wrong Daily seed and blocked names are refused); live check `tools/bot/leaderboard-smoke.mts`; `production/qa/evidence/round22/` (post button, posted result, online board, empty Daily board) |
 
 Round 1 notes:
 *   The rules live in `src/game/engine.ts` behind `step(tune, state, action) -> { state, events }`. The view keeps drawing its own copy of the run until a step's events have played.
@@ -96,6 +97,17 @@ Round 3 notes:
 *   **Transitions:** every screen change plays a dithered wipe. Throws, hits, kills, level-ups and boss intros keep their effects from earlier rounds.
 *   **Saves:** the run is saved after every step in `rb.run`, and the title offers Continue. A save from a different version is set aside with a message. The game asks the browser to keep its storage (`navigator.storage.persist()`), and the title suggests adding it to the Home Screen when it isn't installed.
 *   **Not done:** the service worker still updates itself on its own. With saves after every step, a reload resumes the run, so no update prompt was added. Packs, shiny cards and the build families are round 4.
+
+Round 22 notes (the owner's request: players post a name and score that others can see):
+*   **Server:** a Cloudflare Worker (`server/leaderboard/`) with a D1 database `pokeroes-leaderboard`, at `https://pokeroes-leaderboard.pilutym.workers.dev`. `npm run lb:deploy` redeploys it; `npm run lb:schema` applies the table.
+*   **Anti-cheat by replay:** the game keeps the run's start (seed, hero, mode, locked items, Oath, Daily date) and every move that changed the run. Posting sends those, not just a score. The Worker replays them with the game's own rules (`verifyRun`) and stores only the score the replay reaches. A made-up score, a cut-short run or an impossible move is refused.
+    *   Replays use `step(..., inPlace = true)`, which skips the per-step copy: 1.8 ms average and 4.1 ms worst over 40 runs, inside the free plan's CPU limit (a copying replay took 21-43 ms).
+    *   A run played on an older game version replays to a different score and is refused as 'version'. Redeploy the Worker whenever the rules or config change, together with the game.
+    *   A bot run posted from outside the game still passes: a replay cannot tell a person from a program. The boards are for fun, not prizes.
+*   **Other limits:** names are 1-16 letters, numbers, spaces and _.-', with a short blocked-word list. Each run can be posted once. 12 posts per 10 minutes from one address, which is stored only as a hash. A Daily Run must use that day's seed, give or take one day for time zones.
+*   **Boards:** Normal, Brutal, Hell and today's Daily Run, top 15 each, on the new Online board screen (from Scores, or after posting).
+*   **Deleting an entry:** `npx wrangler d1 execute pokeroes-leaderboard --remote --config server/leaderboard/wrangler.toml --command "DELETE FROM scores WHERE id = <id>"`.
+*   **Deploy:** the game is published to the `gh-pages` branch of `elekezism/POKEROES`. `tools/deploy-pages.mjs` had a commit message with a space, which Windows split; now fixed.
 
 Round 21 notes (the owner's requests, 2026-12-01):
 *   **Sorted hand:** the hand is kept highest rank first, ties by suit (`sortHand`), after every draw and after a Rite. Fogged cards go to the right end so the order does not reveal them.
