@@ -315,3 +315,50 @@ describe('round 21: sorted hand, discards per fight, run score', () => {
     expect(rankFor(tune, tune.rank_S - 1)).toBe('A');
   });
 });
+
+// Round 25: Fog cap, the hit cap, boss phases, elite rows on map 1, five maps.
+describe('round 25 rules', () => {
+  const enterFirst = (s: RunState) => step(tune, s, legalActions(tune, s).find(a => a.t === 'enter')!).state;
+  const fogged = (s: RunState) => s.fight!.slots.filter((id): id is number => id !== null).filter(id => s.deck.find(c => c.id === id)!.fog).length;
+
+  it('keeps at most fogCount cards face down in the hand across discards', () => {
+    let s = enterFirst(newRun(tune, 3, 'witch'));
+    s.fight!.mon.rules = [{ id: 'fog' }]; s.fight!.disc = 3;
+    for (let k = 0; k < 3; k++) {
+      s = step(tune, s, { t: 'discard', slots: [0] }).state;
+      expect(fogged(s)).toBeLessThanOrEqual(tune.fogCount);
+    }
+    expect(fogged(s)).toBe(tune.fogCount);
+  });
+
+  it('caps one monster hit at hitCapPct of the hero max HP', async () => {
+    const { hitDamage } = await import('../../src/game/engine');
+    const s = newRun(tune, 3, 'rogue');
+    expect(hitDamage(tune, s, 10000, false)).toBe(Math.round(s.maxHp * tune.hitCapPct / 100));
+    expect(hitDamage(tune, s, 10000, true)).toBe(Math.round(s.maxHp * tune.hitCapBossPct / 100));
+    expect(hitDamage(tune, s, 3, false)).toBe(3);
+  });
+
+  it('stops a huge throw at the boss phase line and adds its next rule', () => {
+    let s = enterFirst(newRun(tune, 5, 'knight'));
+    const m = s.fight!.mon;
+    Object.assign(m, { boss: true, hp: 900, maxHp: 900, phase: 0, rules: [{ id: 'thorns' }], allRules: [{ id: 'thorns' }, { id: 'leech' }], cd: 9, cdMax: 9 });
+    s.fight!.bounty = undefined;
+    s.stats.best = 0; s.levels.high = 500; // any throw deals far more than 900
+    const r = step(tune, s, { t: 'throw', slots: [0] });
+    const after = r.state.fight!.mon;
+    expect(after.hp).toBe(600);
+    expect(after.phase).toBe(1);
+    expect(after.rules.map(x => x.id)).toEqual(['thorns', 'leech']);
+    expect(r.events.some(e => e.t === 'phase')).toBe(true);
+  });
+
+  it('puts no elite before row eliteMinRow1 on map 1 and builds five maps', async () => {
+    const { MAPS } = await import('../../src/game/data');
+    expect(MAPS.length).toBe(tune.mapCount);
+    for (let seed = 0; seed < 60; seed++) {
+      const s = newRun(tune, seed, 'knight');
+      expect(s.map.nodes.filter(n => n.type === 'elite' && n.r < tune.eliteMinRow1)).toEqual([]);
+    }
+  });
+});

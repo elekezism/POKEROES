@@ -105,6 +105,7 @@ export const RAMP = {
   rag: ['#141010', '#3a2e2a', '#5a4a40', '#7e6a5a'],
   ogre: ['#14240c', '#3e7a26', '#6ab43e', '#a8e070'],
   blue: ['#0a1430', '#1e3a7a', '#3460c0', '#6a98f0'],
+  sea: ['#06201e', '#14524a', '#2a8a78', '#6ad0b8'],
 } as const satisfies Record<string, Ramp>;
 
 // ---- The heroes -----------------------------------------------------------------------------
@@ -228,4 +229,19 @@ export const WARDEN: Maker = {
   torso: { front: { x: 0, y: 0, rows: [
     'TSSSssssssssssSSsd', 'SSSssssssssssSSssd', 'sSsssTSSSSSTsssssd', 'ssssTSSssssSSssssd', 'dsssSSsssssssSsssd', 'ddssssssggssssssdd',
     'gGgggggggggggggggg', 'vuuUuuuuuuuuuUuuuv', 'vuUuuuuuuuuuuuUuuv', 'vuuuuuuuguuuuuuuuv', 'vuuuuuuuguuuuuuuuv', 'v.vuuv..vuuv..vuuv'] } },
+};
+
+/** The Drowned Knight (round 25, map 3's boss): the Gatewarden's armour, sunk and grown over. */
+export const DROWNED: Maker = {
+  ...WARDEN,
+  skin: RAMP.sea, legs: RAMP.sea, boots: RAMP.dsteel, arm: RAMP.sea, hand: RAMP.steel,
+  pal: { ...WARDEN.pal, b: '#6ad0b8', B: '#c8fff0', o: '#40f0ff', O: '#e0ffff', s: '#2a6a62', S: '#3a8a80', T: '#6ab8a8', d: '#16403c', u: '#1e6a5a', U: '#4ab090', v: '#0e3a30', g: '#8a9aa0', G: '#c8d4d8' },
+};
+
+/** The Bone Colossus (round 25, map 4's boss): an ogre's frame in bone, wider and taller. */
+export const COLOSSUS: Maker = {
+  ...OGRE,
+  dims: { hw: 14, hh: 11, bw: 20, bh: 12, lh: 6 },
+  skin: RAMP.bone, legs: RAMP.bone, boots: RAMP.bone, arm: RAMP.bone,
+  pal: { ...OGRE.pal, e: '#c060ff', E: '#f0c0ff', g: '#fffbea', G: '#ffffff', d: '#a8987a', l: '#4e2678', L: '#7e44b4', m: '#2a1838' },
 };

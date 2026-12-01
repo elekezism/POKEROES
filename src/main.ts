@@ -6,7 +6,7 @@ import { params, manual, clock, seedFrom, audioContext, install } from './hook';
 import { HAND_IDS, HAND_NAME, rankLabel, cardPts, isFace, fmt, handMult as handMultOf, handPts as handPtsOf } from './game/hands';
 import { HEROES as ENGINE_HEROES, ITEM_IDS as ENGINE_ITEM_IDS, ITEM_RARITY as ENGINE_ITEM_RARITY, SUITS as ENGINE_SUITS, MAPS as ENGINE_MAPS, BOSS_RULES, CODEX_LOCKED } from './game/data';
 import { FAMILIES, assembled } from './game/families';
-import { bossCheck, runScore, itemSlots as engineItemSlots, newRun as engineNewRun, step as engineStep, reachable as engineReachable, scoreThrow as engineScoreThrow, heroBonus as engineHeroBonus, itemCost as engineItemCost } from './game/engine';
+import { bossCheck, phaseFloor, runScore, itemSlots as engineItemSlots, newRun as engineNewRun, step as engineStep, reachable as engineReachable, scoreThrow as engineScoreThrow, heroBonus as engineHeroBonus, itemCost as engineItemCost } from './game/engine';
 import { hashSeed } from './game/rng';
 import { CAST, frameCount, renderFrame } from './art/cast';
 import { LEADERBOARD_URL, POST_WHY } from './online';
@@ -223,7 +223,7 @@ function drawCast(id, anim, f, x, y, opts = {}) {
 /** How tall a character stands, in screen pixels at pixel size k. */
 const castHeight = (id, k = CAST_K) => { const s = castFrame(id, CAST[id].kind === 'hero' ? 'front' : 'idle', 0); return (s.ay - s.top) * k; };
 const HERO_KEYS = ['knight', 'rogue', 'witch', 'brute', 'gambler'];
-const MONSTER_KEYS = ['gnawer', 'bat', 'slime', 'skeleton', 'spider', 'ghoul', 'wraith', 'hound', 'ogre', 'golem', 'warden', 'matron', 'wyrm'];
+const MONSTER_KEYS = ['gnawer', 'bat', 'slime', 'skeleton', 'spider', 'ghoul', 'wraith', 'hound', 'ogre', 'golem', 'warden', 'matron', 'drowned', 'colossus', 'wyrm'];
 
 // Masks: '#' first colour, '+' second, 'o' highlight. Drawn at 2 logical px per art pixel.
 const MASK = {
@@ -376,7 +376,7 @@ const RULES = {
   leech: { name: 'Leech', desc: () => 'Heals itself when it hits you' },
   armor: { name: 'Armored', desc: r => `Ignores the first ${r.v} damage of each throw` },
   faceless: { name: 'Faceless', desc: () => 'Face cards score 0 points' },
-  fog: { name: 'Fog', desc: () => `${tune.fogCount} cards each draw are dealt face down` },
+  fog: { name: 'Fog', desc: () => `${tune.fogCount} of your cards are always face down` },
   cramped: { name: 'Cramped', desc: () => '-1 hand size' },
   clumsy: { name: 'Clumsy', desc: () => 'Only 1 discard this fight' },
   spite: { name: 'Spite', desc: () => `+${tune.spiteGain} attack after each throw that fails to kill` },
@@ -385,7 +385,7 @@ const RULES = {
   noRepeat: { name: 'Echo', desc: () => 'Repeating your last hand type deals 0' },
   chaos: { name: 'Rulebreaker', desc: () => 'Takes a new rule every turn' },
 };
-const MAPS = [{ name: 'The Gnawing Crypt' }, { name: 'The Webbed Deep' }, { name: 'The Ashen Throne' }];
+const MAPS = [{ name: 'The Gnawing Crypt' }, { name: 'The Webbed Deep' }, { name: 'The Drowned Vault' }, { name: 'The Bone Court' }, { name: 'The Ashen Throne' }];
 
 const RAR = ['Common', 'Uncommon', 'Rare'];
 const RAR_COL = ['#a8a090', '#5ab0e0', '#e0a030'];
@@ -465,14 +465,28 @@ const MODE_NAME = { normal: 'Normal', brutal: 'Brutal', hell: 'Hell' };
 const MODE_COL = { normal: '#5a2e2a', brutal: '#7a3a18', hell: '#8a1420' };
 const UNLOCK_ALL = params.get('unlock') === 'all';
 function winsOf(p, mode) { return (p.wins && p.wins[mode]) || []; }
-function heroUnlocked(p, i) { return UNLOCK_ALL || i === 0 || MODE_LIST.some(m => winsOf(p, m).includes(HEROES[i - 1].id)); }
+// Round 25: hero N+1 also unlocks at heroCodex<N+1> Codex points, and the second hero on the first
+// Gatewarden kill; Brutal and Hell need wins on the mode before with modeHeroes heroes, not all five.
+const heroCodexNeed = i => tune[`heroCodex${i + 1}`];
+function heroUnlocked(p, i) {
+  return UNLOCK_ALL || i === 0 || MODE_LIST.some(m => winsOf(p, m).includes(HEROES[i - 1].id)) || codexPoints(p) >= heroCodexNeed(i) || (i === 1 && !!p.gateKill);
+}
 function modeUnlocked(p, mode) {
   if (UNLOCK_ALL || mode === 'normal') return true;
   const prev = MODE_LIST[MODE_LIST.indexOf(mode) - 1];
-  return HEROES.every(h => winsOf(p, prev).includes(h.id));
+  return HEROES.filter(h => winsOf(p, prev).includes(h.id)).length >= Math.min(HEROES.length, tune.modeHeroes);
 }
-function lockText(p, i) { return `Win a run with ${FIG[HEROES[i - 1].id].name} to unlock`; }
-function modeLockText(mode) { const prev = MODE_NAME[MODE_LIST[MODE_LIST.indexOf(mode) - 1]]; return `Win on ${prev} with every hero to unlock ${MODE_NAME[mode]}`; }
+function lockText(p, i) { return `Win with ${FIG[HEROES[i - 1].id].name}${i === 1 ? ', slay the Gatewarden' : ''} or reach ${heroCodexNeed(i)} Codex points (you have ${codexPoints(p)})`; }
+function modeLockText(mode) { const prev = MODE_NAME[MODE_LIST[MODE_LIST.indexOf(mode) - 1]]; return `Win on ${prev} with ${tune.modeHeroes} different heroes to unlock ${MODE_NAME[mode]}`; }
+/** The next thing this player can unlock and how far away it is, for the end screens (true numbers only). */
+function nextUnlockText(p) {
+  const i = HEROES.findIndex((_, k) => !heroUnlocked(p, k));
+  if (i > 0) { const need = heroCodexNeed(i) - codexPoints(p); return `Next hero, ${FIG[HEROES[i].id].name}: ${need} Codex point${need === 1 ? '' : 's'} away, or win with ${FIG[HEROES[i - 1].id].name}${i === 1 && !p.gateKill ? ', or slay the Gatewarden' : ''}`; }
+  const m = MODE_LIST.find(x => !modeUnlocked(p, x));
+  if (m) { const prev = MODE_LIST[MODE_LIST.indexOf(m) - 1], have = HEROES.filter(h => winsOf(p, prev).includes(h.id)).length; return `${MODE_NAME[m]} mode: win on ${MODE_NAME[prev]} with ${Math.max(0, tune.modeHeroes - have)} more hero${tune.modeHeroes - have === 1 ? '' : 'es'}`; }
+  const nextItem = lockedItems(p)[0];
+  return nextItem ? `Next item, ${ITEM[nextItem].name}: 1 Codex point away` : '';
+}
 // ---- The Codex (round 9): what this player has found. Each family put together for the first
 // time and each win is a Codex point; each point unlocks the next item in CODEX_LOCKED.
 function codexOf(p) { const c = p.codex || (p.codex = {}); c.items = c.items || []; c.families = c.families || []; c.best = c.best || {}; return c; }
@@ -481,7 +495,7 @@ function lockedItems(p) { return UNLOCK_ALL ? [] : CODEX_LOCKED.slice(Math.min(C
 /** After every step: record items held and families put together; announce the first of each. */
 function checkDiscoveries() {
   if (!run) return;
-  const p = loadProfile(), c = codexOf(p), before = lockedItems(p);
+  const p = loadProfile(), c = codexOf(p), before = lockedItems(p), heroesBefore = HEROES.map((_, i) => heroUnlocked(p, i));
   let changed = false;
   run.items.forEach(id => { if (!c.items.includes(id)) { c.items.push(id); changed = true; } });
   FAMILIES.forEach(f => { if (!c.families.includes(f.id) && assembled(f, run)) {
@@ -492,8 +506,14 @@ function checkDiscoveries() {
   FEATS.forEach(f => { if (!c.feats.includes(f.id) && f.test(run)) { c.feats.push(f.id); changed = true; after(0.6, () => popup(W / 2, 300, `Feat: ${f.name}`, '#8ae8ff', 11, 2.2)); } });
   if (!changed) return;
   saveProfile(p);
+  announceHeroes(heroesBefore, p);
   const got = before.filter(id => !lockedItems(p).includes(id));
   if (got.length) after(1.2, () => popup(W / 2, 330, `Unlocked: ${got.map(id => ITEM[id].name).join(', ')}`, '#ffd060', 12, 2));
+}
+/** Announces heroes that a profile change just unlocked. */
+function announceHeroes(before, p) {
+  const got = HEROES.filter((h, i) => !before[i] && heroUnlocked(p, i)).map(h => FIG[h.id].name);
+  if (got.length) after(1.6, () => { banner('Hero unlocked', got.join(', ')); sfx.fanfare(); });
 }
 // ---- Oaths (round 12): an opt-in ladder per hero and mode. Winning at Oath N unlocks Oath N+1.
 const OATH_MAX = 5;
@@ -511,7 +531,10 @@ const FEATS = [
   { id: 'oath3', name: 'Win under Oath 3 or higher', test: r => r.screen === 'won' && (r.oath || 0) >= 3 },
 ];
 // ---- The Daily Run: one seed per calendar day, Normal and no Oath, best result kept.
-function todayKey() { const d = new Date(); return d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate(); }
+/** Today's date key (yyyymmdd) in UTC, the same date the online board uses (round 25). */
+function todayKey() { const d = new Date(); return d.getUTCFullYear() * 10000 + (d.getUTCMonth() + 1) * 100 + d.getUTCDate(); }
+/** True when the run in play is a Daily Run, read from how it was started, so a resumed Daily still counts. */
+const isDailyRun = () => !!(runOrigin && runOrigin.daily);
 function dailyBest(p) { return p.daily && p.daily.date === todayKey() ? p.daily.best : -1; }
 // ---- Scores and ranks (round 21): every finished run gets a score and a rank (D to SS); the
 // top ten stay in the profile, shown on the Scores screen.
@@ -563,7 +586,7 @@ function recordScore() {
   if (!run) { state.final = null; return; }
   const R = runScore(tune, run), p = loadProfile(), list = p.scores || [];
   const prevBest = list.length ? list[0].score : 0;
-  const entry = { score: R.total, rank: R.rank, hero: run.heroId, mode: run.mode || 'normal', oath: run.oath || 0, won: run.screen === 'won', map: run.mapIndex + 1, date: todayKey(), daily: state.daily === todayKey() };
+  const entry = { score: R.total, rank: R.rank, hero: run.heroId, mode: run.mode || 'normal', oath: run.oath || 0, won: run.screen === 'won', map: run.mapIndex + 1, date: todayKey(), daily: isDailyRun() };
   const all = list.concat(entry).sort((a, b) => b.score - a.score), place = all.indexOf(entry) + 1;
   p.scores = all.slice(0, SCORE_KEEP); saveProfile(p);
   state.final = { ...R, place: place <= SCORE_KEEP ? place : 0, best: R.total > prevBest };
@@ -582,7 +605,7 @@ function recordBest(heroId, mode, maps, won) {
   const p = loadProfile(), c = codexOf(p), b = c.best[heroId] || (c.best[heroId] = {});
   const oath = (run && run.oath) || 0, v = won ? 99 + oath : maps; if ((b[mode] ?? -1) < v) b[mode] = v;
   if (won) { p.oaths = p.oaths || {}; const o = p.oaths[heroId] || (p.oaths[heroId] = {}); o[mode] = Math.max(o[mode] ?? -1, oath); }
-  if (state.daily === todayKey()) { const best = won ? 99 : maps; p.daily = { date: todayKey(), best: Math.max(dailyBest(p), best) }; }
+  if (isDailyRun()) { const best = won ? 99 : maps; p.daily = { date: runOrigin.daily, best: Math.max(p.daily && p.daily.date === runOrigin.daily ? p.daily.best : -1, best) }; }
   saveProfile(p);
 }
 /** Records a win and returns what it unlocked, as names. */
@@ -612,7 +635,8 @@ function startRun(hi) {
   p.lastMode = mode; saveProfile(p);
   const daily = state.daily === todayKey();
   const oath = daily ? 0 : Math.max(0, Math.min(state.oathSel || 0, oathAvailable(p, h.id, mode)));
-  const seed = daily ? hashSeed(todayKey(), 0xda1) >>> 0 : nextRunSeed(), locked = lockedItems(p);
+  // Every Daily starts with no locked items, so everyone plays the same run (round 25).
+  const seed = daily ? hashSeed(todayKey(), 0xda1) >>> 0 : nextRunSeed(), locked = daily ? [] : lockedItems(p);
   run = engineNewRun(tune, seed, h.id, daily ? 'normal' : mode, locked, oath);
   // The run's start and every move are kept so a finished run can be replayed by the online leaderboard.
   runOrigin = { seed, hero: h.id, mode: run.mode, locked: locked.slice(), oath, ...(daily ? { daily: todayKey() } : {}) }; runLog = [];
@@ -724,7 +748,7 @@ function stepPos(s) {
 }
 function applyStep(s, k) {
   if (/ build x/.test(s.text)) music.lift = tune.musicLift; // a build payoff lifts the music for the rest of the fight
-  const F = state.fight; F.disp.pts = s.pts; F.disp.mult = s.mult;
+  const F = state.fight; F.disp.pts = s.pts; F.disp.mult = s.mult; if (F.climb) F.climb.pop = 1;
   const p = stepPos(s);
   const col = s.kind === 'pts' ? '#7ac8ff' : s.kind === 'mult' || s.kind === 'xmult' ? '#ff5a4a' : s.kind === 'gold' ? '#ffd040' : s.kind === 'bad' ? '#a0a0a0' : '#fff';
   popup(p.x, p.y, s.text, col, s.kind === 'xmult' ? 14 : 11);
@@ -762,14 +786,21 @@ function play(evs) {
         F.disp = { pts: e.steps[0].pts, mult: e.steps[0].mult, name: handLabel(e.steps[0].text), dmg: null };
         after(Math.max(0, T + tune.arcHang - 0.21), () => { state.heroAnim = { k: 'throw', t: 0, step: 0.07 }; });
         let k = 0; T += tune.arcHang;
+        // Each scoring step comes a little sooner than the last (round 25): stepTime, x stepAccel each, down to stepMin.
+        const gap = () => Math.max(tune.stepMin, tune.stepTime * Math.pow(tune.stepAccel, k));
+        after(T, () => { F.climb = { pop: 0, t0: null }; });
         airs.forEach((a, i) => {
           after(T, () => { a.mode = 'fly'; a.t = 0; a.fx = a.c.x; a.fy = a.c.y; sfx.throw(); });
           T += tune.cardFly;
           if (!a.scoring) { T += 0.04; return; }
-          e.steps.filter(s => s.who.t === 'card' && s.who.i === i).forEach(s => { const kk = k++; after(T, () => applyStep(s, kk)); T += tune.stepTime; });
+          e.steps.filter(s => s.who.t === 'card' && s.who.i === i).forEach(s => { const kk = k++; after(T, () => applyStep(s, kk)); T += gap(); });
         });
-        e.steps.filter(s => s.who.t !== 'card' && s.who.t !== 'hand').forEach(s => { const kk = k++; after(T, () => applyStep(s, kk)); T += tune.stepTime; });
+        e.steps.filter(s => s.who.t !== 'card' && s.who.t !== 'hand').forEach(s => { const kk = k++; after(T, () => applyStep(s, kk)); T += gap(); });
         T += 0.12;
+        // The points and Mult boxes slide together and the damage counts up, then it lands.
+        const countUp = e.dmg > 0 ? Math.min(tune.countMax, tune.countMin + Math.log10(e.dmg + 1) * 0.08) : 0;
+        after(T, () => { if (F.climb) { F.climb.t0 = state.t; F.climb.dur = countUp; F.climb.dmg = e.dmg; } });
+        T += countUp;
         after(T, () => {
           const last = e.steps[e.steps.length - 1];
           F.disp.dmg = e.dmg; F.disp.pts = last.pts; F.disp.mult = last.mult;
@@ -786,7 +817,10 @@ function play(evs) {
             for (let k = 0; k < 18; k++) state.parts.push({ x: 290 + vr() * 24, y: 420, vx: (vr() - 0.5) * 30, vy: -60 - vr() * 60, t: 0, life: 0.5 + vr() * 0.4, c: ['#ff3020', '#ff8a30', '#ffe070'][k % 3], s: 2 }); // flames rise off the Mult chip, clear of its number
             if (tier >= 2) state.flash = { col: '#ffe070', t: 0.3, dur: 0.3 };
           }
-          if (e.dmg > 0) { shake(3 + Math.log10(e.dmg + 1) * 2.5); sfx.hit(e.dmg > m.maxHp * 0.3); burst(MON_X, MON_Y, 14, ['#ffe070', '#ff8a30', '#ffffff'], 140); }
+          F.climb = null;
+          // How big the hit feels follows the share of the monster's HP it took (round 25), not the raw number.
+          const share = Math.min(1, e.dmg / Math.max(1, m.maxHp));
+          if (e.dmg > 0) { shake(2 + share * (tune.shakeMax - 2)); sfx.hit(share > 0.3); burst(MON_X, MON_Y, Math.round(8 + share * 40), ['#ffe070', '#ff8a30', '#ffffff'], 100 + share * 160, share > 0.5 ? 3 : 2); if (!tier && share > 0.3) state.hitstop = Math.max(state.hitstop || 0, tune.juiceHitstop * share); }
           if (e.gold) { state.gold += e.gold; sfx.coin(); }
           e.shatterIds.forEach(() => popup(MON_X - 60, MON_Y + 50, 'Crystal shattered', '#9ad8f0', 10));
           if (e.heal > 0) { state.hp = e.hpAfter; popup(100, 572, `+${e.heal} HP`, '#70e070', 11); }
@@ -807,11 +841,18 @@ function play(evs) {
         });
         T += 0.8; break;
       }
+      case 'phase': after(T, () => {
+        const m = state.fight.mon; m.hp = e.monHpAfter; m.flash = 0.5; shake(tune.shakeMax); sfx.boss(); state.hitstop = tune.juicePhaseStop;
+        banner(`Phase ${e.phase + 1} of ${tune.bossPhases}`, e.rule ? `${m.name} gains ${RULES[e.rule].name}` : `${m.name} is enraged: +${e.enrage} attack`);
+        burst(MON_X, MON_Y, 40, [BOSS_GLOW[m.kind] || '#ff6030', '#ffffff'], 200, 3);
+      }); T += 0.9; break;
       case 'ruleChange': after(T, () => { popup(MON_X, MON_Y - 80, `New rule: ${RULES[e.rule].name}`, '#ff9a40', 11, 1.4); sfx.boss(); }); T += 0.3; break;
       case 'bounty': after(T + 0.5, () => { if (e.ok) { sfx.coin(); popup(MON_X - 60, MON_Y - 70, e.id === 'finisher' ? `Bounty! ${HAND_NAME[e.hand]} levels up` : `Bounty! +$${e.gold}`, '#8ae8ff', 13, 1.6); burst(MON_X - 60, MON_Y - 70, 24, ['#8ae8ff', '#ffffff', '#ffd050'], 120, 2); } }); break;
       case 'kill': after(T, () => {
         const F = state.fight, m = F.mon;
         F.phase = 'dead'; m.dying = 0.001; sfx.kill(); shake(tune.shakeMax);
+        state.hitstop = m.boss ? tune.juiceBossKillStop : tune.juiceKillStop; if (m.boss) state.flash = { col: BOSS_GLOW[m.kind] || '#ffffff', t: 0.5, dur: 0.5 };
+        if (m.kind === 'warden') { const p = loadProfile(), heroes = HEROES.map((_, i) => heroUnlocked(p, i)); if (!p.gateKill) { p.gateKill = true; saveProfile(p); announceHeroes(heroes, p); } }
         burst(MON_X, MON_Y, 50, ['#ffe070', '#ff8a30', '#ff3030', '#ffffff', '#6a5a50'], 220, 3);
         events.push({ type: 'kill', kind: m.kind });
       }); T += 1.0; break;
@@ -844,7 +885,7 @@ function play(evs) {
   }
   after(T, () => {
     // A loss in a fight plays the hero's fall first, with the fight still on screen.
-    if (end === 'lost' && scene === 'play' && state.fight) { state.heroAnim = { k: 'die', t: 0, step: 0.12 }; after(1.7, () => { sync(); die(); }); return; }
+    if (end === 'lost' && scene === 'play' && state.fight) { state.heroAnim = { k: 'die', t: 0, step: 0.12 }; state.hitstop = tune.juiceKillStop * 2; state.deathFx = 0.001; shake(tune.shakeMax); sfx.hit(true); after(1.7, () => { sync(); die(); }); return; }
     sync();
     if (end === 'won') win(); else if (end === 'lost') die();
   });
@@ -914,6 +955,7 @@ function deathRecap() {
     family: built.length ? `${built[0].name}: built` : near ? `${near.f.name}: ${near.k} of 2 key items` : 'No build family started',
     missing: !built.length && near ? near.f.items.filter(id => !items.includes(id)).map(id => ITEM[id].name).slice(0, 2).join(' or ') : '',
     dealt: m ? m.maxHp - Math.max(0, m.hp) : 0,
+    cause: m ? `${FIG[m.kind].name}${m.boss && tune.bossPhases > 1 ? `, in phase ${(m.phase || 0) + 1} of ${tune.bossPhases}` : ''}, with ${m.rules.length ? m.rules.map(r => RULES[r.id].name).join(' and ') : 'no rules'}` : '',
   };
 }
 /** One tap from the end screen: a new run with the same hero and mode, on a fresh seed. */
@@ -1163,7 +1205,7 @@ const scenes = {
     draw() {
       backdrop(0, 0.3);
       const all = HERO_KEYS.concat(MONSTER_KEYS), page = Math.max(0, Math.min(3, (+params.get('figpage') || 1) - 1)), per = 5, ids = all.slice(page * per, page * per + per);
-      ids.forEach((id, i) => { const anims = Object.keys(CAST[id].anims), y = 16 + i * 122, big = ['ogre', 'golem', 'warden', 'matron', 'wyrm'].includes(id);
+      ids.forEach((id, i) => { const anims = Object.keys(CAST[id].anims), y = 16 + i * 122, big = ['ogre', 'golem', 'warden', 'matron', 'drowned', 'colossus', 'wyrm'].includes(id);
         text(FIG[id].name, 6, y, 8, '#f0e2c8', 'left', true, false);
         anims.forEach((an, j) => { const n = frameCount(id, an), f = Math.floor(state.t * 6) % (n + 3); drawCast(id, an, Math.min(f, n - 1), 30 + j * 58, y + 104, { k: big ? 2 : 3 }); text(an, 30 + j * 58, y + 114, 7, '#a89880', 'center', false, false); }); });
       text(`Page ${page + 1} of 4: add ?figpage=1 to 4 to the address.`, W / 2, 630, 8, '#a89880', 'center', true, false);
@@ -1305,7 +1347,7 @@ const scenes = {
         if (!open) {
           panel(x, y, w, hh, sel ? 'rgba(40,30,30,0.95)' : 'rgba(14,10,18,0.9)', sel ? '#a07040' : '#3a2a2a');
           ctx.save(); ctx.beginPath(); ctx.rect(x + 3, y + 3, 96, hh - 6); ctx.clip(); drawCast(h.id, 'front', 0, x + 51, y + hh - 8, { alpha: 0.18, k: 3 }); ctx.restore();
-          dtext('Locked', x + 108, y + 26, 13, '#8a7a6a', 'left'); text(lockText(prof, i), x + 108, y + 50, 9, '#c8b498', 'left', true, false);
+          dtext('Locked', x + 108, y + 26, 13, '#8a7a6a', 'left'); para(lockText(prof, i), x + 108, y + 46, w - 116, 9, '#c8b498', 12, 'left');
           reg(x, y, w, hh, () => { state.sel = i; sfx.click(); }, lockText(prof, i));
           return;
         }
@@ -1403,6 +1445,9 @@ function endPanel(title, col) {
   const its = R ? R.items : state.items.map(it => it.id);
   its.forEach((id, i) => { const x = 32 + i * 40; rect(x, y, 34, 34, '#0a060c'); rect(x + 2, y + 2, 30, 30, '#22181e'); drawItemIcon({ id }, x + 5, y + 5); reg(x, y, 34, 34, null, `${ITEM[id].name}: ${ITEM[id].desc()}`); });
   if (!its.length) text('No items', 32, y + 17, 10, '#6a6060', 'left', true, false);
+  if (R && R.cause) text(`Slain by ${R.cause}`, W / 2, 184, 9, '#ff9a80', 'center', true, false);
+  const nx = nextUnlockText(loadProfile());
+  if (nx) text(nx, W / 2, 428, 8, '#8ae8ff', 'center', true, false);
   const S = state.final;
   if (S) {
     rankBadge(S.rank, 32, 438, 38);
@@ -1432,7 +1477,7 @@ function drawHeroFigure(x, y) {
   drawCast(state.hero.id, anim, f, x, y, { flash: state.hurt ? state.hurt * 3 : 0, red: true });
 }
 /** Each boss's glow colour. */
-const BOSS_GLOW = { warden: '#ff7a20', matron: '#b060ff', wyrm: '#ff4a20' };
+const BOSS_GLOW = { warden: '#ff7a20', matron: '#b060ff', drowned: '#30e0d0', colossus: '#c070ff', wyrm: '#ff4a20' };
 /** A boss's aura: a pulsing light on the floor and embers rising around it, in its glow colour. */
 function bossGlow(m, x, y, hgt) {
   const col = BOSS_GLOW[m.kind] || '#ff6030', pulse = 0.5 + 0.5 * Math.sin(state.t * 3);
@@ -1470,10 +1515,26 @@ function drawMonster(m) {
   drawMask('claw', bx + 2, by + 3, 2, '#f0d0b0'); text(String(m.cd), bx + 21, by + 18, 13, '#fff', 'center', true, true);
   reg(bx, by, 26, 26, null, `Attacks in ${m.cd} throw${m.cd > 1 ? 's' : ''} for ${m.atk} damage. It attacks every ${m.cdMax} throws.`);
 }
+/** The score climb at the monster (round 25): points x Mult boxes that pop on each step, then slide into the damage. */
+function drawClimb(F) {
+  const C = F.climb, d = F.disp; if (!C || !d) return;
+  C.pop = Math.max(0, C.pop - 0.08);
+  const y = MON_FEET + 14, cx = Math.min(W - 80, Math.max(80, MON_X));
+  if (C.t0 !== null) {
+    const f = C.dur > 0 ? Math.min(1, (state.t - C.t0) / C.dur) : 1, v = Math.round(C.dmg * (1 - Math.pow(1 - f, 3)));
+    dtext(fmt(v), cx, y + 8, Math.round(18 + Math.min(16, Math.log10(C.dmg + 1) * 4) * f), '#ffe070', 'center'); return;
+  }
+  const s = 1 + C.pop * 0.35, pt = String(Math.round(d.pts)), mt = fmt(d.mult);
+  setFont(Math.round(13 * s), true); const pw = ctx.measureText(pt).width + 14, mw = ctx.measureText(mt).width + 14, h = Math.round(18 * s);
+  pill(cx - 8 - pw, y - h / 2, pw, h, T.mana, pt, '#0b1a26', Math.round(13 * s));
+  text('×', cx, y + 1, 12, '#fff', 'center', true, true);
+  pill(cx + 8, y - h / 2, mw, h, '#c42f3d', mt, '#fff', Math.round(13 * s));
+}
 function drawFight() {
   const F = state.fight, m = F.mon;
   backdrop(state.t);
   drawMonster(m);
+  drawClimb(F);
   drawHeroFigure(HERO_FX, HERO_FY);
   // monster HP and rules: top
   const rh = m.rules.length * 15;
@@ -1482,6 +1543,16 @@ function drawFight() {
   if (m.boss || m.elite) { const tag = m.boss ? 'Boss' : 'Big monster'; setFont(9, true); const tw = ctx.measureText(tag).width + 12; pill(344 - tw, 13, tw, 14, m.boss ? '#8a1f2a' : '#6a3a1e', tag, '#ffe0d0', 9); }
   else text(`${MAPS[state.mapIndex].name}, room ${state.node.r + 1}`, 344, 20, 8, '#a89880', 'right', true, false);
   bar(16, 32, 328, 12, m.hp / m.maxHp, '#d0303e', m.shownHp / m.maxHp);
+  // A boss's phase lines (round 25): it cannot be pushed past the next one in a single throw.
+  if (m.boss && tune.bossPhases > 1) for (let k = 1; k < tune.bossPhases; k++) { const x = 16 + Math.round(328 * k / tune.bossPhases); rect(x - 1, 30, 2, 16, '#ffe0d0'); }
+  // The ghost bar: how much HP the raised cards would take, shown instead of the exact number (round 25).
+  if (F.phase === 'choose' && F.sel.length && m.hp > 0) {
+    const g = scoreThrow(F.sel.map(i => F.slots[i]), true), hidden = F.sel.some(i => F.slots[i] && F.slots[i].fog);
+    if (!hidden && g.dmg > 0) {
+      const left = Math.max(phaseFloor(tune, run.fight.mon), m.hp - g.dmg), x0 = 16 + Math.round(328 * left / m.maxHp), x1 = 16 + Math.round(328 * m.hp / m.maxHp);
+      ctx.save(); ctx.globalAlpha = 0.55 + 0.35 * Math.sin(state.t * 8); rect(x0, 32, Math.max(2, x1 - x0), 12, '#fff4d8'); ctx.restore();
+    }
+  }
   text(`${Math.max(0, Math.ceil(m.hp))} / ${m.maxHp}`, 338, 38.5, 9, '#fff', 'right', true, true);
   const urgent = m.cd === 1;
   text(urgent ? `Attacks after your next throw for ${m.atk}` : `Attacks in ${m.cd} throws for ${m.atk}`, 16, 56, 10, urgent ? '#ff7a6a' : '#e0c8a8', 'left', true, urgent);
@@ -1519,7 +1590,8 @@ function drawFight() {
     dtext(HAND_NAME[p.ev.type], 16, PY + 12, 12, '#ffe0a0', 'left');
     text(`Lv${lv}, ${p.scoring.length} card${p.scoring.length > 1 ? 's' : ''} score`, 16, PY + 27, 8, T.muted, 'left', false, false);
     const last = p.steps[p.steps.length - 1];
-    scoreLine(last.pts, last.mult, hidden ? '≈ ?' : `≈ ${p.dmg}`, T.gold);
+    const floor = phaseFloor(tune, run.fight.mon), lethal = !hidden && floor === 0 && p.dmg >= F.mon.hp, breaks = !hidden && floor > 0 && F.mon.hp - p.dmg <= floor;
+    scoreLine(last.pts, last.mult, hidden ? '?' : lethal ? 'Lethal' : breaks ? 'Breaks phase' : '', lethal || breaks ? '#ffd050' : T.gold);
   } else para(state.tut ? 'Tap cards to raise up to 5 above your hand. Only cards that make the hand deal damage.' : 'Raise up to 5 cards. Throw them, or discard and draw new ones.', W / 2, PY + (state.tut ? 12 : 18), 330, 9, '#c8b498', 12, 'center');
   if (F.tipT > 0) text(F.tip, W / 2, PY - 10, 10, '#ff9a80', 'center', true, true);
   const can = F.phase === 'choose' && !busy();
@@ -1728,6 +1800,7 @@ function step() {
     for (let i = ui.length - 1; i >= 0; i--) { const b = ui[i]; if (c.x >= b.x && c.x < b.x + b.w && c.y >= b.y && c.y < b.y + b.h) { if (b.act) { b.act(); ui = []; } break; } } }
   if (state && state.trans && (state.trans.t += STEP) > state.trans.dur) state.trans = null;
   if (state && state.flash && (state.flash.t -= STEP) <= 0) state.flash = null;
+  if (state && state.deathFx) state.deathFx = Math.min(1, state.deathFx + STEP / 1.2); // the colour drains over 1.2 s as the hero falls
   if (scene !== 'play') musicTick();
   scenes[scene].update(STEP); hit.clear();
 }
@@ -1743,6 +1816,7 @@ function drawFrame() {
   ui = []; ctx.setTransform(SCALE, 0, 0, SCALE, 0, 0); ctx.imageSmoothingEnabled = false;
   clear('#07050a'); scenes[scene].draw();
   if (state && state.flash) { ctx.save(); ctx.globalAlpha = 0.45 * state.flash.t / state.flash.dur; rect(0, 0, W, H, state.flash.col); ctx.restore(); }
+  if (state && state.deathFx && scene === 'play') { ctx.save(); ctx.globalCompositeOperation = 'saturation'; ctx.globalAlpha = state.deathFx; rect(0, 0, W, H, '#808080'); ctx.restore(); }
   drawTransition(); drawTooltip();
   if (crt) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(crt, 0, 0); ctx.setTransform(SCALE, 0, 0, SCALE, 0, 0); }
 }

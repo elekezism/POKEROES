@@ -8,7 +8,7 @@
 // rig poses a body for any frame. Original art in a chunky chibi style: big heads, short bodies,
 // three-tone materials and dark outlines.
 import { flat, OUTLINE, Pix, type Frame, type Ramp } from './pixel';
-import { BRUTE, GAMBLER, GHOUL, KNIGHT, maker, OGRE, ROGUE, SKELETON, WARDEN, WITCH, type Maker } from './maker';
+import { BRUTE, COLOSSUS, DROWNED, GAMBLER, GHOUL, KNIGHT, maker, OGRE, ROGUE, SKELETON, WARDEN, WITCH, type Maker } from './maker';
 
 /** The views a figure is drawn from. bk3 = from behind at 45 degrees; fr3 = from the front at 45 degrees. */
 export type View = 'front' | 'back' | 'bk3' | 'fr3';
@@ -275,6 +275,8 @@ export const CAST: Record<string, CastMember> = {
   ghoul: brute('Ghoul', { ...GHOUL, item: claws }, p => ({ armL: p.swing ? 1.3 : 0.5 + (p.raise || 0) * 2.2, armR: p.swing ? 2 * Math.PI - 1.4 : 0.4 + (p.raise || 0) * 2.6 }), [52, 36, 24, 30]),
   ogre: brute('Crypt Ogre', { ...OGRE, item: club }, p => ({ armL: p.swing ? 2 * Math.PI - 1.1 : p.raise ? Math.PI + 0.5 * p.raise : 0.5, armR: 0.4 + (p.raise || 0) * 0.6 }), [96, 62, 38, 54]),
   warden: brute('The Gatewarden', { ...WARDEN, item: halberd }, p => ({ armL: p.swing ? 2 * Math.PI - 1.2 : p.raise ? Math.PI + 0.4 * p.raise : 0.6, armR: 1.0 + (p.raise || 0) * 0.3 }), [120, 76, 44, 66]),
+  drowned: brute('The Drowned Knight', { ...DROWNED, item: halberd }, p => ({ armL: p.swing ? 2 * Math.PI - 1.2 : p.raise ? Math.PI + 0.4 * p.raise : 0.6, armR: 1.0 + (p.raise || 0) * 0.3 }), [120, 76, 44, 66]),
+  colossus: brute('The Bone Colossus', { ...COLOSSUS, item: club }, p => ({ armL: p.swing ? 2 * Math.PI - 1.1 : p.raise ? Math.PI + 0.5 * p.raise : 0.5, armR: 0.4 + (p.raise || 0) * 0.6 }), [120, 76, 44, 66]),
   spider: { name: 'Web Mother', kind: 'monster', scale: 0.82, cw: 76, ch: 46, ax: 34, ay: 42, anims: monAnims(), pose: lowFall,
     draw(P, v, p) {
       const rise = p.raise || 0, sw = p.swing || 0, up = p.bob || 0;
@@ -410,7 +412,7 @@ export const CAST: Record<string, CastMember> = {
 
 /** The ids of the heroes and of the monsters, in the game's order. */
 export const HERO_IDS = ['knight', 'rogue', 'witch', 'brute', 'gambler'];
-export const MONSTER_IDS = ['gnawer', 'bat', 'slime', 'skeleton', 'spider', 'ghoul', 'wraith', 'hound', 'ogre', 'golem', 'warden', 'matron', 'wyrm'];
+export const MONSTER_IDS = ['gnawer', 'bat', 'slime', 'skeleton', 'spider', 'ghoul', 'wraith', 'hound', 'ogre', 'golem', 'warden', 'matron', 'drowned', 'colossus', 'wyrm'];
 
 /** Empty space around every frame, so a pose never pushes the figure off its canvas. */
 const MARGIN = 6;

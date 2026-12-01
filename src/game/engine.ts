@@ -16,7 +16,11 @@ export type Tune = Record<string, number>;
 export interface Rule { id: RuleId; suit?: Suit; v?: number }
 
 /** The monster in a fight. cd counts throws until it attacks; it resets to cdMax. */
-export interface Monster { kind: string; hp: number; maxHp: number; atk: number; cdMax: number; cd: number; rules: Rule[]; boss: boolean; elite: boolean }
+export interface Monster {
+  kind: string; hp: number; maxHp: number; atk: number; cdMax: number; cd: number; rules: Rule[]; boss: boolean; elite: boolean;
+  /** Boss phases (round 25): the phase reached, 0 first, and every rule the boss gains over its phases. */
+  phase?: number; allRules?: Rule[];
+}
 
 /** The kinds of room on the map. */
 export type RoomType = 'fight' | 'elite' | 'heal' | 'artifact' | 'gold' | 'altar' | 'boss';
@@ -115,6 +119,7 @@ export type GameEvent =
   | { t: 'spite'; gain: number }
   | { t: 'attack'; dmg: number; hpAfter: number; leech: number; thorns: number; monHpAfter: number }
   | { t: 'ruleChange'; rule: RuleId }
+  | { t: 'phase'; phase: number; rule: RuleId | null; enrage: number; monHpAfter: number }
   | { t: 'kill'; kind: string; boss: boolean }
   | { t: 'turn' }
   | { t: 'reward'; base: number; interest: number; purse: number }
@@ -222,7 +227,7 @@ function roomType(tune: Tune, s: RunState, r: number, rows: number): RoomType {
   const roll = next(s.streams, 'map') * 100;
   let acc = 0;
   const weights: [RoomType, number][] = [['elite', tune.pElite], ['heal', tune.pHeal], ['artifact', tune.pArtifact], ['gold', tune.pGold], ['altar', tune.pAltar]];
-  for (const [t, p] of weights) { acc += p; if (roll < acc) return t; }
+  for (const [t, p] of weights) { acc += p; if (roll < acc) return t === 'elite' && s.mapIndex === 0 && r < tune.eliteMinRow1 ? 'fight' : t; }
   return 'fight';
 }
 
@@ -237,7 +242,7 @@ function genMap(tune: Tune, s: RunState): RunState['map'] {
       return n;
     });
   }
-  if (!byRow.slice(2).some(row => row.some(n => n.type === 'elite'))) { const row = byRow[3] || byRow[2]; if (row) row[0].type = 'elite'; }
+  if (!byRow.slice(2).some(row => row.some(n => n.type === 'elite'))) { const row = byRow[Math.max(3, s.mapIndex === 0 ? tune.eliteMinRow1 : 0)] || byRow[3] || byRow[2]; if (row) row[0].type = 'elite'; }
   const boss: MapNode = { id: nodes.length, r: rows, c: 2, jx: 0, type: 'boss', next: [], visited: false };
   nodes.push(boss);
   for (let r = 0; r < rows - 1; r++) {
@@ -285,11 +290,39 @@ export function bossCheck(tune: Tune, s: RunState): { kind: string; hp: number; 
   const hp = Math.round(tune[`${kind}_hp`] * tune[`${mode}_hp`] / 100);
   const atk = Math.max(1, Math.round(tune[`${kind}_atk`] * tune[`${mode}_atk`] / 100));
   const cdMax = tune[`${kind}_cd`] + (has(s, 'hourglass') ? 1 : 0), cd = mode === 'hell' ? Math.min(cdMax, tune.hellFirstCd) : cdMax;
-  let hit = atk - (has(s, 'ironskin') ? tune.it_iron : 0);
-  if (s.heroId === 'knight') hit = Math.round(hit * (1 - tune.knight_block / 100));
-  hit = Math.max(1, hit);
+  const hit = hitDamage(tune, s, atk, true);
   const hitsToDie = Math.ceil(s.hp / hit), throws = cd + (hitsToDie - 1) * cdMax;
   return { kind, hp, atk, cd, cdMax, throws, need: Math.ceil(hp / throws), best: s.stats.best };
+}
+
+/**
+ * What one monster hit does to the hero (round 25): attack less Ironskin, less the Knight's block,
+ * at least 1, and never more than hitCapPct % of the hero's max HP (hitCapBossPct for a boss), so a
+ * death takes at least two hits and healing and defence keep mattering.
+ */
+export function hitDamage(tune: Tune, s: RunState, atk: number, boss: boolean): number {
+  let d = atk - (has(s, 'ironskin') ? tune.it_iron : 0);
+  if (s.heroId === 'knight') d = Math.round(d * (1 - tune.knight_block / 100));
+  const cap = Math.max(1, Math.round(s.maxHp * (boss ? tune.hitCapBossPct : tune.hitCapPct) / 100));
+  return Math.min(cap, Math.max(1, d));
+}
+
+/** A map's monster HP and attack multipliers (map 1 is 1; maps 2 to 5 read map<N>Hp and map<N>Atk). */
+const mapMul = (tune: Tune, mi: number, what: 'Hp' | 'Atk') => (mi === 0 ? 1 : tune[`map${mi + 1}${what}`] / 100);
+
+/**
+ * How many of a boss's rules it holds in a phase (round 25): one in the first, one more each phase,
+ * and all of them in the last.
+ */
+export function phaseRuleCount(tune: Tune, n: number, phase: number): number {
+  return phase >= tune.bossPhases - 1 ? n : Math.min(n, phase + 1);
+}
+
+/** The HP line a boss cannot be pushed below while in a phase: 0 in the last phase. */
+export function phaseFloor(tune: Tune, m: Monster): number {
+  // A boss made before phases (an old save) has no phase and fights as one phase.
+  const P = tune.bossPhases, ph = m.phase;
+  return m.boss && ph !== undefined && P > 1 && ph < P - 1 ? Math.ceil(m.maxHp * (P - 1 - ph) / P) : 0;
 }
 
 function makeMonster(tune: Tune, s: RunState, node: MapNode): Monster {
@@ -307,14 +340,15 @@ function makeMonster(tune: Tune, s: RunState, node: MapNode): Monster {
     rules = [makeRule(tune, s, pick(s.streams, 'combat', pool))];
   }
   const boss = node.type === 'boss';
-  const hpMul = boss ? 1 : [1, tune.map2Hp / 100, tune.map3Hp / 100][mi] * (1 + node.r * tune.rowHpGrowth / 100);
-  const atkMul = boss ? 1 : [1, tune.map2Atk / 100, tune.map3Atk / 100][mi] * (1 + node.r * tune.rowAtkGrowth / 100);
+  const hpMul = boss ? 1 : mapMul(tune, mi, 'Hp') * (1 + node.r * tune.rowHpGrowth / 100);
+  const atkMul = boss ? 1 : mapMul(tune, mi, 'Atk') * (1 + node.r * tune.rowAtkGrowth / 100);
   const mode = s.mode ?? 'normal';
   const oathHp = node.type === 'elite' && (s.oath ?? 0) >= 4 ? tune.oathEliteHp / 100 : 1;
   const hp = Math.round(tune[`${kind}_hp`] * hpMul * oathHp * tune[`${mode}_hp`] / 100), atk = Math.max(1, Math.round(tune[`${kind}_atk`] * atkMul * tune[`${mode}_atk`] / 100));
   // The Hourglass slows the reset only; in Hell the first countdown is always hellFirstCd.
   const cdMax = tune[`${kind}_cd`] + (has(s, 'hourglass') ? 1 : 0);
   const cd = mode === 'hell' ? Math.min(cdMax, tune.hellFirstCd) : cdMax;
+  if (boss && tune.bossPhases > 1) return { kind, hp, maxHp: hp, atk, cdMax, cd, rules: rules.slice(0, phaseRuleCount(tune, rules.length, 0)), allRules: rules, phase: 0, boss, elite: false };
   return { kind, hp, maxHp: hp, atk, cdMax, cd, rules, boss, elite: node.type === 'elite' };
 }
 
@@ -349,7 +383,11 @@ function refill(tune: Tune, s: RunState): void {
     F.slots[i] = id;
     fresh.push(id);
   }
-  if (hasRule(s, 'fog')) shuffle(s.streams, 'deck', fresh).slice(0, tune.fogCount).forEach(id => { card(s, id).fog = true; });
+  // Fog (round 25): keeps fogCount cards face down in the hand, fogging fresh cards only to make up the count.
+  if (hasRule(s, 'fog')) {
+    const down = F.slots.filter(id => id !== null && card(s, id).fog).length;
+    shuffle(s.streams, 'deck', fresh).slice(0, Math.max(0, tune.fogCount - down)).forEach(id => { card(s, id).fog = true; });
+  }
   sortHand(s);
 }
 
@@ -474,13 +512,34 @@ function hurt(s: RunState, d: number): void {
   if (has(s, 'grudge')) s.counters.grudge = counter(s, 'grudge') + 1;
 }
 
+/**
+ * Takes HP from the monster. A boss in a phase stops at that phase's line (round 25): the rest of the
+ * damage is lost, it moves to the next phase and gains its next rule, or grows angrier when it has none.
+ */
+function hitMonster(tune: Tune, s: RunState, amount: number, ev: GameEvent[]): void {
+  const F = s.fight!, m = F.mon, floor = phaseFloor(tune, m);
+  m.hp -= amount;
+  if (floor > 0 && m.hp <= floor) {
+    m.hp = floor; m.phase = (m.phase ?? 0) + 1;
+    const all = m.allRules ?? m.rules, n = phaseRuleCount(tune, all.length, m.phase);
+    const gained = all.slice(m.rules.length, n);
+    m.rules = all.slice(0, n);
+    let enrage = 0;
+    if (!gained.length && tune.bossEnrage > 0) { enrage = Math.max(1, Math.round(m.atk * tune.bossEnrage / 100)); m.atk += enrage; }
+    if (gained.some(r => r.id === 'clumsy')) F.disc = Math.min(F.disc, 1);
+    ev.push({ t: 'phase', phase: m.phase, rule: gained.length ? gained[gained.length - 1].id : null, enrage, monHpAfter: m.hp });
+  }
+  if (m.hp < 0) m.hp = 0;
+}
+
 function doThrow(tune: Tune, s: RunState, slots: number[], ev: GameEvent[]): void {
   const F = s.fight!, m = F.mon;
   const res = scoreThrow(tune, s, slots, false);
   res.cards.forEach(c => { c.fog = false; });
   slots.forEach(i => { F.slots[i] = null; });
   F.throws++; F.lastType = res.ev.type; F.hex = 0; F.surge = 0; s.stats.throws++;
-  m.hp -= res.dmg; s.stats.score += res.dmg; s.stats.best = Math.max(s.stats.best, res.dmg);
+  const phaseEv: GameEvent[] = [];
+  hitMonster(tune, s, res.dmg, phaseEv); s.stats.score += res.dmg; s.stats.best = Math.max(s.stats.best, res.dmg);
   if (res.gold) s.gold += res.gold;
   res.cards.forEach(c => { if (!res.shatter.includes(c)) F.pile.push(c.id); });
   if (res.shatter.length) s.deck = s.deck.filter(c => !res.shatter.includes(c));
@@ -489,8 +548,8 @@ function doThrow(tune: Tune, s: RunState, slots: number[], ev: GameEvent[]): voi
     const h = Math.min(tune.it_vampMax, Math.floor(res.dmg * tune.it_vamp / 100));
     const before = s.hp; s.hp = Math.min(s.maxHp, s.hp + h); heal = s.hp - before;
   }
-  if (m.hp <= 0) m.hp = 0;
   ev.push({ t: 'throw', slots, cardIds: res.cards.map(c => c.id), scoringIds: res.scoring.map(c => c.id), steps: res.steps, hand: res.ev.type, dmg: res.dmg, gold: res.gold, shatterIds: res.shatter.map(c => c.id), monHpAfter: m.hp, heal, hpAfter: s.hp });
+  ev.push(...phaseEv);
   if (m.hp <= 0) return kill(tune, s, ev);
   monsterTurn(tune, s, ev);
 }
@@ -500,15 +559,16 @@ function monsterTurn(tune: Tune, s: RunState, ev: GameEvent[]): void {
   if (hasRule(s, 'spite')) { const g = tune.spiteGain * (s.mapIndex + 1); m.atk += g; ev.push({ t: 'spite', gain: g }); }
   m.cd--;
   if (m.cd <= 0) {
-    let d = m.atk - (has(s, 'ironskin') ? tune.it_iron : 0);
-    if (s.heroId === 'knight') d = Math.round(d * (1 - tune.knight_block / 100));
-    d = Math.max(1, d);
+    const d = hitDamage(tune, s, m.atk, m.boss);
     hurt(s, d); F.hits = (F.hits ?? 0) + 1;
     let leech = 0, thorns = 0;
-    if (hasRule(s, 'leech')) { const before = m.hp; m.hp = Math.min(m.maxHp, m.hp + Math.round(m.atk * tune.leechPct / 100)); leech = m.hp - before; }
-    if (has(s, 'thornmail')) { thorns = tune.it_thorn * (s.mapIndex + 1); m.hp = Math.max(0, m.hp - thorns); }
+    // Leech heals a boss only up to the top of its current phase.
+    const top = m.boss && tune.bossPhases > 1 ? Math.ceil(m.maxHp * (tune.bossPhases - (m.phase ?? 0)) / tune.bossPhases) : m.maxHp;
+    if (hasRule(s, 'leech')) { const before = m.hp; m.hp = Math.max(m.hp, Math.min(top, m.hp + Math.round(m.atk * tune.leechPct / 100))); leech = m.hp - before; }
+    const after: GameEvent[] = [];
+    if (has(s, 'thornmail')) { thorns = tune.it_thorn * (s.mapIndex + 1); hitMonster(tune, s, thorns, after); }
     m.cd = m.cdMax;
-    ev.push({ t: 'attack', dmg: d, hpAfter: s.hp, leech, thorns, monHpAfter: m.hp });
+    ev.push({ t: 'attack', dmg: d, hpAfter: s.hp, leech, thorns, monHpAfter: m.hp }, ...after);
   }
   if (hasRule(s, 'chaos')) {
     const pool = POOL_MED.concat(POOL_HARSH).filter(x => x !== 'spite' && !m.rules.some(r => r.id === x));

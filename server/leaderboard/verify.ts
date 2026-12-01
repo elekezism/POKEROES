@@ -69,7 +69,7 @@ export function verifyRun(tune: Tune, sub: Submission, nowMs: number): { ok: tru
   let board: string = o.mode;
   if (o.daily !== undefined) {
     const today = dateKey(nowMs), near = [dateKey(nowMs - 86400000), today, dateKey(nowMs + 86400000)];
-    if (!near.includes(o.daily) || o.seed !== dailySeed(o.daily) || o.mode !== 'normal' || o.oath !== 0) return { ok: false, why: 'daily' };
+    if (!near.includes(o.daily) || o.seed !== dailySeed(o.daily) || o.mode !== 'normal' || o.oath !== 0 || o.locked.length) return { ok: false, why: 'daily' };
     board = `daily-${o.daily}`;
   }
   let s;

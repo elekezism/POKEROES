@@ -60,6 +60,8 @@ export type RuleId = 'deadSuit' | 'thorns' | 'leech' | 'armor' | 'faceless' | 'f
 export const BOSS_VARIANTS: Record<string, RuleId[][]> = {
   warden: [['armor', 'fog'], ['thorns', 'cramped'], ['deadSuit', 'clumsy']],
   matron: [['noRepeat', 'leech'], ['faceless', 'spite'], ['greedy', 'thorns']],
+  drowned: [['leech', 'fog', 'clumsy'], ['armor', 'weary', 'spite'], ['thorns', 'noRepeat', 'cramped']],
+  colossus: [['greedy', 'armor', 'thorns'], ['faceless', 'leech', 'weary'], ['deadSuit', 'spite', 'fog']],
   wyrm: [['spite', 'weary', 'fog'], ['noRepeat', 'armor', 'cramped'], ['greedy', 'leech', 'faceless']],
 };
 
@@ -81,15 +83,17 @@ export const POOL_HARSH: RuleId[] = ['weary', 'greedy', 'noRepeat'];
 /** A map: its monster kinds, its big monsters and its boss. */
 export interface MapData { kinds: string[]; elites: string[]; boss: string }
 
-/** The three maps, in order. */
+/** The five maps, in order (round 25 added the Drowned Vault and the Bone Court before the Ashen Throne). */
 export const MAPS: MapData[] = [
   { kinds: ['gnawer', 'bat', 'slime', 'skeleton'], elites: ['ogre'], boss: 'warden' },
   { kinds: ['spider', 'ghoul', 'skeleton', 'bat'], elites: ['ogre', 'golem'], boss: 'matron' },
+  { kinds: ['slime', 'wraith', 'spider', 'ghoul'], elites: ['golem', 'ogre'], boss: 'drowned' },
+  { kinds: ['skeleton', 'hound', 'wraith', 'ghoul'], elites: ['ogre', 'golem'], boss: 'colossus' },
   { kinds: ['wraith', 'hound', 'spider', 'ghoul'], elites: ['golem', 'ogre'], boss: 'wyrm' },
 ];
 
 /** The rules each boss always carries. */
-export const BOSS_RULES: Record<string, RuleId[]> = { warden: ['armor', 'fog'], matron: ['noRepeat', 'leech'], wyrm: ['chaos', 'spite'] };
+export const BOSS_RULES: Record<string, RuleId[]> = { warden: ['armor', 'fog'], matron: ['noRepeat', 'leech'], drowned: ['leech', 'fog', 'clumsy'], colossus: ['greedy', 'armor', 'thorns'], wyrm: ['chaos', 'spite'] };
 
 /** An item's rarity: 0 Common, 1 Uncommon, 2 Rare. */
 export type Rarity = 0 | 1 | 2;
