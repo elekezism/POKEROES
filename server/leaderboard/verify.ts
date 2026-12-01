@@ -17,10 +17,18 @@ export interface Submission {
 }
 
 /** A run that passed: what gets stored. */
-export interface Verified { score: number; rank: string; hero: string; mode: Mode; oath: number; won: boolean; map: number; board: string; name: string }
+export interface Verified { score: number; rank: string; hero: string; mode: Mode; oath: number; won: boolean; map: number; board: string; name: string; items: string[] }
 
 /** Limits for a submission. */
-export const LIMITS = { nameMax: 16, logMax: 4000, oathMax: 5 };
+export const LIMITS = { nameMax: 16, logMax: 4000, oathMax: 5, keep: 10 };
+
+/**
+ * Whether a score earns a place on a board that holds `scores` (best first), keeping LIMITS.keep:
+ * the board has room, or it beats the lowest kept score (a tie does not displace it).
+ */
+export function qualifies(scores: number[], score: number): boolean {
+  return scores.length < LIMITS.keep || score > scores[LIMITS.keep - 1];
+}
 
 // A short list of words a name may not contain. It catches the obvious; the owner deletes the rest.
 const BLOCKED = ['fuck', 'shit', 'cunt', 'nigg', 'fag', 'rape', 'nazi', 'hitler', 'whore', 'slut', 'bitch', 'dick', 'cock', 'pussy', 'porn', 'retard'];
@@ -46,7 +54,8 @@ export function dateKey(ms: number): number { const d = new Date(ms); return d.g
  * Checks a submission and replays it. Returns what to store, or the reason it was refused:
  * 'name' (bad name), 'bad' (malformed or impossible run), 'unfinished' (the run did not end),
  * 'version' (the replay scored differently from the player's game, usually an older game version),
- * 'daily' (a Daily Run seed for a day that is not today, give or take one day for time zones).
+ * 'daily' (a Daily Run seed for a day that is not today, give or take one day for time zones),
+ * 'notwin' (only won runs go on a board).
  */
 export function verifyRun(tune: Tune, sub: Submission, nowMs: number): { ok: true; run: Verified } | { ok: false; why: string } {
   const name = cleanName(sub && sub.name);
@@ -72,7 +81,8 @@ export function verifyRun(tune: Tune, sub: Submission, nowMs: number): { ok: tru
     }
   } catch { return { ok: false, why: 'bad' }; }
   if (!isOver(s)) return { ok: false, why: 'unfinished' };
+  if (s.screen !== 'won') return { ok: false, why: 'notwin' };
   const R = runScore(tune, s);
   if (R.total !== sub.score) return { ok: false, why: 'version' };
-  return { ok: true, run: { score: R.total, rank: R.rank, hero: o.hero, mode: o.mode as Mode, oath: o.oath, won: s.screen === 'won', map: s.mapIndex + 1, board, name } };
+  return { ok: true, run: { score: R.total, rank: R.rank, hero: o.hero, mode: o.mode as Mode, oath: o.oath, won: s.screen === 'won', map: s.mapIndex + 1, board, name, items: s.items.slice() } };
 }

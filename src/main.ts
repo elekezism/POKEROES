@@ -712,17 +712,29 @@ let runOrigin = null, runLog = null;
 const BOARDS = [['normal', 'Normal'], ['brutal', 'Brutal'], ['hell', 'Hell'], ['daily', 'Daily']];
 function boardName(b) { return b.startsWith('daily') ? 'today\'s Daily Run' : `the ${MODE_NAME[b] || b} board`; }
 /** Asks for a name and posts the run that just ended to the online leaderboard. */
+/** Reads the run's board; a win that beats its 10th place opens the name window a moment later. */
+async function checkQualifies(P) {
+  try {
+    const j = await (await fetch(`${LEADERBOARD_URL}/top?board=${P.board}`)).json();
+    if (!j.ok) return;
+    const keep = j.keep || 10, scores = j.rows.map(r => r.score);
+    P.qualifies = scores.length < keep || P.score > scores[keep - 1];
+    P.place = scores.filter(x => x >= P.score).length + 1;
+    P.checked = true;
+    if (P.qualifies) { P.result = `New high score: #${P.place} on ${boardName(P.board)}. Leave your name!`; setTimeout(() => { if (state.post === P) postOnline(); }, 1500); /* real time: the game timer runs only in play */ }
+  } catch { P.result = 'Could not reach the leaderboard. Check your connection.'; }
+}
 async function postOnline() {
-  const P = state.post; if (!P || P.sent || P.sending) return;
+  const P = state.post; if (!P || !P.qualifies || P.sent || P.sending) return;
   const p = loadProfile();
-  const name = window.prompt('Your name on the online leaderboard (up to 16 letters, numbers and spaces):', p.playerName || '');
+  const name = window.prompt(`New high score! #${P.place} on ${boardName(P.board)} with ${fmt(P.score)}.\nYour name (up to 16 letters, numbers and spaces):`, p.playerName || '');
   if (name === null) return;
   p.playerName = name.trim().slice(0, 16); saveProfile(p);
   P.sending = true; P.result = 'Posting...'; sfx.click();
   try {
     const res = await fetch(`${LEADERBOARD_URL}/submit`, { method: 'POST', body: JSON.stringify({ name: p.playerName, origin: P.origin, log: P.log, score: P.score }) });
     const j = await res.json();
-    if (j.ok) { P.sent = true; P.result = `Posted: #${j.place} on ${boardName(j.board)}`; sfx.level(); world.cache = {}; }
+    if (j.ok) { P.sent = true; P.result = `Saved: #${j.place} on ${boardName(j.board)}`; sfx.level(); setTimeout(() => { if (state.post === P) toWorld(P.board); }, 900); }
     else P.result = POST_WHY[j.why] || 'The leaderboard could not take this run.';
   } catch { P.result = 'Could not reach the leaderboard. Check your connection.'; }
   P.sending = false;
@@ -732,7 +744,7 @@ const world = { board: 'normal', cache: {}, back: 'scores' };
 async function loadBoard(b) {
   if (world.cache[b] && world.cache[b].rows) return;
   world.cache[b] = { loading: true };
-  try { const j = await (await fetch(`${LEADERBOARD_URL}/top?board=${b}&limit=15`)).json(); world.cache[b] = j.ok ? { rows: j.rows } : { err: 'The leaderboard could not be read.' }; }
+  try { const j = await (await fetch(`${LEADERBOARD_URL}/top?board=${b}`)).json(); world.cache[b] = j.ok ? { rows: j.rows } : { err: 'The leaderboard could not be read.' }; }
   catch { world.cache[b] = { err: 'Could not reach the leaderboard. Check your connection.' }; }
 }
 function toWorld(board) { world.board = board || world.board; world.back = scene; world.cache = {}; loadBoard(world.board); scene = 'world'; sfx.click(); transition(); }
@@ -748,7 +760,10 @@ function recordScore() {
   const all = list.concat(entry).sort((a, b) => b.score - a.score), place = all.indexOf(entry) + 1;
   p.scores = all.slice(0, SCORE_KEEP); saveProfile(p);
   state.final = { ...R, place: place <= SCORE_KEEP ? place : 0, best: R.total > prevBest };
-  state.post = runOrigin && runLog ? { origin: runOrigin, log: runLog.slice(), score: R.total, sent: false, sending: false, result: '' } : null;
+  state.endBoard = runOrigin && runOrigin.daily ? 'daily' : (run.mode || 'normal');
+  // Only a win can go on the online board, and only if it beats the board's 10th place (round 23).
+  state.post = run.screen === 'won' && runOrigin && runLog ? { origin: runOrigin, log: runLog.slice(), score: R.total, board: state.endBoard, qualifies: false, checked: false, sent: false, sending: false, result: '' } : null;
+  if (state.post) checkQualifies(state.post);
 }
 function rankBadge(rank, x, y, size) {
   const col = RANK_COL[rank]; chamfer(x, y, size, size, Math.round(size / 5)); ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fill(); ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.stroke();
@@ -1383,16 +1398,19 @@ const scenes = {
       const C = world.cache[world.board], me = loadProfile().playerName;
       if (!C || C.loading) text('Loading...', W / 2, 140, 11, '#a89880');
       else if (C.err) para(C.err, W / 2, 140, 300, 10, '#ff9a80', 13, 'center');
-      else if (!C.rows.length) para(world.board === 'daily' ? 'No one has posted today\'s Daily Run yet. Be the first.' : 'No runs posted on this board yet. Be the first.', W / 2, 140, 300, 10, '#a89880', 13, 'center');
-      else C.rows.forEach((e, i) => { const y = 82 + i * 30, mine = me && e.name === me;
-        panel(12, y, 336, 27, i === 0 ? 'rgba(48,36,16,0.92)' : mine ? 'rgba(20,34,52,0.92)' : 'rgba(21,17,27,0.88)', i === 0 ? '#c8a040' : mine ? '#4a9aff' : T.edge);
-        text(String(i + 1), 26, y + 14, 10, '#a89880', 'center', true, true);
-        text(e.rank, 50, y + 14, e.rank.length > 1 ? 9 : 11, RANK_COL[e.rank] || '#fff', 'center', true, true);
-        text(e.name, 66, y + 10, 10, mine ? '#a8d0ff' : '#f0e2c8', 'left', true, false);
-        text(`${FIG[e.hero] ? FIG[e.hero].name : e.hero}${e.oath ? ` · Oath ${e.oath}` : ''} · ${e.won ? 'Won' : `map ${e.map}`}`, 66, y + 21, 8, '#a89880', 'left', false, false);
-        text(fmt(e.score), 340, y + 14, 12, '#ffe0a0', 'right', true, true); });
+      else if (!C.rows.length) para(world.board === 'daily' ? 'No one has won today\'s Daily Run yet. Win it to take first place.' : 'No wins on this board yet. Win a run to take first place.', W / 2, 140, 300, 10, '#a89880', 13, 'center');
+      else C.rows.forEach((e, i) => { const y = 80 + i * 46, mine = me && e.name === me;
+        panel(12, y, 336, 43, i === 0 ? 'rgba(48,36,16,0.92)' : mine ? 'rgba(20,34,52,0.92)' : 'rgba(21,17,27,0.88)', i === 0 ? '#c8a040' : mine ? '#4a9aff' : T.edge);
+        text(String(i + 1), 24, y + 15, 11, i === 0 ? '#ffd050' : '#a89880', 'center', true, true);
+        rankBadge(e.rank, 34, y + 5, 20);
+        text(e.name, 60, y + 11, 11, mine ? '#a8d0ff' : '#f0e2c8', 'left', true, false);
+        text(`${FIG[e.hero] ? FIG[e.hero].name : e.hero}${e.oath ? ` · Oath ${e.oath}` : ''}`, 60, y + 25, 8, '#c8b498', 'left', false, false);
+        text(fmt(e.score), 340, y + 13, 13, '#ffe0a0', 'right', true, true);
+        (e.items || []).forEach((id, k) => { if (!ITEM[id]) return; const ix = 340 - (e.items.length - k) * 22, iy = y + 22; // right-aligned under the score
+          rect(ix - 1, iy - 1, 20, 20, '#0a060c'); drawItemIcon({ id }, ix + 1, iy + 1, 2); reg(ix - 1, iy - 1, 20, 20, null, `${ITEM[id].name}: ${ITEM[id].desc()}`); });
+        reg(12, y, 200, 43, null, `${e.name}: ${fmt(e.score)} with ${FIG[e.hero] ? FIG[e.hero].name : e.hero}${e.oath ? ` under Oath ${e.oath}` : ''}. Items: ${(e.items || []).map(id => ITEM[id] ? ITEM[id].name : id).join(', ') || 'none'}.`); });
       button(70, 552, 220, 32, 'Back', () => { scene = world.back; transition(); }, { key: 'Esc', size: 12, col: '#3a2a34' });
-      text('Every posted run is replayed by the server to check its score.', W / 2, 600, 8, '#8a7a6a', 'center', true, false);
+      text('The top 10 wins. Each is replayed by the server to check it.', W / 2, 600, 8, '#8a7a6a', 'center', true, false);
     },
   },
   scores: {
@@ -1535,14 +1553,16 @@ const scenes = {
     },
   },
   over: {
-    update(dt) { state.t += dt; if (pressed('KeyO') && state.post) { if (state.post.sent) toWorld(state.post.origin.daily ? 'daily' : state.post.origin.mode); else postOnline(); } else if (pressed('Enter') || pressed('KeyR')) againRun(); else if (pressed('KeyT') || pressed('Escape')) toTitle(); },
+    update(dt) { state.t += dt; if (pressed('KeyO')) endO(); else if (pressed('Enter') || pressed('KeyR')) againRun(); else if (pressed('KeyT') || pressed('Escape')) toTitle(); },
     draw() { scenes.play.draw(); endPanel('You have fallen', '#ff6a5a'); },
   },
   results: {
-    update(dt) { state.t += dt; if (pressed('KeyO') && state.post) { if (state.post.sent) toWorld(state.post.origin.daily ? 'daily' : state.post.origin.mode); else postOnline(); } else if (pressed('Enter') || pressed('KeyR')) againRun(); else if (pressed('KeyT') || pressed('Escape')) toTitle(); },
+    update(dt) { state.t += dt; if (pressed('KeyO')) endO(); else if (pressed('Enter') || pressed('KeyR')) againRun(); else if (pressed('KeyT') || pressed('Escape')) toTitle(); },
     draw() { scenes.play.draw(); endPanel('Victory', '#ffd060'); },
   },
 };
+/** The end screen's O button: leave a name for a qualifying win, otherwise open the run's board. */
+function endO() { const P = state.post; if (P && P.qualifies && !P.sent) postOnline(); else toWorld(state.endBoard || 'normal'); }
 function endPanel(title, col) {
   const R = state.recap;
   rect(0, 0, W, H, 'rgba(6,2,8,0.72)'); panel(16, 96, 328, 460, 'rgba(18,10,16,0.96)', col);
@@ -1578,10 +1598,10 @@ function endPanel(title, col) {
     reg(32, 436, 296, 42, null, `Rank ${S.rank}. ` + S.parts.filter(([, v]) => v).map(([k, v]) => `${k} ${fmt(v)}`).join(', ') + (S.mult !== 1 ? `; all times ${S.mult.toFixed(2)}` : '') + `. Ranks: C ${fmt(tune.rank_C)}, B ${fmt(tune.rank_B)}, A ${fmt(tune.rank_A)}, S ${fmt(tune.rank_S)}, SS ${fmt(tune.rank_SS)}.`);
   }
   button(32, 482, 296, 40, `Again: ${HEROES_NAME()}, ${MODE_NAME[state.lastRunMode || 'normal']}`, againRun, { key: 'Enter', size: 13, col: '#c4562a' });
-  const P = state.post;
-  button(32, 528, P ? 144 : 296, 22, 'Title screen', toTitle, { key: 'T', size: 10, col: '#3a2a34' });
-  if (P) button(184, 528, 144, 22, P.sent ? 'See online board' : P.sending ? 'Posting...' : 'Post score online', P.sent ? () => toWorld(P.origin.daily ? 'daily' : P.origin.mode) : postOnline,
-    { key: 'O', size: 10, col: '#2a4a6a', disabled: P.sending, tip: 'Put your name and this score on the online leaderboard. The server replays your run to check it.' });
+  const P = state.post, naming = P && P.qualifies && !P.sent;
+  button(32, 528, 144, 22, 'Title screen', toTitle, { key: 'T', size: 10, col: '#3a2a34' });
+  button(184, 528, 144, 22, naming ? (P.sending ? 'Saving...' : 'Leave your name') : 'Leaderboard', endO,
+    { key: 'O', size: 10, col: naming ? '#c4562a' : '#2a4a6a', disabled: !!(P && P.sending), tip: naming ? 'Your win beats the 10th best: put your name on the leaderboard' : `The top 10 wins on ${boardName(state.endBoard || 'normal')}` });
   if (P && P.result) { panel(16, 560, 328, 30, 'rgba(10,8,14,0.95)', P.sent ? '#4a9aff' : '#c08040'); para(P.result, W / 2, 572, 310, 9, P.sent ? '#a8d0ff' : '#ffd0a0', 11, 'center'); }
 }
 

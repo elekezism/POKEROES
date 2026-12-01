@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import config from '../../data/config.json';
 import { isOver, newRun, runScore, step, type Action, type RunState } from '../../src/game/engine';
-import { cleanName, dailySeed, verifyRun, type Submission } from '../../server/leaderboard/verify';
+import { cleanName, dailySeed, qualifies, verifyRun, type Submission } from '../../server/leaderboard/verify';
 import { POLICIES } from '../../tools/bot/policies';
 import { makeStreams, next } from '../../src/game/rng';
 
@@ -21,16 +21,24 @@ function playedRun(seed: number, daily?: number): { sub: Submission; end: RunSta
   return { sub: { name: 'Tester', origin, log, score: runScore(tune, s).total }, end: s };
 }
 
+/** The first seed from `from` where the bot wins, and the first where it loses. */
+function firstRun(won: boolean, from = 0) { for (let seed = from; ; seed++) { const r = playedRun(seed); if ((r.end.screen === 'won') === won) return r; } }
+
 describe('online leaderboard check', () => {
-  it('accepts a real run and stores the score its replay reaches', () => {
-    const { sub, end } = playedRun(3);
+  it('accepts a real won run and stores the score and items its replay reaches', () => {
+    const { sub, end } = firstRun(true);
     const res = verifyRun(tune, sub, NOW);
     expect(res.ok).toBe(true);
-    if (res.ok) { expect(res.run.score).toBe(runScore(tune, end).total); expect(res.run.board).toBe('normal'); }
+    if (res.ok) { expect(res.run.score).toBe(runScore(tune, end).total); expect(res.run.board).toBe('normal'); expect(res.run.items).toEqual(end.items); }
+  });
+
+  it('refuses a lost run: only wins go on a board', () => {
+    const { sub } = firstRun(false);
+    expect(verifyRun(tune, sub, NOW)).toEqual({ ok: false, why: 'notwin' });
   });
 
   it('refuses a run whose claimed score differs from its replay', () => {
-    const { sub } = playedRun(3);
+    const { sub } = firstRun(true);
     expect(verifyRun(tune, { ...sub, score: sub.score + 1000 }, NOW)).toEqual({ ok: false, why: 'version' });
   });
 
@@ -48,9 +56,17 @@ describe('online leaderboard check', () => {
     const day = 20261201;
     const good = playedRun(dailySeed(day), day);
     const res = verifyRun(tune, good.sub, NOW);
-    expect(res.ok && res.run.board).toBe(`daily-${day}`);
+    if (good.end.screen === 'won') expect(res.ok && res.run.board).toBe(`daily-${day}`); else expect(res).toEqual({ ok: false, why: 'notwin' });
     const wrong = playedRun(3, day);
     expect(verifyRun(tune, wrong.sub, NOW)).toEqual({ ok: false, why: 'daily' });
+  });
+
+  it('lets a score onto a board only while there is room or when it beats the 10th', () => {
+    const ten = [100, 90, 80, 70, 60, 50, 40, 30, 20, 10];
+    expect(qualifies(ten.slice(0, 9), 1)).toBe(true);
+    expect(qualifies(ten, 11)).toBe(true);
+    expect(qualifies(ten, 10)).toBe(false);
+    expect(qualifies(ten, 5)).toBe(false);
   });
 
   it('cleans names and refuses empty, long or blocked ones', () => {

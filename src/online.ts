@@ -14,4 +14,6 @@ export const POST_WHY: Record<string, string> = {
   daily: 'A Daily Run can only be posted on its own day.',
   unfinished: 'Only a finished run can be posted.',
   bad: 'This run could not be checked.',
+  notwin: 'Only a won run can go on the leaderboard.',
+  low: 'Someone beat this score while you were typing: it is no longer in the top 10.',
 };

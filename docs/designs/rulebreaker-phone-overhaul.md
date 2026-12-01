@@ -82,6 +82,7 @@ is built.
 | 20 Monster intents | Rejected 2026-12-01 | `production/qa/bot/round-20-rejected-intents-normal.md`: the intent-reading greedy bot won 4.0% against 5.3% for one that ignores intents (400 seeds); families at 5% fell to 7 of 10 on Normal and 2 of 10 on Brutal; reverted |
 | 21 Owner's requests: sorted hand, 3 discards a fight, 9-card hand, run score and ranks | Done 2026-12-01 | `production/qa/bot/round-21-heldout-*.md`: best family 22.3% / 15.0% / 2.7%, greedy 5.3%, random 0.0%; 10 of 10 families at 5% on Normal, 6 of 10 on Brutal; `production/qa/evidence/round21/` (sorted 9-card hand, score on the loss screen, Scores screen, title) |
 | 22 Online leaderboard (Cloudflare Worker + D1) and GitHub Pages deploy | Done 2026-12-01 | `tests/unit/leaderboard.test.ts` (6 tests: a real run passes; a faked score, a cut-short run, an impossible move, a wrong Daily seed and blocked names are refused); live check `tools/bot/leaderboard-smoke.mts`; `production/qa/evidence/round22/` (post button, posted result, online board, empty Daily board) |
+| 23 Leaderboard: top 10 wins per board, with hero and items | Done 2026-12-01 | `tests/unit/leaderboard.test.ts` (8 tests: a loss is refused, a score must beat the 10th); `production/qa/evidence/round23/` (loss end screen and board, win with a new high score, board with items) |
 
 Round 1 notes:
 *   The rules live in `src/game/engine.ts` behind `step(tune, state, action) -> { state, events }`. The view keeps drawing its own copy of the run until a step's events have played.
@@ -97,6 +98,12 @@ Round 3 notes:
 *   **Transitions:** every screen change plays a dithered wipe. Throws, hits, kills, level-ups and boss intros keep their effects from earlier rounds.
 *   **Saves:** the run is saved after every step in `rb.run`, and the title offers Continue. A save from a different version is set aside with a message. The game asks the browser to keep its storage (`navigator.storage.persist()`), and the title suggests adding it to the Home Screen when it isn't installed.
 *   **Not done:** the service worker still updates itself on its own. With saves after every step, a reload resumes the run, so no update prompt was added. Packs, shiny cards and the build families are round 4.
+
+Round 23 notes (the owner's rules for the leaderboard):
+*   **Only wins, only the top 10:** each board (Normal, Brutal, Hell, today's Daily Run) keeps its 10 best wins. The Worker refuses a lost run ('notwin') and a score that does not beat the 10th ('low'; a tie does not displace it), and deletes anything below 10th when a better run arrives.
+*   **Name window:** when a run is won, the game reads its board. If the score would make the top 10, the name window opens by itself 1.5 seconds later. If the player closes it, the button says Leave your name. A loss, or a win below the 10th, gets no window.
+*   **Board for everyone:** the end screen's Leaderboard button (key O) opens the run's board, won or lost. The Online board screen is also reachable from Scores.
+*   **Hero and items:** each entry stores the hero and the run's items at the end. The board shows them as icons, and holding on an icon names the item. `server/leaderboard/migrate-23.sql` added the column and removed lost runs from the live table.
 
 Round 22 notes (the owner's request: players post a name and score that others can see):
 *   **Server:** a Cloudflare Worker (`server/leaderboard/`) with a D1 database `pokeroes-leaderboard`, at `https://pokeroes-leaderboard.pilutym.workers.dev`. `npm run lb:deploy` redeploys it; `npm run lb:schema` applies the table.

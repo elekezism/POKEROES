@@ -1,14 +1,16 @@
 // The online leaderboard: a Cloudflare Worker over a D1 database.
 //
-//   POST /submit   a finished run ({ name, origin, log, score }); replayed before it is stored
-//   GET  /top?board=normal|brutal|hell|daily&limit=15   the best runs on a board
+//   POST /submit   a won run ({ name, origin, log, score }); replayed, and stored only if it makes the top 10
+//   GET  /top?board=normal|brutal|hell|daily   the board's top 10, with each run's hero and items
+//
+// Each board keeps only its 10 best runs; anything below is deleted when a better run arrives.
 //
 // Deploy: `npm run lb:deploy`. Delete an entry from your own machine:
 //   npx wrangler d1 execute pokeroes-leaderboard --remote --config server/leaderboard/wrangler.toml --command "DELETE FROM scores WHERE id = 123"
 // Design: docs/designs/rulebreaker-phone-overhaul.md, round 22.
 import config from '../../data/config.json';
 import type { Tune } from '../../src/game/engine';
-import { dateKey, verifyRun, type Submission } from './verify';
+import { dateKey, LIMITS, qualifies, verifyRun, type Submission } from './verify';
 
 interface Env { DB: D1Database }
 
@@ -48,8 +50,14 @@ async function submit(req: Request, env: Env): Promise<Response> {
   const r = res.run, runHash = await sha(JSON.stringify([sub.origin, sub.log]));
   const dup = await env.DB.prepare('SELECT id FROM scores WHERE run = ?').bind(runHash).first();
   if (dup) return json({ ok: false, why: 'dup' }, 409);
-  await env.DB.prepare('INSERT INTO scores (name, score, rank, hero, mode, oath, won, map, board, created, who, run) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-    .bind(r.name, r.score, r.rank, r.hero, r.mode, r.oath, r.won ? 1 : 0, r.map, r.board, Date.now(), who, runHash).run();
+  const kept = await env.DB.prepare('SELECT score FROM scores WHERE board = ? ORDER BY score DESC, created ASC LIMIT ?').bind(r.board, LIMITS.keep).all<{ score: number }>();
+  if (!qualifies(kept.results.map(x => x.score), r.score)) return json({ ok: false, why: 'low' }, 422);
+  await env.DB.batch([
+    env.DB.prepare('INSERT INTO scores (name, score, rank, hero, mode, oath, won, map, board, created, who, run, items) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .bind(r.name, r.score, r.rank, r.hero, r.mode, r.oath, r.won ? 1 : 0, r.map, r.board, Date.now(), who, runHash, JSON.stringify(r.items)),
+    // Keep only the board's top 10.
+    env.DB.prepare('DELETE FROM scores WHERE board = ? AND id NOT IN (SELECT id FROM scores WHERE board = ? ORDER BY score DESC, created ASC LIMIT ?)').bind(r.board, r.board, LIMITS.keep),
+  ]);
   const above = await env.DB.prepare('SELECT COUNT(*) AS n FROM scores WHERE board = ? AND score > ?').bind(r.board, r.score).first<{ n: number }>();
   return json({ ok: true, place: (above ? above.n : 0) + 1, board: r.board, score: r.score, rank: r.rank });
 }
@@ -57,9 +65,8 @@ async function submit(req: Request, env: Env): Promise<Response> {
 async function top(url: URL, env: Env): Promise<Response> {
   const board = boardOf(url.searchParams.get('board'));
   if (!board) return json({ ok: false, why: 'board' }, 400);
-  const limit = Math.max(1, Math.min(50, Number(url.searchParams.get('limit')) || 15));
-  const rows = await env.DB.prepare('SELECT name, score, rank, hero, mode, oath, won, map, created FROM scores WHERE board = ? ORDER BY score DESC, created ASC LIMIT ?').bind(board, limit).all();
-  return json({ ok: true, board, rows: rows.results });
+  const rows = await env.DB.prepare('SELECT name, score, rank, hero, mode, oath, items, created FROM scores WHERE board = ? ORDER BY score DESC, created ASC LIMIT ?').bind(board, LIMITS.keep).all<Record<string, unknown>>();
+  return json({ ok: true, board, keep: LIMITS.keep, rows: rows.results.map(x => ({ ...x, items: JSON.parse(String(x.items || '[]')) })) });
 }
 
 export default {
