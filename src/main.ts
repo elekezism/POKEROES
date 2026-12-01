@@ -1,7 +1,5 @@
 // @ts-nocheck -- the scenes, drawing and run state are still untyped (Loose); round 1 of
 // docs/designs/rulebreaker-phone-overhaul.md moves the rules into src/game/ with real types.
-import '../assets/heroes.js';
-import '../assets/monsters.js';
 import '../assets/backdrop.js';
 import { CONFIG, tune } from './config';
 import { params, manual, clock, seedFrom, audioContext, install } from './hook';
@@ -10,6 +8,7 @@ import { HEROES as ENGINE_HEROES, ITEM_IDS as ENGINE_ITEM_IDS, ITEM_RARITY as EN
 import { FAMILIES, assembled } from './game/families';
 import { bossCheck, runScore, itemSlots as engineItemSlots, newRun as engineNewRun, step as engineStep, reachable as engineReachable, scoreThrow as engineScoreThrow, heroBonus as engineHeroBonus, itemCost as engineItemCost } from './game/engine';
 import { hashSeed } from './game/rng';
+import { CAST, frameCount, renderFrame } from './art/cast';
 import { LEADERBOARD_URL, POST_WHY } from './online';
 // The game: the one-shot's script, carried over as it was. The grow step splits it
 // by what the code does and moves it to TypeScript.
@@ -188,233 +187,41 @@ const sfx = {
   fanfare() { [523, 659, 784, 1047, 784, 1047].forEach((f, i) => tone(f, 0.18, 'square', 0.09, 1, i * 0.09)); tone(262, 0.9, 'triangle', 0.12); },
 };
 
-// ---- Pixel art: figures drawn in code, hardened to whole pixels, one dark outline, one shading model ----
+// ---- Pixel art helpers ----
 function mk(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
-function painter(g) {
-  return {
-    g,
-    r(x, y, w, h, c) { g.fillStyle = c; g.fillRect(x, y, w, h); },
-    e(x, y, rx, ry, c) { g.fillStyle = c; g.beginPath(); g.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2); g.fill(); },
-    p(pts, c) { g.fillStyle = c; g.beginPath(); g.moveTo(pts[0], pts[1]); for (let i = 2; i < pts.length; i += 2) g.lineTo(pts[i], pts[i + 1]); g.closePath(); g.fill(); },
-    l(x1, y1, x2, y2, w, c) { g.strokeStyle = c; g.lineWidth = w; g.lineCap = 'round'; g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke(); },
-    a(x, y, rad, a0, a1, w, c) { g.strokeStyle = c; g.lineWidth = w; g.beginPath(); g.arc(x, y, rad, a0, a1); g.stroke(); },
-  };
-}
-function harden(c) {
-  const g = c.getContext('2d'); const im = g.getImageData(0, 0, c.width, c.height); const a = im.data;
-  for (let i = 3; i < a.length; i += 4) a[i] = a[i] < 120 ? 0 : 255;
-  g.putImageData(im, 0, 0);
-}
-function shadeModel(c) { // light from the torches at upper left: warm tint, then a Bayer-dithered cool shadow toward lower right
-  const g = c.getContext('2d'); g.save(); g.globalCompositeOperation = 'source-atop';
-  const w = c.width, h = c.height;
-  g.fillStyle = 'rgba(255,170,90,0.10)'; g.fillRect(0, 0, Math.floor(w * 0.45), h);
-  g.fillStyle = 'rgba(18,16,48,0.5)';
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    const s = (x / w) * 0.85 + (y / h) * 0.45 - 0.62;
-    if (s > 0 && BAYER[y & 3][x & 3] / 16 < s * 3.2) g.fillRect(x, y, 1, 1);
-  }
-  g.restore();
-}
 function silhouette(c, col) { const s = mk(c.width, c.height); const g = s.getContext('2d'); g.drawImage(c, 0, 0); g.globalCompositeOperation = 'source-in'; g.fillStyle = col; g.fillRect(0, 0, s.width, s.height); return s; }
-function outlined(c, col) {
-  const o = mk(c.width + 2, c.height + 2); const g = o.getContext('2d'); const s = silhouette(c, col);
-  for (const [dx, dy] of [[0, 1], [2, 1], [1, 0], [1, 2]]) g.drawImage(s, dx, dy);
-  g.drawImage(c, 1, 1); return o;
-}
-const ART = {};
-// Heroes and monsters drawn in Pixelwright (assets/heroes.js, assets/monsters.js): already outlined and shaded, placed 1 px in so sizes match the code art
-const HERO_IMG = {};
-for (const [k, src] of Object.entries({ ...(window.HERO_ART || {}), ...(window.MONSTER_ART || {}) })) { const im = new Image(); im.src = src; HERO_IMG[k] = im; }
-function sprite(key) {
-  if (ART[key]) return ART[key];
-  const im = HERO_IMG[key];
-  if (im && im.complete && im.naturalWidth) {
-    const c = mk(im.naturalWidth + 2, im.naturalHeight + 2); c.getContext('2d').drawImage(im, 1, 1);
-    return ART[key] = { img: c, white: silhouette(c, '#ffffff'), red: silhouette(c, '#ff3030'), w: c.width, h: c.height };
-  }
-  if (im) return codeSprite(key); // not loaded yet: draw the code version this frame, never cache it under the key
-  return ART[key] = codeSprite(key);
-}
-const CODE_ART = {};
-function codeSprite(key) {
-  if (CODE_ART[key]) return CODE_ART[key];
-  const def = FIG[key]; const c = mk(def.w, def.h); const P = painter(c.getContext('2d'));
-  def.draw(P); harden(c); shadeModel(c);
-  const img = outlined(c, '#0a060c');
-  return CODE_ART[key] = { img, white: silhouette(img, '#ffffff'), red: silhouette(img, '#ff3030'), w: img.width, h: img.height };
-}
-function drawSprite(key, x, y, opts = {}) { // x,y: top-left in logical pixels; art pixel = 2
-  const s = sprite(key); const k = 2;
-  const X = Math.round(x / 2) * 2, Y = Math.round(y / 2) * 2;
-  ctx.drawImage(s.img, X, Y, s.w * k, s.h * k);
-  if (opts.flash) { ctx.globalAlpha = Math.min(1, opts.flash); ctx.drawImage(opts.red ? s.red : s.white, X, Y, s.w * k, s.h * k); ctx.globalAlpha = 1; }
-}
-
-// Figures: heroes from behind (60x80 art), monsters facing left (64x64), bosses (80x80)
 const SK = '#e0b088';
-function hand(P, x, y, col, dark) { P.e(x, y, 5, 5, col); P.r(x - 4, y - 11, 9, 9, col); P.p([x + 3, y - 1, x + 8, y - 6, x + 7, y + 2], col); P.r(x - 2, y - 11, 1, 5, dark); P.r(x, y - 11, 1, 5, dark); P.r(x + 2, y - 11, 1, 5, dark); }
-const FIG = {
-  knight: { w: 60, h: 80, name: 'Ser Brannoc', draw(P) {
-    P.p([12, 80, 15, 50, 45, 50, 48, 80], '#4a5262');
-    P.p([17, 80, 19, 54, 41, 54, 43, 80], '#9a2a24'); P.r(19, 54, 22, 3, '#c8a040');
-    P.r(9, 54, 8, 26, '#6a7282'); P.r(9, 66, 8, 3, '#4a5262');
-    P.l(45, 52, 51, 24, 8, '#6a7282'); hand(P, 52, 18, '#a8b4c4', '#5a6272');
-    P.e(13, 50, 10, 7, '#8a96a8'); P.e(47, 50, 10, 7, '#8a96a8'); P.e(12, 48, 6, 3, '#c4ccd8'); P.e(46, 48, 6, 3, '#c4ccd8');
-    P.e(30, 36, 10, 12, '#8a96a8'); P.r(20, 38, 20, 9, '#6a7282'); P.e(27, 31, 4, 5, '#c4ccd8');
-    P.p([28, 25, 32, 25, 36, 10, 30, 6, 25, 12], '#b8302a'); P.p([30, 6, 36, 10, 40, 22, 35, 14], '#8a2018');
-  } },
-  rogue: { w: 60, h: 80, name: 'Vexa', draw(P) {
-    P.p([13, 80, 17, 46, 43, 46, 47, 80], '#24382a');
-    P.p([16, 80, 18, 52, 42, 52, 44, 80], '#1c2e20');
-    P.l(19, 74, 39, 52, 3, '#c8ccd4'); P.l(39, 74, 19, 52, 3, '#c8ccd4');
-    P.r(36, 50, 6, 3, '#5a3e2a'); P.r(18, 50, 6, 3, '#5a3e2a');
-    P.r(11, 52, 6, 28, '#2e4a32');
-    P.l(43, 50, 50, 22, 5, '#2e4a32'); hand(P, 50, 18, SK, '#a07050');
-    P.p([18, 48, 21, 30, 30, 10, 39, 30, 42, 48], '#2e4a32'); P.p([30, 10, 33, 20, 30, 34, 26, 22], '#3e5e42');
-    P.r(20, 46, 20, 4, '#1c2e20');
-  } },
-  witch: { w: 60, h: 80, name: 'Morwen', draw(P) {
-    P.p([9, 80, 16, 48, 44, 48, 51, 80], '#4a2a5e'); P.p([24, 80, 28, 52, 32, 52, 36, 80], '#3a1e4a');
-    P.p([19, 40, 41, 40, 44, 66, 16, 66], '#b8c0d0'); P.r(22, 50, 2, 14, '#8a92a8'); P.r(36, 50, 2, 14, '#8a92a8');
-    P.r(9, 52, 7, 28, '#4a2a5e');
-    P.l(44, 52, 50, 24, 6, '#4a2a5e'); hand(P, 51, 19, '#d8c0b0', '#987868');
-    P.e(30, 40, 24, 5, '#2a1a3a'); P.p([20, 39, 40, 39, 35, 22, 46, 4, 30, 16], '#3a2450');
-    P.r(21, 34, 18, 3, '#c89a3a'); P.r(28, 34, 3, 3, '#e8d070');
-  } },
-  brute: { w: 60, h: 80, name: 'Gorr', draw(P) {
-    P.l(12, 78, 46, 20, 3, '#5a3a22'); P.p([40, 14, 54, 8, 58, 26, 46, 30], '#8a96a8'); P.p([54, 8, 58, 26, 56, 14], '#c4ccd8');
-    P.p([2, 80, 4, 46, 20, 38, 40, 38, 56, 46, 58, 80], '#b07a52');
-    P.p([6, 46, 20, 40, 40, 40, 54, 46, 50, 52, 10, 52], '#6a4a2e');
-    P.r(4, 62, 52, 4, '#3a2416'); P.r(26, 62, 6, 4, '#c8a040');
-    P.r(0, 50, 9, 30, '#b07a52'); P.r(0, 60, 9, 3, '#6a4a2e');
-    P.l(51, 50, 54, 24, 10, '#b07a52'); hand(P, 54, 18, '#c08a60', '#7a4a2a');
-    P.r(29, 44, 2, 18, '#8a5a3a'); P.e(20, 50, 7, 5, '#c08a60'); P.e(40, 50, 7, 5, '#c08a60'); P.e(30, 32, 8, 9, '#a06e48'); P.r(28, 20, 4, 5, '#3a2416'); P.r(29, 16, 2, 5, '#3a2416');
-  } },
-  gambler: { w: 60, h: 80, name: 'Lucky Sal', draw(P) {
-    P.p([13, 80, 17, 48, 43, 48, 47, 80], '#2c2838'); P.r(29, 64, 2, 16, '#14121a');
-    P.r(17, 48, 26, 4, '#a02a3a'); P.l(17, 54, 15, 80, 1, '#c8a040'); P.l(43, 54, 45, 80, 1, '#c8a040');
-    P.r(10, 52, 7, 28, '#2c2838');
-    P.l(43, 52, 50, 24, 6, '#2c2838'); P.r(46, 26, 8, 3, '#e8e0d0'); hand(P, 51, 20, SK, '#a07050');
-    P.e(30, 40, 9, 9, '#3a2a1a');
-    P.r(17, 30, 26, 4, '#16141c'); P.r(21, 8, 18, 23, '#1e1c26'); P.r(21, 25, 18, 4, '#a02a3a'); P.r(22, 9, 3, 15, '#34303e');
-  } },
-  // ---- Monsters
-  gnawer: { w: 64, h: 64, name: 'Gnawer', draw(P) {
-    P.l(46, 46, 58, 40, 3, '#9a7a72'); P.l(58, 40, 61, 26, 2, '#9a7a72');
-    P.e(36, 46, 20, 12, '#7a6658'); for (let i = 0; i < 5; i++) P.p([24 + i * 6, 37, 27 + i * 6, 29, 30 + i * 6, 37], '#5a4a40');
-    P.e(17, 42, 11, 9, '#8a7464'); P.p([9, 40, 0, 47, 10, 48], '#8a7464');
-    P.p([12, 35, 9, 20, 19, 33], '#8a7464'); P.p([19, 34, 23, 20, 26, 35], '#8a7464'); P.p([13, 33, 12, 25, 17, 32], '#c07a7a');
-    P.r(10, 38, 4, 3, '#ff3a2a'); P.r(2, 47, 2, 4, '#f0e8d0'); P.r(5, 47, 2, 4, '#f0e8d0');
-    P.r(22, 55, 4, 8, '#5a4a40'); P.r(44, 55, 4, 8, '#5a4a40'); P.r(30, 56, 4, 7, '#5a4a40');
-  } },
-  bat: { w: 64, h: 64, name: 'Cave Bat', draw(P) {
-    P.p([32, 28, 2, 10, 6, 22, 0, 32, 10, 30, 8, 42, 18, 34, 30, 40], '#5a3a5a');
-    P.p([32, 28, 62, 10, 58, 22, 64, 32, 54, 30, 56, 42, 46, 34, 34, 40], '#5a3a5a');
-    P.l(30, 30, 4, 12, 1, '#2a1a2a'); P.l(34, 30, 60, 12, 1, '#2a1a2a');
-    P.e(32, 34, 7, 11, '#3a2a40'); P.e(32, 22, 7, 6, '#3a2a40');
-    P.p([26, 19, 25, 8, 30, 17], '#3a2a40'); P.p([38, 19, 39, 8, 34, 17], '#3a2a40');
-    P.r(28, 21, 3, 2, '#ffd040'); P.r(34, 21, 3, 2, '#ffd040'); P.r(29, 26, 1, 3, '#f0e8d0'); P.r(34, 26, 1, 3, '#f0e8d0');
-    P.l(28, 44, 26, 52, 2, '#3a2a40'); P.l(36, 44, 38, 52, 2, '#3a2a40');
-  } },
-  slime: { w: 64, h: 64, name: 'Bog Slime', draw(P) {
-    P.e(32, 58, 29, 6, '#2e6a2e'); P.e(32, 42, 25, 20, '#4a9a4a'); P.e(30, 26, 12, 10, '#4a9a4a');
-    P.r(10, 56, 3, 7, '#2e6a2e'); P.r(48, 57, 4, 6, '#2e6a2e'); P.r(30, 58, 3, 5, '#2e6a2e');
-    P.e(22, 38, 5, 6, '#f0f0e0'); P.e(36, 38, 5, 6, '#f0f0e0'); P.r(20, 38, 3, 4, '#101810'); P.r(34, 38, 3, 4, '#101810');
-    P.e(29, 51, 9, 3, '#1a3a1a'); P.r(24, 49, 2, 2, '#d8f0c8');
-    P.e(22, 26, 4, 3, '#a8e098'); P.e(44, 44, 2, 2, '#8ad07a'); P.e(14, 46, 2, 2, '#8ad07a');
-  } },
-  skeleton: { w: 64, h: 64, name: 'Bone Archer', draw(P) {
-    P.a(14, 32, 16, -1.15, 1.15, 2, '#7a5a32'); P.l(21, 18, 21, 46, 1, '#d8d0b8');
-    P.e(32, 12, 8, 8, '#d8d0b8'); P.r(28, 18, 9, 5, '#d8d0b8'); P.r(28, 10, 3, 3, '#1a1010'); P.r(34, 10, 3, 3, '#1a1010');
-    P.r(29, 11, 1, 1, '#ff4030'); P.r(35, 11, 1, 1, '#ff4030'); P.r(30, 20, 1, 2, '#1a1010'); P.r(33, 20, 1, 2, '#1a1010');
-    P.r(31, 23, 3, 20, '#d8d0b8'); for (let i = 0; i < 4; i++) P.r(24, 25 + i * 4, 17, 2, '#d8d0b8');
-    P.p([24, 42, 40, 42, 37, 48, 27, 48], '#d8d0b8');
-    P.l(28, 48, 24, 63, 3, '#d8d0b8'); P.l(36, 48, 41, 63, 3, '#d8d0b8');
-    P.l(25, 26, 18, 30, 2, '#d8d0b8'); P.l(40, 26, 46, 36, 2, '#d8d0b8'); P.l(46, 36, 22, 32, 2, '#d8d0b8');
-    P.r(46, 22, 3, 16, '#6a4a2a'); P.r(45, 20, 5, 3, '#a8a8b8');
-  } },
-  spider: { w: 64, h: 64, name: 'Web Mother', draw(P) {
-    for (let i = 0; i < 4; i++) {
-      P.l(26, 40, 12 - i * 2, 26 + i * 6, 3, '#2a2228'); P.l(12 - i * 2, 26 + i * 6, 3 + i, 50 + i * 3, 2, '#2a2228');
-      P.l(36, 40, 50 + i * 2, 24 + i * 6, 3, '#2a2228'); P.l(50 + i * 2, 24 + i * 6, 60 - i, 50 + i * 3, 2, '#2a2228');
-    }
-    P.e(44, 32, 15, 13, '#3a2a3a'); P.p([42, 25, 48, 25, 45, 31], '#c02020'); P.p([45, 31, 42, 37, 48, 37], '#c02020');
-    P.e(25, 40, 11, 9, '#2a2a30'); for (let i = 0; i < 4; i++) P.r(16 + (i % 2) * 4, 36 + Math.floor(i / 2) * 3, 2, 2, '#ff3030');
-    P.p([16, 46, 14, 52, 19, 47], '#d8d0b8'); P.p([22, 47, 21, 53, 25, 47], '#d8d0b8');
-  } },
-  ghoul: { w: 64, h: 64, name: 'Ghoul', draw(P) {
-    P.l(30, 48, 26, 63, 4, '#5a6a4a'); P.l(42, 48, 46, 63, 4, '#5a6a4a');
-    P.p([20, 22, 44, 14, 54, 28, 48, 50, 24, 48], '#6a7a5a');
-    for (let i = 0; i < 3; i++) P.r(32, 26 + i * 6, 12, 1, '#3a4a32');
-    P.l(24, 32, 10, 52, 4, '#7a8a6a'); P.l(42, 34, 36, 56, 4, '#7a8a6a');
-    P.p([6, 50, 8, 58, 10, 51, 12, 58, 14, 50], '#d8d0b8'); P.p([32, 54, 34, 62, 36, 55, 38, 62, 40, 54], '#d8d0b8');
-    P.e(17, 26, 9, 8, '#7a8a6a'); P.r(10, 24, 4, 3, '#e0f040'); P.r(16, 24, 3, 3, '#e0f040');
-    P.p([9, 30, 20, 30, 17, 35, 11, 35], '#2a1a1a'); P.r(11, 30, 1, 2, '#f0e8d0'); P.r(14, 30, 1, 2, '#f0e8d0'); P.r(17, 30, 1, 2, '#f0e8d0');
-  } },
-  wraith: { w: 64, h: 64, name: 'Wraith', draw(P) {
-    P.p([32, 4, 44, 14, 50, 40, 58, 62, 49, 55, 42, 63, 36, 54, 30, 63, 24, 54, 17, 62, 11, 55, 16, 38, 21, 14], '#2a2838');
-    P.p([26, 22, 38, 22, 42, 52, 22, 52], '#201e2c');
-    P.e(31, 20, 8, 9, '#0e0c14'); P.r(26, 18, 3, 2, '#8ae8ff'); P.r(33, 18, 3, 2, '#8ae8ff');
-    P.l(20, 34, 8, 40, 3, '#3a3848'); P.l(8, 40, 2, 37, 1, '#c0c8d0'); P.l(8, 40, 3, 44, 1, '#c0c8d0'); P.l(8, 40, 5, 46, 1, '#c0c8d0');
-    P.l(44, 34, 54, 42, 3, '#3a3848'); P.l(54, 42, 60, 40, 1, '#c0c8d0'); P.l(54, 42, 58, 47, 1, '#c0c8d0');
-  } },
-  hound: { w: 64, h: 64, name: 'Ash Hound', draw(P) {
-    P.l(54, 34, 62, 22, 3, '#4a2a22');
-    P.l(24, 44, 22, 60, 4, '#3a201a'); P.l(31, 44, 33, 60, 4, '#3a201a'); P.l(44, 44, 42, 60, 4, '#3a201a'); P.l(51, 44, 55, 60, 4, '#3a201a');
-    P.e(38, 38, 18, 10, '#4a2a22'); for (let i = 0; i < 5; i++) P.p([24 + i * 7, 31, 27 + i * 7, 21, 30 + i * 7, 31], '#2a1a16');
-    P.e(15, 34, 9, 8, '#4a2a22'); P.p([8, 30, 0, 36, 8, 39], '#4a2a22'); P.p([2, 40, 13, 42, 10, 48], '#3a201a');
-    P.r(3, 39, 1, 2, '#f0e8d0'); P.r(6, 39, 1, 2, '#f0e8d0'); P.r(6, 42, 1, 2, '#f0e8d0');
-    P.p([16, 27, 21, 16, 23, 28], '#4a2a22'); P.r(10, 31, 4, 2, '#ffb030'); P.r(36, 36, 10, 2, '#ff6020');
-  } },
-  ogre: { w: 64, h: 64, name: 'Crypt Ogre', draw(P) {
-    P.l(53, 42, 60, 10, 5, '#6a4a2a'); P.e(60, 9, 5, 7, '#5a3a20'); P.r(55, 4, 2, 2, '#c8c8d0'); P.r(62, 2, 2, 2, '#c8c8d0');
-    P.r(22, 50, 8, 14, '#6a7a4a'); P.r(36, 50, 8, 14, '#6a7a4a');
-    P.e(33, 40, 21, 17, '#8a9a5a'); P.e(33, 46, 13, 9, '#9aaa6a'); P.p([18, 50, 48, 50, 44, 58, 22, 58], '#5a3a22');
-    P.l(15, 30, 6, 50, 8, '#8a9a5a'); P.l(51, 30, 56, 42, 8, '#8a9a5a');
-    P.e(33, 18, 9, 8, '#8a9a5a'); P.r(28, 16, 3, 2, '#ff4030'); P.r(35, 16, 3, 2, '#ff4030');
-    P.r(28, 22, 2, 4, '#f0e8d0'); P.r(36, 22, 2, 4, '#f0e8d0'); P.r(27, 10, 12, 2, '#6a7a4a');
-  } },
-  golem: { w: 64, h: 64, name: 'Rune Golem', draw(P) {
-    P.r(18, 48, 10, 16, '#5a5a62'); P.r(36, 48, 10, 16, '#5a5a62');
-    P.r(10, 24, 44, 26, '#6a6a72'); P.r(14, 28, 36, 2, '#7a7a84');
-    P.r(1, 24, 12, 26, '#62626a'); P.r(51, 24, 12, 26, '#62626a'); P.r(0, 48, 15, 13, '#72727c'); P.r(49, 48, 15, 13, '#72727c');
-    P.r(21, 6, 22, 18, '#72727c'); P.r(25, 13, 5, 3, '#60d0ff'); P.r(34, 13, 5, 3, '#60d0ff');
-    P.r(30, 30, 4, 12, '#60d0ff'); P.r(26, 34, 12, 3, '#60d0ff'); P.r(4, 30, 4, 3, '#60d0ff'); P.r(55, 34, 4, 3, '#60d0ff');
-    P.r(10, 40, 6, 3, '#4a6a3a'); P.r(44, 26, 5, 2, '#4a6a3a');
-  } },
-  warden: { w: 80, h: 80, name: 'The Gatewarden', draw(P) {
-    P.l(70, 46, 77, 6, 4, '#c8ccd4'); P.r(65, 44, 10, 3, '#c8a040');
-    P.p([18, 80, 22, 34, 58, 34, 62, 80], '#5a5048'); P.r(24, 52, 32, 4, '#3a302a'); P.r(37, 52, 6, 4, '#c8a040');
-    P.e(21, 35, 13, 9, '#7a7068'); P.e(59, 35, 13, 9, '#7a7068');
-    P.r(29, 8, 22, 26, '#7a7068'); P.r(29, 8, 22, 4, '#8a8078');
-    P.p([29, 13, 15, 0, 26, 20], '#d8cca8'); P.p([51, 13, 65, 0, 54, 20], '#d8cca8');
-    P.r(32, 19, 16, 3, '#ff6020'); P.r(39, 23, 2, 8, '#3a302a');
-    P.p([1, 30, 27, 30, 27, 72, 14, 80, 1, 72], '#3a4a6a'); P.r(3, 32, 22, 3, '#5a6a8a');
-    P.r(12, 42, 4, 20, '#d0a040'); P.r(6, 48, 16, 4, '#d0a040');
-  } },
-  matron: { w: 80, h: 80, name: 'The Hollow Matron', draw(P) {
-    for (let i = 0; i < 4; i++) P.l(22 + i * 12, 70, 12 + i * 18, 80, 2, '#1a1220');
-    P.p([40, 18, 68, 78, 12, 78], '#3a2a4a'); P.p([40, 30, 52, 78, 28, 78], '#2a1e38');
-    P.p([28, 14, 52, 14, 58, 52, 22, 52], '#5a4a6a');
-    P.l(30, 32, 10, 28, 3, '#c8c0d8'); P.l(30, 40, 6, 46, 3, '#c8c0d8'); P.l(32, 48, 14, 60, 3, '#c8c0d8');
-    P.l(50, 32, 70, 28, 3, '#c8c0d8'); P.l(50, 40, 74, 46, 3, '#c8c0d8'); P.l(48, 48, 66, 60, 3, '#c8c0d8');
-    P.e(40, 22, 7, 9, '#c8c0d8'); P.r(35, 19, 3, 4, '#0a0610'); P.r(42, 19, 3, 4, '#0a0610'); P.r(36, 20, 1, 1, '#b080ff'); P.r(43, 20, 1, 1, '#b080ff');
-    P.r(38, 27, 4, 1, '#0a0610');
-    P.p([31, 13, 33, 4, 36, 10, 40, 1, 44, 10, 47, 4, 49, 13], '#d0a040');
-  } },
-  wyrm: { w: 80, h: 80, name: 'The Ashen Wyrm', draw(P) {
-    P.p([54, 30, 80, 0, 79, 34, 66, 40], '#3a2a2a'); P.l(56, 30, 79, 2, 1, '#5a4040');
-    P.p([42, 46, 66, 28, 80, 42, 80, 80, 58, 80], '#4a3a3a');
-    for (let i = 0; i < 4; i++) P.p([60 + i * 5, 32 + i * 3, 66 + i * 5, 22 + i * 4, 66 + i * 5, 36 + i * 3], '#2a1a1a');
-    P.p([4, 34, 20, 22, 44, 20, 56, 30, 52, 44, 30, 46], '#5a4040');
-    P.p([6, 52, 40, 50, 46, 56, 30, 62, 10, 60], '#4a3030');
-    P.r(8, 46, 30, 5, '#ff6020'); P.r(10, 48, 26, 2, '#ffc040');
-    for (let i = 0; i < 6; i++) { P.p([8 + i * 5, 44, 10 + i * 5, 49, 12 + i * 5, 44], '#e8e0c8'); P.p([9 + i * 5, 52, 11 + i * 5, 47, 13 + i * 5, 52], '#e8e0c8'); }
-    P.p([36, 22, 62, 2, 48, 26], '#d8cca8'); P.p([26, 21, 34, 2, 34, 22], '#d8cca8');
-    P.r(28, 28, 5, 3, '#ffcc30'); P.r(30, 28, 1, 3, '#1a0a0a'); P.r(8, 34, 3, 2, '#1a0a0a');
-  } },
-};
+
+// ---- The cast: heroes and monsters drawn by src/art/cast.ts (round 24) ----
+/** Names of the heroes and monsters, by id. */
+const FIG = Object.fromEntries(Object.entries(CAST).map(([k, d]) => [k, { name: d.name }]));
+/** Screen pixels per art pixel: every figure is drawn with the same size of pixel. */
+const CAST_K = 5;
+const CAST_ART = {};
+/** One frame of a character as canvases (plain, white and red flash), made once and kept. */
+function castFrame(id, anim, f) {
+  const key = `${id}/${anim}/${f}`; if (CAST_ART[key]) return CAST_ART[key];
+  const fr = renderFrame(id, anim, f), c = mk(fr.w, fr.h);
+  c.getContext('2d').putImageData(new ImageData(fr.data, fr.w, fr.h), 0, 0);
+  let top = fr.h;
+  for (let i = 3; i < fr.data.length; i += 4) if (fr.data[i]) { top = Math.floor((i >> 2) / fr.w); break; }
+  return CAST_ART[key] = { img: c, white: silhouette(c, '#ffffff'), red: silhouette(c, '#ff3030'), w: fr.w, h: fr.h, ax: fr.ax, ay: fr.ay, top };
+}
+/** Draws a frame of a character with its feet at (x, y). opts: k (pixel size), flash (0-1), red, alpha. */
+function drawCast(id, anim, f, x, y, opts = {}) {
+  const s = castFrame(id, anim, Math.max(0, Math.min(f, frameCount(id, anim) - 1))), k = opts.k || CAST_K;
+  const X = Math.round(x - s.ax * k), Y = Math.round(y - s.ay * k);
+  if (opts.alpha !== undefined) ctx.globalAlpha = opts.alpha;
+  if (opts.glow) { // a pulsing light around the figure: bosses
+    ctx.save(); ctx.shadowColor = opts.glow; ctx.shadowBlur = (10 + 6 * Math.sin(state.t * 3)) * SCALE;
+    ctx.drawImage(s.img, X, Y, s.w * k, s.h * k); ctx.drawImage(s.img, X, Y, s.w * k, s.h * k); ctx.restore();
+  }
+  ctx.drawImage(s.img, X, Y, s.w * k, s.h * k);
+  if (opts.flash) { ctx.globalAlpha = Math.min(1, opts.flash) * (opts.alpha ?? 1); ctx.drawImage(opts.red ? s.red : s.white, X, Y, s.w * k, s.h * k); }
+  ctx.globalAlpha = 1;
+}
+/** How tall a character stands, in screen pixels at pixel size k. */
+const castHeight = (id, k = CAST_K) => { const s = castFrame(id, CAST[id].kind === 'hero' ? 'front' : 'idle', 0); return (s.ay - s.top) * k; };
 const HERO_KEYS = ['knight', 'rogue', 'witch', 'brute', 'gambler'];
 const MONSTER_KEYS = ['gnawer', 'bat', 'slime', 'skeleton', 'spider', 'ghoul', 'wraith', 'hound', 'ogre', 'golem', 'warden', 'matron', 'wyrm'];
 
@@ -800,6 +607,7 @@ function startRun(hi) {
   const h = HEROES[hi];
   const p = loadProfile();
   if (!heroUnlocked(p, hi)) { state.msg = { s: lockText(p, hi), t: 2 }; sfx.click(); return; }
+  state.heroAnim = null;
   const mode = modeUnlocked(p, state.modeSel || 'normal') ? state.modeSel || 'normal' : 'normal';
   p.lastMode = mode; saveProfile(p);
   const daily = state.daily === todayKey();
@@ -885,7 +693,8 @@ const ROOM_INFO = {
 function hasRule(id) { const F = state.fight; return !!(F && F.mon && F.mon.rules.some(r => r.id === id)); }
 
 // ---- Playing a step's events as effects ---------------------------------------------------
-const CW = 34, CH = 48, MON_X = 226, MON_Y = 178, DECK_X = 300, DECK_Y = 660, HY = 506, ARC_X = 92, ARC_Y = 214;
+const HERO_FX = 66, HERO_FY = 418, MON_FEET = 300;
+const CW = 34, CH = 48, MON_X = 226, MON_Y = 230, DECK_X = 300, DECK_Y = 660, HY = 506, ARC_X = 92, ARC_Y = 214;
 function slotPos(i, n) { const sp = n > 1 ? Math.min(42, (336 - CW) / (n - 1)) : 0; return { x: 12 + i * sp, y: HY }; }
 function arcPos(k, n) { const o = k - (n - 1) / 2; return { x: ARC_X + o * 30, y: ARC_Y + o * o * 4, rot: o * 0.13 }; }
 function tip(s) { if (state.fight) { state.fight.tip = s; state.fight.tipT = 2.2; } sfx.bad(); }
@@ -951,6 +760,7 @@ function play(evs) {
         const scoringSet = new Set(e.scoringIds);
         const airs = cards.map((c, k) => { const a = { c, mode: 'hang', t: 0, k, scoring: scoringSet.has(c.id) }; F.air.push(a); return a; });
         F.disp = { pts: e.steps[0].pts, mult: e.steps[0].mult, name: handLabel(e.steps[0].text), dmg: null };
+        after(Math.max(0, T + tune.arcHang - 0.21), () => { state.heroAnim = { k: 'throw', t: 0, step: 0.07 }; });
         let k = 0; T += tune.arcHang;
         airs.forEach((a, i) => {
           after(T, () => { a.mode = 'fly'; a.t = 0; a.fx = a.c.x; a.fy = a.c.y; sfx.throw(); });
@@ -987,7 +797,7 @@ function play(evs) {
       }
       case 'spite': after(T, () => { const m = state.fight.mon; m.atk += e.gain; popup(MON_X, MON_Y - 70, `Spite +${e.gain} attack`, '#ff7040', 10); }); T += 0.1; break;
       case 'attack': {
-        after(T, () => { state.fight.mon.lunge = 0.45; });
+        after(T, () => { const m = state.fight.mon; m.lunge = 0.45; m.anim = { t: 0, step: 0.075 }; });
         after(T + 0.22, () => {
           const m = state.fight.mon;
           state.hp = e.hpAfter; hurtVisual(e.dmg);
@@ -1033,6 +843,8 @@ function play(evs) {
     }
   }
   after(T, () => {
+    // A loss in a fight plays the hero's fall first, with the fight still on screen.
+    if (end === 'lost' && scene === 'play' && state.fight) { state.heroAnim = { k: 'die', t: 0, step: 0.12 }; after(1.7, () => { sync(); die(); }); return; }
     sync();
     if (end === 'won') win(); else if (end === 'lost') die();
   });
@@ -1288,7 +1100,7 @@ function loadRun() {
 }
 function continueRun() {
   const saved = loadRun(); if (!saved) return;
-  run = saved; state.mode = null; state.fight = null; state.tut = false;
+  run = saved; state.mode = null; state.fight = null; state.tut = false; state.heroAnim = null;
   sync(); scene = 'play'; transition();
   banner('Welcome back', `${MAPS[run.mapIndex].name}, map ${run.mapIndex + 1} of ${tune.mapCount}`);
 }
@@ -1307,6 +1119,7 @@ function commonUpdate(dt) {
   if (state.msg && (state.msg.t -= dt) <= 0) state.msg = null;
   if (state.itemFlash) state.itemFlash.t -= dt;
   if (state.hurt) state.hurt = Math.max(0, state.hurt - dt);
+  if (state.heroAnim) state.heroAnim.t += dt;
   if (pressed('KeyL') && state.hero) state.levelsOpen = !state.levelsOpen;
 }
 function fightUpdate(dt) {
@@ -1327,7 +1140,7 @@ function fightUpdate(dt) {
     return false;
   });
   m.shownHp += (m.hp - m.shownHp) * Math.min(1, dt * 4);
-  m.flash = Math.max(0, m.flash - dt * 2.5); m.lunge = Math.max(0, m.lunge - dt);
+  m.flash = Math.max(0, m.flash - dt * 2.5); m.lunge = Math.max(0, m.lunge - dt); if (m.anim) m.anim.t += dt;
   if (m.dying) m.dying += dt;
   if (F.tipT > 0) F.tipT -= dt;
   if (F.phase === 'choose' && !busy()) {
@@ -1349,10 +1162,11 @@ const scenes = {
     update(dt) { state.t += dt; },
     draw() {
       backdrop(0, 0.3);
-      const all = HERO_KEYS.concat(MONSTER_KEYS);
-      all.forEach((k, i) => { const col = i % 3, row = Math.floor(i / 3); const x = 8 + col * 118, y = 4 + row * 105;
-        const s = sprite(k); ctx.drawImage(s.img, x + 12, y, s.w, s.h);
-        text(FIG[k].name, x + 54, y + 96, 9, '#f0e2c8'); });
+      const all = HERO_KEYS.concat(MONSTER_KEYS), page = Math.max(0, Math.min(3, (+params.get('figpage') || 1) - 1)), per = 5, ids = all.slice(page * per, page * per + per);
+      ids.forEach((id, i) => { const anims = Object.keys(CAST[id].anims), y = 16 + i * 122, big = ['ogre', 'golem', 'warden', 'matron', 'wyrm'].includes(id);
+        text(FIG[id].name, 6, y, 8, '#f0e2c8', 'left', true, false);
+        anims.forEach((an, j) => { const n = frameCount(id, an), f = Math.floor(state.t * 6) % (n + 3); drawCast(id, an, Math.min(f, n - 1), 30 + j * 58, y + 104, { k: big ? 2 : 3 }); text(an, 30 + j * 58, y + 114, 7, '#a89880', 'center', false, false); }); });
+      text(`Page ${page + 1} of 4: add ?figpage=1 to 4 to the address.`, W / 2, 630, 8, '#a89880', 'center', true, false);
     },
   },
   title: {
@@ -1490,13 +1304,13 @@ const scenes = {
         const x = 8, y = 36 + i * 96, w = 344, hh = 92, sel = state.sel === i, open = heroUnlocked(prof, i);
         if (!open) {
           panel(x, y, w, hh, sel ? 'rgba(40,30,30,0.95)' : 'rgba(14,10,18,0.9)', sel ? '#a07040' : '#3a2a2a');
-          ctx.save(); ctx.globalAlpha = 0.18; ctx.beginPath(); ctx.rect(x + 3, y + 3, 96, hh - 6); ctx.clip(); drawSprite(h.id, x - 12, y + 2); ctx.restore();
+          ctx.save(); ctx.beginPath(); ctx.rect(x + 3, y + 3, 96, hh - 6); ctx.clip(); drawCast(h.id, 'front', 0, x + 51, y + hh - 8, { alpha: 0.18, k: 3 }); ctx.restore();
           dtext('Locked', x + 108, y + 26, 13, '#8a7a6a', 'left'); text(lockText(prof, i), x + 108, y + 50, 9, '#c8b498', 'left', true, false);
           reg(x, y, w, hh, () => { state.sel = i; sfx.click(); }, lockText(prof, i));
           return;
         }
         panel(x, y, w, hh, sel ? 'rgba(54,30,24,0.95)' : 'rgba(18,13,22,0.9)', sel ? '#e0a040' : '#4a3630');
-        ctx.save(); ctx.beginPath(); ctx.rect(x + 3, y + 3, 96, hh - 6); ctx.clip(); drawSprite(h.id, x - 12, y + 2 + (sel ? Math.round(Math.sin(state.t * 3)) * 2 : 0)); ctx.restore();
+        ctx.save(); ctx.beginPath(); ctx.rect(x + 3, y + 3, 96, hh - 6); ctx.clip(); drawCast(h.id, 'front', sel ? Math.floor(state.t * 2.5) % 2 : 0, x + 51, y + hh - 8, { k: 3 }); ctx.restore();
         const tx = x + 108;
         dtext(FIG[h.id].name, tx, y + 14, 13, '#ffe0a0', 'left'); text(h.title, x + w - 10, y + 14, 9, '#c8b498', 'right', true, false);
         text(`HP ${tune[h.id + '_hp']}`, tx, y + 31, 10, '#ff7a6a', 'left'); text(`Discards ${tune.discardsPerFight + tune[h.id + '_disc']} a fight`, tx + 60, y + 31, 10, '#8ac8ff', 'left');
@@ -1606,21 +1420,50 @@ function endPanel(title, col) {
 }
 
 // ---- Drawing: fight --------------------------------------------------------------------
+/** The hero's animation now: a throw or the death when one is playing, else the idle. */
+function heroPose() {
+  const A = state.heroAnim, id = state.hero.id;
+  if (A) { const f = Math.floor(A.t / A.step); if (f < frameCount(id, A.k) || A.k === 'die') return [A.k, f]; state.heroAnim = null; }
+  return ['idle', Math.floor(state.t * 2.2) % 2];
+}
+/** Draws the hero with feet at (x, y). */
 function drawHeroFigure(x, y) {
-  const br = Math.round(Math.sin(state.t * 2.2)) * 2;
-  drawSprite(state.hero.id, x, y + br, { flash: state.hurt ? state.hurt * 3 : 0, red: true });
+  const [anim, f] = heroPose();
+  drawCast(state.hero.id, anim, f, x, y, { flash: state.hurt ? state.hurt * 3 : 0, red: true });
+}
+/** Each boss's glow colour. */
+const BOSS_GLOW = { warden: '#ff7a20', matron: '#b060ff', wyrm: '#ff4a20' };
+/** A boss's aura: a pulsing light on the floor and embers rising around it, in its glow colour. */
+function bossGlow(m, x, y, hgt) {
+  const col = BOSS_GLOW[m.kind] || '#ff6030', pulse = 0.5 + 0.5 * Math.sin(state.t * 3);
+  ctx.save(); ctx.globalCompositeOperation = 'lighter';
+  const g = ctx.createRadialGradient(x, y - hgt * 0.45, 4, x, y - hgt * 0.45, hgt * 0.75);
+  g.addColorStop(0, col + '55'); g.addColorStop(1, col + '00');
+  ctx.globalAlpha = 0.55 + pulse * 0.45; ctx.fillStyle = g; ctx.fillRect(x - hgt, y - hgt * 1.3, hgt * 2, hgt * 1.4);
+  for (let i = 0; i < 10; i++) {
+    const life = (state.t * 0.45 + i * 0.137) % 1, ex = x + Math.sin(i * 2.4 + state.t * 1.3) * hgt * 0.42, ey = y - life * hgt * 1.1;
+    ctx.globalAlpha = (1 - life) * 0.9; rect(Math.round(ex / 2) * 2, Math.round(ey / 2) * 2, i % 3 ? 2 : 4, i % 3 ? 2 : 4, col);
+  }
+  ctx.restore();
+}
+/** The monster's animation now: its death, an attack, or the idle. */
+function monsterPose(m) {
+  if (m.dying) return ['die', Math.floor(m.dying / 0.11)];
+  if (m.anim) { const f = Math.floor(m.anim.t / m.anim.step); if (f < frameCount(m.kind, 'attack')) return ['attack', f]; m.anim = null; }
+  return ['idle', Math.floor(state.t * 2.2) % 2];
 }
 function drawMonster(m) {
-  const s = sprite(m.kind);
-  const fly = m.kind === 'bat' || m.kind === 'wraith';
-  const bob = Math.round(Math.sin(state.t * (fly ? 4 : 2)) * (fly ? 3 : 1)) * 2;
-  const lx = m.lunge > 0 ? -Math.sin((0.45 - m.lunge) / 0.45 * Math.PI) * 40 : 0;
-  const ly = m.lunge > 0 ? Math.sin((0.45 - m.lunge) / 0.45 * Math.PI) * 40 : 0;
-  const x = MON_X - s.w + lx, y = MON_Y - s.h + bob + ly;
-  for (let i = -s.w + 8; i < s.w - 8; i += 2) rect(MON_X + i, MON_Y + s.h - 4 + (fly ? 16 : 0), 2, 4, 'rgba(0,0,0,0.35)');
-  if (m.dying) { const k = Math.min(1, m.dying / 0.7); ctx.globalAlpha = 1 - k; drawSprite(m.kind, x, y + k * 20, { flash: 1 }); ctx.globalAlpha = 1; return; }
-  drawSprite(m.kind, x, y, { flash: m.flash * 3 });
-  const bx = Math.min(W - 34, MON_X + s.w - 20), by = Math.max(112, MON_Y - s.h - 6), urgent = m.cd === 1;
+  const fly = m.kind === 'bat' || m.kind === 'wraith' || m.kind === 'matron';
+  const bob = fly && !m.dying ? Math.round(Math.sin(state.t * 4)) * CAST_K : 0;
+  const ph = m.lunge > 0 ? Math.sin((0.45 - m.lunge) / 0.45 * Math.PI) : 0;
+  const x = MON_X - ph * 14, y = MON_FEET + bob + ph * 8, hgt = castHeight(m.kind);
+  for (let i = -36; i < 36; i += 2) rect(MON_X + i, MON_FEET - 2 + Math.round(Math.abs(i) / 12), 2, 4 - Math.round(Math.abs(i) / 12), 'rgba(0,0,0,0.35)');
+  const [anim, f] = monsterPose(m);
+  if (m.dying) { drawCast(m.kind, anim, f, x, y, { alpha: Math.max(0, Math.min(1, 1 - (m.dying - 0.8) / 0.25)), flash: m.dying < 0.12 ? 1 : 0 }); return; }
+  if (m.boss) bossGlow(m, x, y, hgt);
+  drawCast(m.kind, anim, f, x, y, { flash: m.flash * 3, glow: m.boss ? BOSS_GLOW[m.kind] || '#ff6030' : null });
+  const s = { w: 40 };
+  const bx = Math.min(W - 34, MON_X + s.w), by = Math.max(112, MON_FEET - hgt - 10), urgent = m.cd === 1;
   const pulse = urgent ? Math.round(Math.sin(state.t * 10)) * 2 : 0;
   chamfer(bx - 1 - pulse, by - 1 - pulse, 28 + pulse * 2, 28 + pulse * 2, 6); ctx.fillStyle = urgent ? '#b0242e' : '#3a2230'; ctx.fill();
   ctx.strokeStyle = urgent ? '#ff8a7a' : T.edge; ctx.lineWidth = 1; ctx.stroke();
@@ -1631,7 +1474,7 @@ function drawFight() {
   const F = state.fight, m = F.mon;
   backdrop(state.t);
   drawMonster(m);
-  drawHeroFigure(-18, 262);
+  drawHeroFigure(HERO_FX, HERO_FY);
   // monster HP and rules: top
   const rh = m.rules.length * 15;
   panel(6, 6, 348, 62 + rh);
@@ -1718,7 +1561,7 @@ function drawMap() {
   const M = state.map; backdrop(state.t, 0.6);
   // top: hero, name, map
   panel(6, 6, 348, 58);
-  ctx.save(); ctx.beginPath(); ctx.rect(8, 8, 60, 54); ctx.clip(); drawSprite(state.hero.id, -22, -30); ctx.restore();
+  ctx.save(); ctx.beginPath(); ctx.rect(8, 8, 60, 54); ctx.clip(); drawCast(state.hero.id, 'back', 0, 38, 92, { k: 3 }); ctx.restore();
   dtext(HEROES_NAME(), 76, 20, 13, '#ffe0a0', 'left');
   text(`${state.hero.ability}: ${state.hero.desc()}`, 76, 36, 8, '#d8c0e8', 'left', true, false);
   dtext(MAPS[state.mapIndex].name, 344, 52, 11, '#ffcf70', 'right'); text(`Map ${state.mapIndex + 1} of ${tune.mapCount}`, 76, 52, 9, '#c8b498', 'left', true, false);

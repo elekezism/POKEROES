@@ -39,12 +39,6 @@
   model: "claude-opus-5-5"
   date: 2026-11-30
   ships: false
-- path: assets/heroes.js
-  origin: code
-  tool: "base64 of the five hero PNGs above, written by a shell command"
-  model: "claude-opus-5-5"
-  date: 2026-11-30
-  ships: true
 - path: assets/monster-gnawer.png
   origin: you
   tool: "Pixelwright studio (drawn by Claude with draw_ops), exported as PNG"
@@ -123,12 +117,6 @@
   model: "claude-opus-5-5"
   date: 2026-11-30
   ships: false
-- path: assets/monsters.js
-  origin: code
-  tool: "base64 of the thirteen monster PNGs above, written by a shell command"
-  model: "claude-opus-5-5"
-  date: 2026-11-30
-  ships: true
 - path: assets/backdrop-dungeon.png
   origin: you
   tool: "Pixelwright studio (painted by Claude with pixels_write and draw_ops), exported as PNG"
@@ -140,4 +128,10 @@
   tool: "base64 of backdrop-dungeon.png, written by a shell command"
   model: "claude-opus-5-5"
   date: 2026-11-30
+  ships: true
+- path: src/art/cast.ts
+  origin: code
+  tool: "heroes and monsters drawn in code (round 24); replaces the PNG sprites above, which no longer ship"
+  model: "claude-opus-5-5"
+  date: 2026-12-01
   ships: true
