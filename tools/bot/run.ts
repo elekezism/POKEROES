@@ -8,7 +8,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { HEROES, type HeroId } from '../../src/game/data';
-import { isOver, newRun, step, type RunState, type Tune, MODES, type Mode } from '../../src/game/engine';
+import { isOver, newRun, runScore, step, type RunState, type Tune, MODES, type Mode } from '../../src/game/engine';
 import { hashSeed } from '../../src/game/rng';
 import { POLICIES } from './policies';
 import { report, type RunRecord } from './report';
@@ -58,6 +58,7 @@ for (const name of names) {
       map: s.mapIndex + 1, row: node ? node.r + 1 : 0, kills: s.stats.kills, throws: s.stats.throws, discards: s.stats.discards,
       bossDeath: !s.fight ? false : s.screen === 'lost' && s.fight.mon.boss, bossLeft: s.fight && s.screen === 'lost' ? s.fight.mon.hp / s.fight.mon.maxHp : 1,
       best: s.stats.best, levels: s.levels, items: s.items, picks, families: FAMILIES.filter(f => assembled(f, s)).map(f => f.id),
+      score: runScore(tune, s).total, rank: runScore(tune, s).rank,
     });
   }
 }

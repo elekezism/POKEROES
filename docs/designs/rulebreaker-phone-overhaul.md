@@ -80,6 +80,7 @@ is built.
 | 18 Fifth item slot, second-family steering, Witch Hex Mult, straight-seeking Ladder bot | Done 2026-11-30 | `production/qa/bot/round-18-heldout-*.md`: best family 20.7% / 9.7% / 2.0%, greedy 7.7% / 1.3% / 0.3%; 10 of 10 families at 5% on Normal (3 of 10 on Brutal); 45% of Normal family-bot wins had two families |
 | 19 Each map a climb: Gate elites, steeper rows, lighter first boss | Done 2026-12-01 | `production/qa/bot/round-19-heldout-*.md`: best family 19.0% / 12.3% / 0.7%; 10 of 10 families at 5% on Normal, 7 of 10 on Brutal; family-bot deaths at a boss 36% on Normal (target 50% or less), 45% of boss deaths with the boss at 25% HP or less; `production/qa/evidence/round19/`; rubric round 18: 42 of 70 (`production/qa/rubric-round-18.md`) |
 | 20 Monster intents | Rejected 2026-12-01 | `production/qa/bot/round-20-rejected-intents-normal.md`: the intent-reading greedy bot won 4.0% against 5.3% for one that ignores intents (400 seeds); families at 5% fell to 7 of 10 on Normal and 2 of 10 on Brutal; reverted |
+| 21 Owner's requests: sorted hand, 3 discards a fight, 9-card hand, run score and ranks | Done 2026-12-01 | `production/qa/bot/round-21-heldout-*.md`: best family 22.3% / 15.0% / 2.7%, greedy 5.3%, random 0.0%; 10 of 10 families at 5% on Normal, 6 of 10 on Brutal; `production/qa/evidence/round21/` (sorted 9-card hand, score on the loss screen, Scores screen, title) |
 
 Round 1 notes:
 *   The rules live in `src/game/engine.ts` behind `step(tune, state, action) -> { state, events }`. The view keeps drawing its own copy of the run until a step's events have played.
@@ -95,6 +96,23 @@ Round 3 notes:
 *   **Transitions:** every screen change plays a dithered wipe. Throws, hits, kills, level-ups and boss intros keep their effects from earlier rounds.
 *   **Saves:** the run is saved after every step in `rb.run`, and the title offers Continue. A save from a different version is set aside with a message. The game asks the browser to keep its storage (`navigator.storage.persist()`), and the title suggests adding it to the Home Screen when it isn't installed.
 *   **Not done:** the service worker still updates itself on its own. With saves after every step, a reload resumes the run, so no update prompt was added. Packs, shiny cards and the build families are round 4.
+
+Round 21 notes (the owner's requests, 2026-12-01):
+*   **Sorted hand:** the hand is kept highest rank first, ties by suit (`sortHand`), after every draw and after a Rite. Fogged cards go to the right end so the order does not reveal them.
+*   **3 discards a fight:** `discardsPerFight` (3) replaces `discardsPerTurn`. Hero bonuses and Extra Pocket still add to it.
+    *   With an 8-card hand, only 2 of 10 families won 5% on Normal tuning seeds (round 17 saw the same).
+    *   Tried on tuning seeds: a 9-card hand gave 9 of 10; monster HP 205% gave 9 of 10 but a flatter spread; both together overshot (best 21%, Normal greedy rising).
+    *   Kept the 9-card hand alone (`handSize` 9). More cards to choose from replaces some of the digging that discards did.
+*   **Rite name:** the Raise Rite shows as Rank Up, because "raise" already means lifting cards to throw.
+*   **Run score and ranks (`runScore`, `rankFor`):**
+    *   Points: 100 a monster, 300 an elite, 1,000 x the map number for each boss, 5 x the square root of the best throw, 500 for each family put together, and 3,000 + 20 a remaining HP for a win.
+    *   Multipliers: Brutal x1.5, Hell x2.5, and +20% for each Oath level.
+    *   Ranks: D below 1,000, then C 1,000, B 3,000, A 6,000, S 12,000 and SS 20,000.
+    *   Calibration from bot runs: a Normal win scores about 13,000 to 16,000 (S), and a Brutal win about 21,000 to 23,000 (SS). A run that reaches map 3 is usually A.
+    *   The top ten runs are kept in the profile and shown on the new Scores screen (title, key K). The loss and win screens show the score, the rank, and the run's place on that board.
+*   **Held-out sign-off:**
+    *   Brutal's best family was 15.0%, above the 7-13% band; it was 12.0% on tuning seeds. It is not retuned against held-out seeds. Watch it next round.
+    *   Hell's best family rose from 0.7% to 2.7%, back inside its band.
 
 Round 20 notes (rejected, from the round 18 rubric's third change):
 *   **The change:** each attack cycle a monster showed an intent, drawn from the combat stream:

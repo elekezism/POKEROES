@@ -73,7 +73,7 @@ export interface RunState {
   relic: { offers: string[] } | null;
   cache: { g: number } | null;
   altar: { offers: AltarOffer[] } | null;
-  stats: { kills: number; best: number; score: number; throws: number; discards: number; /** Rites cast this run. */ rites?: number };
+  stats: { kills: number; best: number; score: number; throws: number; discards: number; /** Rites cast this run. */ rites?: number; /** Elites and bosses slain (round 21, for the run score). */ elites?: number; bosses?: number };
 }
 
 /** What the player can do. Throw and discard name hand slots, in the order the cards were raised. */
@@ -161,12 +161,12 @@ export function handSize(tune: Tune, s: RunState): number {
   return tune.handSize + (has(s, 'bighands') ? 1 : 0) - (hasRule(s, 'cramped') ? 1 : 0);
 }
 
-/** Discards allowed each turn now. */
 /** How many items the run can hold: the base slots plus any won this run. */
 export function itemSlots(tune: Tune, s: RunState): number { return tune.itemSlots + (s.extraSlots ?? 0); }
 
-export function discardsPerTurn(tune: Tune, s: RunState): number {
-  const base = Math.max(0, tune.discardsPerTurn + tune[`${s.heroId}_disc`] + (has(s, 'pocket') ? 1 : 0));
+/** The discards a fight starts with (round 21): one budget for the whole fight, not a refill each turn. */
+export function discardsPerFight(tune: Tune, s: RunState): number {
+  const base = Math.max(0, tune.discardsPerFight + tune[`${s.heroId}_disc`] + (has(s, 'pocket') ? 1 : 0));
   return hasRule(s, 'clumsy') ? Math.min(1, base) : base;
 }
 
@@ -326,7 +326,7 @@ function startFight(tune: Tune, s: RunState, node: MapNode, ev: GameEvent[]): vo
   const bid = pick(s.streams, 'combat', [...BOUNTIES]);
   const bounty = bid === 'finisher' ? { id: bid, hand: pick(s.streams, 'combat', BOUNTY_HANDS) } : { id: bid };
   s.fight = { bounty, hits: 0, discs: 0, mon, draw: shuffle(s.streams, 'deck', s.deck.map(c => c.id)), pile: [], slots: [], throws: 0, lastType: null, hex: 0, disc: 0 };
-  s.fight.disc = discardsPerTurn(tune, s);
+  s.fight.disc = discardsPerFight(tune, s);
   s.fight.slots = new Array(handSize(tune, s)).fill(null);
   refill(tune, s);
   s.screen = 'fight';
@@ -350,6 +350,18 @@ function refill(tune: Tune, s: RunState): void {
     fresh.push(id);
   }
   if (hasRule(s, 'fog')) shuffle(s.streams, 'deck', fresh).slice(0, tune.fogCount).forEach(id => { card(s, id).fog = true; });
+  sortHand(s);
+}
+
+/**
+ * Keeps the hand in order (round 21): highest rank on the left, ties by suit, empty slots last.
+ * Fogged cards go to the right end so the order does not give their rank away.
+ */
+export function sortHand(s: RunState): void {
+  const F = s.fight!, SO = 'SHDC';
+  const key = (id: number) => { const c = card(s, id); return c.fog ? -1 : c.r * 4 + (3 - SO.indexOf(c.s)); };
+  const ids = F.slots.filter((c): c is number => c !== null).sort((a, b) => key(b) - key(a));
+  F.slots = F.slots.map((_, i) => (i < ids.length ? ids[i] : null));
 }
 
 /** Scoring for a throw, step by step. Preview never draws a random number: chance effects are left out. */
@@ -505,7 +517,6 @@ function monsterTurn(tune: Tune, s: RunState, ev: GameEvent[]): void {
   }
   if (s.hp <= 0) return lose(s, ev);
   if (m.hp <= 0) return kill(tune, s, ev);
-  F.disc = discardsPerTurn(tune, s);
   refill(tune, s);
   ev.push({ t: 'turn' });
 }
@@ -519,6 +530,7 @@ function lose(s: RunState, ev: GameEvent[]): void {
 function kill(tune: Tune, s: RunState, ev: GameEvent[]): void {
   const m = s.fight!.mon;
   s.stats.kills++;
+  if (m.boss) s.stats.bosses = (s.stats.bosses ?? 0) + 1; else if (m.elite) s.stats.elites = (s.stats.elites ?? 0) + 1;
   if (has(s, 'hunter')) s.counters.hunter = counter(s, 'hunter') + 1;
   ev.push({ t: 'kill', kind: m.kind, boss: m.boss });
   if (m.boss && s.mapIndex === 0 && tune.bossSlotBonus > 0) { s.extraSlots = (s.extraSlots ?? 0) + tune.bossSlotBonus; ev.push({ t: 'slot', slots: itemSlots(tune, s) }); }
@@ -673,7 +685,7 @@ export function step(tune: Tune, state: RunState, action: Action): StepResult {
       if (s.screen !== 'fight') bad();
       const F = s.fight!;
       if (!action.slots.length) return msg('Raise the cards you want to discard first');
-      if (F.disc <= 0) return msg('No discards left this turn');
+      if (F.disc <= 0) return msg('No discards left this fight');
       if (action.slots.length > tune.throwMax || action.slots.some(i => F.slots[i] == null)) bad();
       const ids = action.slots.map(i => F.slots[i]!);
       action.slots.forEach(i => { F.slots[i] = null; });
@@ -712,7 +724,7 @@ export function step(tune: Tune, state: RunState, action: Action): StepResult {
       ids.forEach(cid => { const c = s.deck.find(d => d.id === cid); if (c) c.fog = false; });
       s.rites = rites.filter((_, k) => k !== action.i); s.stats.rites = (s.stats.rites ?? 0) + 1;
       ev.push({ t: 'rite', rite: id!, slots: action.slots.slice(), cardIds: ids, copy: copy ? { ...copy } : null });
-      if (id === 'sunder') refill(tune, s);
+      if (id === 'sunder') refill(tune, s); else sortHand(s);
       break;
     }
     case 'buyRite': {
@@ -942,3 +954,40 @@ export function legalActions(tune: Tune, s: RunState): Action[] {
 
 /** True when the run has ended. */
 export const isOver = (s: RunState): boolean => s.screen === 'won' || s.screen === 'lost';
+
+// ---- The run score and rank (round 21) ------------------------------------------------------
+
+/** The ranks, lowest first. A score at or above a rank's threshold (rank_<id> in the tuning) earns it. */
+export const RANKS = ['D', 'C', 'B', 'A', 'S', 'SS'] as const;
+export type Rank = typeof RANKS[number];
+
+/**
+ * A run's score: points for each monster, elite and boss slain (bosses worth more on later maps), a win
+ * bonus with points for HP left, points for the best throw (its square root, so one huge throw does not
+ * swamp the rest) and for each build family put together; the total is then multiplied for the mode
+ * and Oath. Works on a run in progress or over. Formula: docs/designs/rulebreaker-phone-overhaul.md, round 21.
+ */
+export function runScore(tune: Tune, s: RunState): { total: number; parts: [string, number][]; mult: number; rank: Rank } {
+  const won = s.screen === 'won', st = s.stats, bosses = st.bosses ?? 0, elites = st.elites ?? 0;
+  const fights = Math.max(0, st.kills - bosses - elites);
+  let bossPts = 0; for (let b = 1; b <= bosses; b++) bossPts += tune.score_boss * b;
+  const parts: [string, number][] = [
+    ['Monsters', fights * tune.score_fight],
+    ['Elites', elites * tune.score_elite],
+    ['Bosses', bossPts],
+    ['Best throw', Math.round(Math.sqrt(Math.max(0, st.best)) * tune.score_throw)],
+    ['Builds', FAMILIES.filter(f => assembled(f, s)).length * tune.score_family],
+  ];
+  if (won) parts.push(['Victory', tune.score_win + Math.max(0, s.hp) * tune.score_hp]);
+  const mode = s.mode ?? 'normal';
+  const mult = (mode === 'hell' ? tune.score_hell : mode === 'brutal' ? tune.score_brutal : 100) / 100 * (1 + (s.oath ?? 0) * tune.score_oath / 100);
+  const total = Math.round(parts.reduce((n, [, v]) => n + v, 0) * mult);
+  return { total, parts, mult, rank: rankFor(tune, total) };
+}
+
+/** The rank a score earns. */
+export function rankFor(tune: Tune, total: number): Rank {
+  let r: Rank = 'D';
+  for (const id of RANKS) if (total >= tune[`rank_${id}`]) r = id;
+  return r;
+}

@@ -8,7 +8,7 @@ import { params, manual, clock, seedFrom, audioContext, install } from './hook';
 import { HAND_IDS, HAND_NAME, rankLabel, cardPts, isFace, fmt, handMult as handMultOf, handPts as handPtsOf } from './game/hands';
 import { HEROES as ENGINE_HEROES, ITEM_IDS as ENGINE_ITEM_IDS, ITEM_RARITY as ENGINE_ITEM_RARITY, SUITS as ENGINE_SUITS, MAPS as ENGINE_MAPS, BOSS_RULES, CODEX_LOCKED } from './game/data';
 import { FAMILIES, assembled } from './game/families';
-import { bossCheck, itemSlots as engineItemSlots, newRun as engineNewRun, step as engineStep, reachable as engineReachable, scoreThrow as engineScoreThrow, heroBonus as engineHeroBonus, itemCost as engineItemCost } from './game/engine';
+import { bossCheck, runScore, itemSlots as engineItemSlots, newRun as engineNewRun, step as engineStep, reachable as engineReachable, scoreThrow as engineScoreThrow, heroBonus as engineHeroBonus, itemCost as engineItemCost } from './game/engine';
 import { hashSeed } from './game/rng';
 // The game: the one-shot's script, carried over as it was. The grow step splits it
 // by what the code does and moves it to TypeScript.
@@ -23,7 +23,7 @@ const W = 360, H = 640;          // logical size; art pixels are 2x2 logical pix
 const PIXEL = true;
 const FONT = "'Palatino Linotype','Book Antiqua',Georgia,serif";
 const TITLE = 'Rulebreaker Bosses';
-const CONTROLS = ['Mouse: pick cards, rooms and buttons', '1-8: raise a card   D: discard   Space: throw',
+const CONTROLS = ['Mouse: pick cards, rooms and buttons', '1-9: raise a card   D: discard   Space: throw',
   'L: hand levels   M: mute'];
 const CHEAP = params.get('render') === 'cheap';
 let vseed = 7; // visual-only randomness (sparks, shake, brick texture), never gameplay
@@ -538,7 +538,7 @@ const RITE = {
   sunder: { name: 'Sunder', col: '#c83a2a', need: '1 or 2 cards', desc: () => 'Destroy the raised cards for good. New cards are drawn.' },
   echo: { name: 'Echo', col: '#9ad8f0', need: '1 card', desc: () => 'Add a copy of the raised card to your deck. You draw it next.' },
   shift: { name: 'Shift', col: '#7ac87a', need: '2 or 3 cards', desc: () => 'The raised cards take the suit of the first one you raised.' },
-  raise: { name: 'Raise', col: '#e0b030', need: '1 or 2 cards', desc: () => 'The raised cards go up one rank, to Ace at most.' },
+  raise: { name: 'Rank Up', col: '#e0b030', need: '1 or 2 cards', desc: () => 'The raised cards go up one rank, to Ace at most.' },
   gild: { name: 'Gild', col: '#ffd040', need: '1 card', desc: () => `The raised card becomes Gilded: +$${tune.enh_gilded} when scored.` },
   rune: { name: 'Rune', col: '#3a8ae0', need: '1 card', desc: () => `The raised card becomes Runed: +${tune.enh_runed} Mult when scored.` },
   surge: { name: 'Surge', col: '#c070ff', need: 'no cards', desc: () => `Your next throw this fight gets x${tune.rite_surge} Mult. Rare.` },
@@ -570,7 +570,7 @@ const RULES = {
   faceless: { name: 'Faceless', desc: () => 'Face cards score 0 points' },
   fog: { name: 'Fog', desc: () => `${tune.fogCount} cards each draw are dealt face down` },
   cramped: { name: 'Cramped', desc: () => '-1 hand size' },
-  clumsy: { name: 'Clumsy', desc: () => 'Only 1 discard per turn' },
+  clumsy: { name: 'Clumsy', desc: () => 'Only 1 discard this fight' },
   spite: { name: 'Spite', desc: () => `+${tune.spiteGain} attack after each throw that fails to kill` },
   weary: { name: 'Weary', desc: () => 'Your hand Mult is halved' },
   greedy: { name: 'Greedy', desc: () => 'You must throw exactly 5 cards' },
@@ -608,7 +608,7 @@ const ITEM_LOOK = {
   hunter: ["Hunter's Mark", 'mark', ['#a02020', '#e8e0c8'], () => `+${tune.it_hunter} Mult per kill since you took it (now +${counter('hunter')})`],
   grudge: ['Grudge Stone', 'stone', ['#5a5a6a', '#ff4030'], () => `+${tune.it_grudge} Mult per hit you take (now +${counter('grudge')})`],
   die: ["Gambler's Die", 'die', ['#e8e0c8', '#1a1a1a'], () => `${tune.it_dieChance}% chance: x${tune.it_dieX} Mult`],
-  pocket: ['Extra Pocket', 'bag', ['#6a4a2a', '#d0a040'], () => '+1 discard each turn'],
+  pocket: ['Extra Pocket', 'bag', ['#6a4a2a', '#d0a040'], () => '+1 discard each fight'],
   bighands: ['Big Hands', 'glove', ['#b07a52', '#e0b088'], () => '+1 hand size'],
   thornmail: ['Thorn Mail', 'thorn', ['#3a6a3a', '#8ad07a'], () => `When hit, deal ${tune.it_thorn} x map number damage back`],
   nullstone: ['Nullstone', 'stone', ['#2a2a3a', '#8ae8ff'], () => 'Monster rules are ignored on your first throw each fight'],
@@ -705,6 +705,25 @@ const FEATS = [
 // ---- The Daily Run: one seed per calendar day, Normal and no Oath, best result kept.
 function todayKey() { const d = new Date(); return d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate(); }
 function dailyBest(p) { return p.daily && p.daily.date === todayKey() ? p.daily.best : -1; }
+// ---- Scores and ranks (round 21): every finished run gets a score and a rank (D to SS); the
+// top ten stay in the profile, shown on the Scores screen.
+const RANK_COL = { D: '#8a8090', C: '#5ac85a', B: '#4a9aff', A: '#c070ff', S: '#ffd050', SS: '#ff5a3a' };
+const SCORE_KEEP = 10;
+/** Scores the run that just ended, keeps it if it makes the top ten, and remembers where it placed. */
+function recordScore() {
+  if (!run) { state.final = null; return; }
+  const R = runScore(tune, run), p = loadProfile(), list = p.scores || [];
+  const prevBest = list.length ? list[0].score : 0;
+  const entry = { score: R.total, rank: R.rank, hero: run.heroId, mode: run.mode || 'normal', oath: run.oath || 0, won: run.screen === 'won', map: run.mapIndex + 1, date: todayKey(), daily: state.daily === todayKey() };
+  const all = list.concat(entry).sort((a, b) => b.score - a.score), place = all.indexOf(entry) + 1;
+  p.scores = all.slice(0, SCORE_KEEP); saveProfile(p);
+  state.final = { ...R, place: place <= SCORE_KEEP ? place : 0, best: R.total > prevBest };
+}
+function rankBadge(rank, x, y, size) {
+  const col = RANK_COL[rank]; chamfer(x, y, size, size, Math.round(size / 5)); ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fill(); ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.stroke();
+  text(rank, x + size / 2, y + size / 2 + 1, Math.round(size * (rank.length > 1 ? 0.48 : 0.62)), col, 'center', true, true);
+}
+function dateText(k) { return `${Math.floor(k / 100) % 100}/${k % 100}`; }
 /** Records how far a hero got in a mode: maps cleared, or a win. */
 function recordBest(heroId, mode, maps, won) {
   const p = loadProfile(), c = codexOf(p), b = c.best[heroId] || (c.best[heroId] = {});
@@ -947,7 +966,7 @@ function play(evs) {
       case 'rite': after(T, () => {
         const R = RITE[e.rite]; sfx.level(); popup(W / 2, 400, `${R.name}!`, R.col, 16, 1.1);
         const F = state.fight;
-        e.slots.forEach(i => { const c = F && F.slots[i]; if (c) burst(c.x + CW / 2, c.y + CH / 2, e.rite === 'sunder' ? 26 : 16, [R.col, '#ffffff'], e.rite === 'sunder' ? 160 : 100, 2); });
+        e.cardIds.forEach(id => { const c = F && F.slots.find(x => x && x.id === id); if (c) burst(c.x + CW / 2, c.y + CH / 2, e.rite === 'sunder' ? 26 : 16, [R.col, '#ffffff'], e.rite === 'sunder' ? 160 : 100, 2); });
         if (e.rite === 'surge') burst(W / 2, 470, 40, [R.col, '#ffffff', '#ffe070'], 180, 3);
         if (F) F.sel = [];
       }); T += 0.35; break;
@@ -1010,8 +1029,9 @@ function altarBuy(i) {
   act({ t: 'altarBuy', i });
 }
 function altarRemove(c) { if (state.altar) state.altar.picking = false; act({ t: 'altarRemove', cardId: c.id }); }
-function die() { state.lastOath = (run && run.oath) || 0; if (run) recordBest(run.heroId, run.mode || 'normal', run.mapIndex, false); state.recap = deathRecap(); state.lastRunMode = (run && run.mode) || 'normal'; state.gained = `${HEROES_NAME()} fell in ${MAPS[state.mapIndex].name}`; scene = 'over'; sfx.lose(); events.push({ type: 'over' }); }
+function die() { recordScore(); state.lastOath = (run && run.oath) || 0; if (run) recordBest(run.heroId, run.mode || 'normal', run.mapIndex, false); state.recap = deathRecap(); state.lastRunMode = (run && run.mode) || 'normal'; state.gained = `${HEROES_NAME()} fell in ${MAPS[state.mapIndex].name}`; scene = 'over'; sfx.lose(); events.push({ type: 'over' }); }
 function win() {
+  recordScore();
   state.lastOath = (run && run.oath) || 0;
   state.lastRunMode = (run && run.mode) || 'normal'; state.recap = null;
   if (run) recordBest(run.heroId, run.mode || 'normal', tune.mapCount, true);
@@ -1272,6 +1292,7 @@ function navKeys(count) {
 }
 function toDaily() { state.daily = todayKey(); state.modeSel = 'normal'; state.oathSel = 0; toSelect(); }
 function toCodex() { scene = 'codex'; sfx.click(); transition(); }
+function toScores() { scene = 'scores'; sfx.click(); transition(); }
 function toSelect() { if (state.daily !== todayKey()) state.daily = null; scene = 'select'; state.sel = 0; sfx.click(); transition(); }
 const scenes = {
   figures: {
@@ -1291,6 +1312,7 @@ const scenes = {
       if (pressed('KeyC') && state.canContinue) continueRun();
       else if (pressed('Enter') || pressed('Space')) toSelect();
       else if (pressed('KeyX')) toCodex();
+      else if (pressed('KeyK')) toScores();
       else if (pressed('KeyY')) toDaily();
     },
     draw() {
@@ -1301,15 +1323,36 @@ const scenes = {
       dtext('Rulebreaker', W / 2, 236, 38, '#ffcf70'); dtext('Bosses', W / 2, 276, 38, '#ffcf70');
       para('Throw poker hands. Break the monsters who break the rules.', W / 2, 318, 300, 12, '#e8d0b0', 16, 'center');
       text('Tap cards to raise them, then throw', W / 2, 370, 10, '#c8b498', 'center', true, false);
-      text('Keys: 1-8 raise, D discard, Space throw, M mute, N music', W / 2, 386, 9, '#a89880', 'center', true, false);
+      text('Keys: 1-9 raise, D discard, Space throw, M mute, N music', W / 2, 386, 9, '#a89880', 'center', true, false);
       state.canContinue = !!(state.canContinueChecked ? state.canContinue : (state.canContinueChecked = true, (() => { try { return !!localStorage.getItem(RUN_KEY); } catch { return false; } })()));
       if (state.canContinue) button(70, 440, 220, 38, 'Continue run', continueRun, { size: 14, key: 'C', col: '#c4562a' });
       button(70, state.canContinue ? 490 : 450, 220, 38, state.canContinue ? 'New run' : 'Begin', toSelect, { size: 14, key: 'Enter', col: state.canContinue ? '#5a2e2a' : '#c4562a' });
       { const y = state.canContinue ? 536 : 496, db = dailyBest(loadProfile());
-        button(70, y, 106, 30, 'Codex', toCodex, { size: 12, key: 'X', col: '#2a3a5a', tip: 'Items, builds, feats and best results you have found' });
-        button(184, y, 106, 30, 'Daily run', toDaily, { size: 12, key: 'Y', col: '#2a4a3a', tip: `One seed for everyone today, on Normal with no Oath. Today's best: ${db < 0 ? 'none yet' : db >= 99 ? 'won' : `map ${db + 1}`}` }); }
+        button(70, y, 70, 30, 'Codex', toCodex, { size: 11, key: 'X', col: '#2a3a5a', tip: 'Items, builds, feats and best results you have found' });
+        button(220, y, 70, 30, 'Scores', toScores, { size: 11, key: 'K', col: '#4a3a1a', tip: 'Your ten best runs, with their score and rank' });
+        button(145, y, 70, 30, 'Daily', toDaily, { size: 11, key: 'Y', col: '#2a4a3a', tip: `One seed for everyone today, on Normal with no Oath. Today's best: ${db < 0 ? 'none yet' : db >= 99 ? 'won' : `map ${db + 1}`}` }); }
       if (!standalone()) para('Add this game to your Home Screen to play offline and keep your saves.', W / 2, 584, 300, 9, '#8a7a6a', 12, 'center');
       if (state.msg) { panel(20, 600, 320, 24, 'rgba(60,14,14,0.95)', '#c04030'); text(state.msg.s, W / 2, 612, 9, '#ffe0d0'); }
+    },
+  },
+  scores: {
+    update(dt) { state.t += dt; if (pressed('Escape') || pressed('Enter') || pressed('KeyK')) toTitle(); },
+    draw() {
+      backdrop(state.t, 0.7);
+      const list = loadProfile().scores || [];
+      dtext('Scores', W / 2, 26, 20, '#ffcf70');
+      para('Every run is scored when it ends: monsters, elites and bosses slain, your best throw, builds put together and a win, times a bonus for Brutal, Hell and Oaths.', W / 2, 50, 320, 9, '#e0d0b8', 12, 'center');
+      if (!list.length) text('No runs yet. Finish a run to get a score.', W / 2, 140, 11, '#a89880');
+      list.forEach((e, i) => { const y = 92 + i * 44;
+        panel(12, y, 336, 40, i === 0 ? 'rgba(48,36,16,0.92)' : 'rgba(21,17,27,0.92)', i === 0 ? '#c8a040' : T.edge);
+        text(`${i + 1}`, 26, y + 21, 12, '#a89880', 'center', true, true);
+        rankBadge(e.rank, 38, y + 5, 30);
+        text(fmt(e.score), 78, y + 14, 14, '#ffe0a0', 'left', true, true);
+        text(`${FIG[e.hero] ? FIG[e.hero].name : e.hero} · ${MODE_NAME[e.mode] || e.mode}${e.oath ? ` · Oath ${e.oath}` : ''}${e.daily ? ' · Daily' : ''}`, 78, y + 30, 9, '#c8b498', 'left', false, false);
+        text(e.won ? 'Won' : `Fell on map ${e.map}`, 340, y + 14, 10, e.won ? '#ffd050' : '#ff8a7a', 'right', true, false);
+        text(dateText(e.date), 340, y + 30, 9, '#8a7a6a', 'right', false, false); });
+      button(70, 548, 220, 34, 'Back', toTitle, { key: 'Esc', size: 12, col: '#3a2a34' });
+      text(`Ranks: C ${fmt(tune.rank_C)} · B ${fmt(tune.rank_B)} · A ${fmt(tune.rank_A)} · S ${fmt(tune.rank_S)} · SS ${fmt(tune.rank_SS)}`, W / 2, 600, 9, '#a89880', 'center', true, false);
     },
   },
   codex: {
@@ -1377,7 +1420,7 @@ const scenes = {
         ctx.save(); ctx.beginPath(); ctx.rect(x + 3, y + 3, 96, hh - 6); ctx.clip(); drawSprite(h.id, x - 12, y + 2 + (sel ? Math.round(Math.sin(state.t * 3)) * 2 : 0)); ctx.restore();
         const tx = x + 108;
         dtext(FIG[h.id].name, tx, y + 14, 13, '#ffe0a0', 'left'); text(h.title, x + w - 10, y + 14, 9, '#c8b498', 'right', true, false);
-        text(`HP ${tune[h.id + '_hp']}`, tx, y + 31, 10, '#ff7a6a', 'left'); text(`Discards ${tune.discardsPerTurn + tune[h.id + '_disc']}`, tx + 60, y + 31, 10, '#8ac8ff', 'left');
+        text(`HP ${tune[h.id + '_hp']}`, tx, y + 31, 10, '#ff7a6a', 'left'); text(`Discards ${tune.discardsPerFight + tune[h.id + '_disc']} a fight`, tx + 60, y + 31, 10, '#8ac8ff', 'left');
         text(Object.entries(h.bonus).map(([hand, key]) => `${HAND_NAME[hand]} +${tune[key]}`).join(', ') + ' Mult', tx, y + 46, 9, '#ffb070', 'left', true, false);
         text(h.ability, tx, y + 62, 10, '#e0c0ff', 'left');
         para(h.desc(), tx, y + 77, w - 116, 9, '#e0d4c0', 11);
@@ -1458,13 +1501,21 @@ function endPanel(title, col) {
     if (R.missing) { text(`Missing for your build: ${R.missing}`, W / 2, y + 50, 9, '#8ae8ff'); y += 16; }
     y += 50;
   }
-  const rows = [['Hero', `${HEROES_NAME()} · ${MODE_NAME[state.lastRunMode || 'normal']}`], ['Maps cleared', String(state.mapIndex + (scene === 'results' ? 1 : 0)) + ' of ' + tune.mapCount], ['Monsters slain', String(state.kills)], ['Best throw', fmt(state.best)], ['Total damage', fmt(state.score)]];
+  const rows = [['Hero', `${HEROES_NAME()} · ${MODE_NAME[state.lastRunMode || 'normal']}`], ['Maps cleared', String(state.mapIndex + (scene === 'results' ? 1 : 0)) + ' of ' + tune.mapCount], ['Monsters slain', String(state.kills)], ['Best throw', fmt(state.best)]];
   if (R) rows.push(['Build', R.family]);
   rows.forEach(([a, b], i) => { text(a, 32, y + i * 20, 10, '#c8b498', 'left', true, false); text(b, 328, y + i * 20, 10, '#ffe0a0', 'right'); });
   y += rows.length * 20 + 6;
   const its = R ? R.items : state.items.map(it => it.id);
   its.forEach((id, i) => { const x = 32 + i * 40; rect(x, y, 34, 34, '#0a060c'); rect(x + 2, y + 2, 30, 30, '#22181e'); drawItemIcon({ id }, x + 5, y + 5); reg(x, y, 34, 34, null, `${ITEM[id].name}: ${ITEM[id].desc()}`); });
   if (!its.length) text('No items', 32, y + 17, 10, '#6a6060', 'left', true, false);
+  const S = state.final;
+  if (S) {
+    rankBadge(S.rank, 32, 438, 38);
+    text('Score', 80, 448, 9, '#c8b498', 'left', true, false); text(fmt(S.total), 80, 466, 16, '#ffe0a0', 'left', true, true);
+    text(S.best ? 'New best score!' : S.place ? `#${S.place} on your board` : 'Not in your top 10', 328, 448, 10, S.best ? '#ffd050' : S.place ? '#8ae8ff' : '#8a7a7a', 'right', true, false);
+    if (S.mult !== 1) text(`x${S.mult.toFixed(2).replace(/0$/, '')} for mode and Oath`, 328, 466, 9, '#c8b498', 'right', true, false);
+    reg(32, 436, 296, 42, null, `Rank ${S.rank}. ` + S.parts.filter(([, v]) => v).map(([k, v]) => `${k} ${fmt(v)}`).join(', ') + (S.mult !== 1 ? `; all times ${S.mult.toFixed(2)}` : '') + `. Ranks: C ${fmt(tune.rank_C)}, B ${fmt(tune.rank_B)}, A ${fmt(tune.rank_A)}, S ${fmt(tune.rank_S)}, SS ${fmt(tune.rank_SS)}.`);
+  }
   button(32, 482, 296, 40, `Again: ${HEROES_NAME()}, ${MODE_NAME[state.lastRunMode || 'normal']}`, againRun, { key: 'Enter', size: 13, col: '#c4562a' });
   button(32, 528, 296, 22, 'Title screen', toTitle, { key: 'T', size: 10, col: '#3a2a34' });
 }
@@ -1544,7 +1595,7 @@ function drawFight() {
   } else para(state.tut ? 'Tap cards to raise up to 5 above your hand. Only cards that make the hand deal damage.' : 'Raise up to 5 cards. Throw them, or discard and draw new ones.', W / 2, PY + (state.tut ? 12 : 18), 330, 9, '#c8b498', 12, 'center');
   if (F.tipT > 0) text(F.tip, W / 2, PY - 10, 10, '#ff9a80', 'center', true, true);
   const can = F.phase === 'choose' && !busy();
-  button(6, 460, 92, 36, `Discard ${F.disc}`, doDiscard, { key: 'D', disabled: !can || !F.disc || !F.sel.length, col: '#3a3f66', size: 12, tip: `Throw away the raised cards and draw new ones. ${F.disc} left this turn; the monster does not act.` });
+  button(6, 460, 92, 36, `Discard ${F.disc}`, doDiscard, { key: 'D', disabled: !can || !F.disc || !F.sel.length, col: '#3a3f66', size: 12, tip: `Throw away the raised cards and draw new ones. ${F.disc} left this fight; the monster does not act.` });
   const greedyBad = hasRule('greedy') && !(has('nullstone') && F.throws === 0) && F.sel.length && F.sel.length !== 5;
   for (let k = 0; k < tune.riteSlots && k < 2; k++) { const id = state.rites[k], x = 102 + k * 48;
     if (id) { button(x, 460, 44, 36, RITE[id].name, () => castRite(k), { key: k ? 'W' : 'Q', disabled: !can, col: '#2a2236', size: 8, tip: riteTip(id) }); rect(x + 4, 462, 36, 2, RITE[id].col); }

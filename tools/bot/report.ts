@@ -5,7 +5,7 @@
 export interface RunRecord {
   policy: string; seed: number; hero: string; won: boolean; stuck: boolean;
   map: number; row: number; kills: number; throws: number; discards: number; best: number;
-  levels: Record<string, number>; items: string[]; picks: Record<string, number>; families: string[]; bossDeath?: boolean; bossLeft?: number;
+  levels: Record<string, number>; items: string[]; picks: Record<string, number>; families: string[]; bossDeath?: boolean; bossLeft?: number; score?: number; rank?: string;
 }
 
 /** The Wilson 95% range for k wins in n runs, as fractions. */
@@ -49,6 +49,11 @@ export function report(records: RunRecord[], meta: { seeds: string; seconds: num
     lines.push('Win rate by hero: ' + Object.entries(byHero).map(([h, [w, t]]) => `${h} ${w}/${t}`).join(', '), '');
     const lost = rs.filter(r => !r.won), atBoss = lost.filter(r => r.bossDeath), close = atBoss.filter(r => (r.bossLeft ?? 1) <= 0.25);
     if (lost.length) lines.push(`Deaths at a boss: ${pct(atBoss.length / lost.length)} (target 50% or less). Boss deaths with the boss at 25% HP or less: ${atBoss.length ? pct(close.length / atBoss.length) : '-'}`, '');
+    const sc = rs.map(r => r.score ?? 0).sort((a, b) => a - b), q = (f: number) => sc[Math.min(sc.length - 1, Math.floor(f * sc.length))];
+    const wsc = rs.filter(r => r.won).map(r => r.score ?? 0).sort((a, b) => a - b);
+    const rk: Record<string, number> = {}; rs.forEach(r => { if (r.rank) rk[r.rank] = (rk[r.rank] || 0) + 1; });
+    lines.push(`Run score: median ${q(0.5)}, 25th ${q(0.25)}, 75th ${q(0.75)}, 90th ${q(0.9)}, best ${sc[sc.length - 1]}` + (wsc.length ? `; wins: lowest ${wsc[0]}, median ${wsc[Math.floor(wsc.length / 2)]}` : ''), '');
+    lines.push('Ranks: ' + ['D', 'C', 'B', 'A', 'S', 'SS'].map(k => `${k} ${pct((rk[k] || 0) / n)}`).join(', '), '');
     const topDeaths = Object.entries(deaths).sort((a, b) => b[1] - a[1]).slice(0, 6);
     lines.push('Where runs died (top 6): ' + topDeaths.map(([k, v]) => `${k}: ${v}`).join(', '), '');
     const fam: Record<string, number> = {};

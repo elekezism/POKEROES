@@ -282,3 +282,36 @@ describe('item slots', () => {
     expect(itemSlots(tune, after)).toBe(tune.itemSlots + tune.bossSlotBonus);
   });
 });
+
+describe('round 21: sorted hand, discards per fight, run score', () => {
+  const enter = (seed: number) => { const s = newRun(tune, seed, 'knight'); return step(tune, s, legalActions(tune, s).find(a => a.t === 'enter')!).state; };
+  const ranks = (s: RunState) => s.fight!.slots.filter((x): x is number => x !== null).map(id => s.deck.find(c => c.id === id)!).filter(c => !c.fog).map(c => c.r);
+
+  it('deals the hand sorted from highest rank to lowest, and keeps it sorted after a discard', () => {
+    const f = enter(5);
+    expect(ranks(f)).toEqual([...ranks(f)].sort((a, b) => b - a));
+    const d = step(tune, f, { t: 'discard', slots: [0, 1] }).state;
+    expect(ranks(d)).toEqual([...ranks(d)].sort((a, b) => b - a));
+  });
+
+  it('gives discardsPerFight for the whole fight, not a refill after each throw', () => {
+    const f = enter(5);
+    expect(f.fight!.disc).toBe(tune.discardsPerFight + tune.knight_disc);
+    const tough = { ...f, fight: { ...f.fight!, mon: { ...f.fight!.mon, hp: 1e9, maxHp: 1e9, rules: [] } } };
+    const d = step(tune, tough, { t: 'discard', slots: [0] }).state;
+    const t = step(tune, d, { t: 'throw', slots: [0] }).state;
+    expect(t.fight!.disc).toBe(tune.discardsPerFight + tune.knight_disc - 1);
+  });
+
+  it('scores a run from its kills and multiplies it for the mode', async () => {
+    const { runScore, rankFor } = await import('../../src/game/engine');
+    const s = newRun(tune, 1, 'knight');
+    s.stats = { ...s.stats, kills: 5, elites: 1, bosses: 1, best: 400 };
+    const n = runScore(tune, s);
+    expect(n.total).toBe(3 * tune.score_fight + tune.score_elite + tune.score_boss + 20 * tune.score_throw);
+    const b = runScore(tune, { ...s, mode: 'brutal' });
+    expect(b.total).toBe(Math.round(n.total * tune.score_brutal / 100));
+    expect(rankFor(tune, tune.rank_S)).toBe('S');
+    expect(rankFor(tune, tune.rank_S - 1)).toBe('A');
+  });
+});

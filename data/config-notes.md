@@ -91,3 +91,9 @@ holds no comments. The values themselves are in `data/config.json`.
 - bossSlotBonus: item slots won by beating the first boss (round 18)
 - witch_hexMult: Mult each Witch discard adds to the next throw, on top of witch_hex points
 - gateRow: the map row (0-based) where every room is a Gate elite carrying one boss rule and paying a free hand level; 0 turns Gates off
+- discardsPerFight: discards each fight starts with (replaces discardsPerTurn, round 21); the hero's _disc and Extra Pocket add to it
+- score_fight / score_elite: points per monster / elite slain; score_boss: points per boss times its map number (1, 2, 3)
+- score_throw: points per square root of the best throw; score_family: points per build family put together
+- score_win: points for a win, plus score_hp per HP left; score_brutal / score_hell: % score multiplier for the mode; score_oath: +% per Oath level
+- rank_D..rank_SS: the score each rank needs (calibrated from bot runs, round 21)
+- handSize raised 8 -> 9 in round 21 to offset 3 discards per fight (bot: 9 of 10 families at 5%+ on Normal tuning seeds, vs 2 of 10 at 8)
