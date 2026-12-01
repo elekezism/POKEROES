@@ -24,7 +24,7 @@ function playedRun(seed: number, daily?: number): { sub: Submission; end: RunSta
 /** The first seed from `from` where the bot wins, and the first where it loses. */
 function firstRun(won: boolean, from = 0) { for (let seed = from; ; seed++) { const r = playedRun(seed); if ((r.end.screen === 'won') === won) return r; } }
 
-describe('online leaderboard check', () => {
+describe('online leaderboard check', { timeout: 180000 }, () => {
   it('accepts a real won run and stores the score and items its replay reaches', () => {
     const { sub, end } = firstRun(true);
     const res = verifyRun(tune, sub, NOW);

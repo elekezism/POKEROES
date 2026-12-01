@@ -316,7 +316,7 @@ describe('round 21: sorted hand, discards per fight, run score', () => {
   });
 });
 
-// Round 25: Fog cap, the hit cap, boss phases, elite rows on map 1, five maps.
+// Round 25: Fog cap, boss phases, elite rows on map 1, five maps.
 describe('round 25 rules', () => {
   const enterFirst = (s: RunState) => step(tune, s, legalActions(tune, s).find(a => a.t === 'enter')!).state;
   const fogged = (s: RunState) => s.fight!.slots.filter((id): id is number => id !== null).filter(id => s.deck.find(c => c.id === id)!.fog).length;
@@ -331,11 +331,11 @@ describe('round 25 rules', () => {
     expect(fogged(s)).toBe(tune.fogCount);
   });
 
-  it('caps one monster hit at hitCapPct of the hero max HP', async () => {
+  it('lets one big monster hit take the hero from full HP to dead (no hit cap)', async () => {
     const { hitDamage } = await import('../../src/game/engine');
     const s = newRun(tune, 3, 'rogue');
-    expect(hitDamage(tune, s, 10000, false)).toBe(Math.round(s.maxHp * tune.hitCapPct / 100));
-    expect(hitDamage(tune, s, 10000, true)).toBe(Math.round(s.maxHp * tune.hitCapBossPct / 100));
+    expect(hitDamage(tune, s, 10000, false)).toBe(10000);
+    expect(hitDamage(tune, s, 10000, true)).toBe(10000);
     expect(hitDamage(tune, s, 3, false)).toBe(3);
   });
 

@@ -2,7 +2,7 @@
 // The view sends an Action; step() returns the new state and the events that happened, and the
 // view plays those events as effects. The bot calls the same step() with no view at all.
 // Design: docs/designs/rulebreaker-phone-overhaul.md (round 1, the split).
-import { BOSS_RULES, BOSS_VARIANTS, BOUNTIES, BOUNTY_HANDS, type BountyId, HEROES, ITEM_IDS, ITEM_RARITY, LEVELABLE, MAPS, PACK_UPGRADES, POOL_HARSH, POOL_MED, POOL_MILD, SUITS, UPGRADES, RITES, COMMON_RITES } from './data';
+import { BOSS_RULES, BOSS_VARIANTS, BOUNTIES, BOUNTY_HANDS, type BountyId, HEROES, ITEM_IDS, ITEM_RARITY, LEVELABLE, MAPS, PACK_UPGRADES, POOL_HARSH, POOL_MED, POOL_MILD, SUITS, UPGRADES, RITES, COMMON_RITES, COPYABLE, CROWN_RULES } from './data';
 import { FAMILIES, assembled } from './families';
 import type { HeroId, RuleId } from './data';
 import { cardPts, evaluate, handMult, handPts, HAND_IDS, isFace } from './hands';
@@ -29,7 +29,7 @@ export type RoomType = 'fight' | 'elite' | 'heal' | 'artifact' | 'gold' | 'altar
 export interface MapNode { id: number; r: number; c: number; jx: number; type: RoomType; next: number[]; visited: boolean; /** A fight or elite room's rules, drawn with the map so the map can show them. */ rules?: RuleId[] }
 
 /** A fight in progress. Cards are referred to by id; slots are the hand, null where a card has gone. */
-export interface Fight { /** The side goal for this fight, and what it tracks. */ bounty?: { id: BountyId; hand?: HandId }; hits?: number; discs?: number; mon: Monster; draw: number[]; pile: number[]; slots: (number | null)[]; throws: number; lastType: HandId | null; hex: number; disc: number; /** xMult a Surge Rite gives the next throw; 0 when none. */ surge?: number }
+export interface Fight { /** The side goal for this fight, and what it tracks. */ bounty?: { id: BountyId; hand?: HandId }; hits?: number; discs?: number; mon: Monster; draw: number[]; pile: number[]; slots: (number | null)[]; throws: number; lastType: HandId | null; hex: number; disc: number; /** xMult a Surge Rite gives the next throw; 0 when none. */ surge?: number; /** Gold Pickpocket paid this fight. */ picked?: number }
 
 /** An offer at the Card Altar. */
 export interface AltarOffer { kind: 'add' | 'enh' | 'remove'; card?: Card; cardId?: number; enh?: Upgrade; cost: number; done: boolean }
@@ -58,6 +58,8 @@ export interface RunState {
   oath?: number;
   /** Items this player has not unlocked; shops and Reliquaries never offer them. */
   locked?: string[];
+  /** The charm picked before the run (round 26), or none. */
+  charm?: string;
   /** Item slots won during the run (round 18: one for the first boss). */
   extraSlots?: number;
   /** Rites held, cast in fights. Saves from before Rites have none. */
@@ -77,7 +79,11 @@ export interface RunState {
   relic: { offers: string[] } | null;
   cache: { g: number } | null;
   altar: { offers: AltarOffer[] } | null;
-  stats: { kills: number; best: number; score: number; throws: number; discards: number; /** Rites cast this run. */ rites?: number; /** Elites and bosses slain (round 21, for the run score). */ elites?: number; bosses?: number };
+  stats: { kills: number; best: number; score: number; throws: number; discards: number; /** Rites cast this run. */ rites?: number; /** Elites and bosses slain (round 21, for the run score). */ elites?: number; bosses?: number;
+    /** Round 26, for achievements and charm unlocks: gold held at most, gold spent, rerolls, hand levels, upgrades bought, HP healed. */
+    maxGold?: number; spent?: number; rerolls?: number; levels?: number; upgrades?: number; healed?: number;
+    /** Round 26: one-off feats of this run, by id (true once done). */
+    did?: Record<string, boolean> };
 }
 
 /** What the player can do. Throw and discard name hand slots, in the order the cards were raised. */
@@ -101,6 +107,7 @@ export type Action =
   | { t: 'rite'; i: number; slots: number[] }
   | { t: 'packPick'; i: number }
   | { t: 'packSkip' }
+  | { t: 'moveItem'; from: number; to: number }
   | { t: 'leave' };
 
 /** Who a scoring step came from, for where the view shows it. */
@@ -137,6 +144,8 @@ export type GameEvent =
   | { t: 'packPick'; card: Card | null }
   | { t: 'newMap'; mapIndex: number; healed: number }
   | { t: 'screen'; to: Screen }
+  | { t: 'move'; from: number; to: number }
+  | { t: 'charm'; charm: string; text: string }
   | { t: 'won' }
   | { t: 'lost' };
 
@@ -147,6 +156,10 @@ export interface StepResult { state: RunState; events: GameEvent[] }
 
 /** True when the run holds that item. */
 export const has = (s: RunState, id: string): boolean => s.items.includes(id);
+/** True when the run's charm is that one. */
+export const charmIs = (s: RunState, id: string): boolean => s.charm === id;
+/** Marks a one-off feat of this run (round 26), read by the view's achievements. */
+const did = (s: RunState, id: string): void => { (s.stats.did ??= {})[id] = true; };
 const counter = (s: RunState, id: string): number => s.counters[id] || 0;
 const hero = (s: RunState) => HEROES.find(h => h.id === s.heroId)!;
 
@@ -163,21 +176,29 @@ export function hasRule(s: RunState, id: RuleId): boolean {
 
 /** How many cards the hand holds now. */
 export function handSize(tune: Tune, s: RunState): number {
-  return tune.handSize + (has(s, 'bighands') ? 1 : 0) - (hasRule(s, 'cramped') ? 1 : 0);
+  return tune.handSize + (has(s, 'bighands') ? 1 : 0) + (charmIs(s, 'bigfan') ? 1 : 0) - (hasRule(s, 'cramped') ? 1 : 0);
 }
 
 /** How many items the run can hold: the base slots plus any won this run. */
 export function itemSlots(tune: Tune, s: RunState): number { return tune.itemSlots + (s.extraSlots ?? 0); }
 
+/** How many Rites the run can hold: the Bandolier charm holds one more (round 26). */
+export function riteSlots(tune: Tune, s: RunState): number { return tune.riteSlots + (charmIs(s, 'bandolier') ? 1 : 0); }
+
 /** The discards a fight starts with (round 21): one budget for the whole fight, not a refill each turn. */
 export function discardsPerFight(tune: Tune, s: RunState): number {
-  const base = Math.max(0, tune.discardsPerFight + tune[`${s.heroId}_disc`] + (has(s, 'pocket') ? 1 : 0));
+  const base = Math.max(0, tune.discardsPerFight + tune[`${s.heroId}_disc`] + (has(s, 'pocket') ? 1 : 0) - (charmIs(s, 'bigfan') ? 1 : 0));
   return hasRule(s, 'clumsy') ? Math.min(1, base) : base;
 }
 
 /** An item's price by its rarity. */
 export function itemCost(tune: Tune, id: string): number {
-  return [tune.costCommon, tune.costUncommon, tune.costRare][ITEM_RARITY[id]];
+  return [tune.costCommon, tune.costUncommon, tune.costRare, tune.costLegendary][ITEM_RARITY[id]];
+}
+
+/** What an item costs this run in a shop: the Haggler's Tongue charm takes a little off (round 26). */
+export function shopPrice(tune: Tune, s: RunState, id: string): number {
+  return Math.max(1, itemCost(tune, id) - (charmIs(s, 'haggler') ? tune.ch_haggler : 0));
 }
 
 /** What an item sells for. */
@@ -200,7 +221,7 @@ export const MODES = ['normal', 'brutal', 'hell'] as const;
 export type Mode = typeof MODES[number];
 
 /** Starts a run with a hero, from a seed, in a difficulty mode. */
-export function newRun(tune: Tune, seed: number, heroId: HeroId, mode: Mode = 'normal', locked: string[] = [], oath = 0): RunState {
+export function newRun(tune: Tune, seed: number, heroId: HeroId, mode: Mode = 'normal', locked: string[] = [], oath = 0, charm?: string): RunState {
   const deck: Card[] = [];
   let id = 0;
   for (const s of SUITS) for (let r = 2; r <= 14; r++) deck.push({ id: ++id, r, s, enh: null, fog: false });
@@ -214,8 +235,19 @@ export function newRun(tune: Tune, seed: number, heroId: HeroId, mode: Mode = 'n
     fight: null, reward: null, shop: null, pack: null, camp: null, relic: null, cache: null, altar: null,
     stats: { kills: 0, best: 0, score: 0, throws: 0, discards: 0 },
   };
+  if (charm) applyCharm(tune, s, charm);
   s.map = genMap(tune, s);
   return s;
+}
+
+/** Sets a run's charm and does what it does at the start (round 26). Charms that act later are read where they act. */
+function applyCharm(tune: Tune, s: RunState, charm: string): void {
+  s.charm = charm;
+  if (charm === 'thickhide') { s.maxHp += tune.ch_thickhide; s.hp = s.maxHp; }
+  if (charm === 'sparecoin') s.gold += tune.ch_sparecoin;
+  if (charm === 'pockets') { s.extraSlots = (s.extraSlots ?? 0) + 1; s.maxHp = Math.max(1, s.maxHp - tune.ch_pocketsHp); s.hp = s.maxHp; }
+  if (charm === 'forge') shuffle(s.streams, 'loot', s.deck.filter(c => !c.enh)).slice(0, tune.ch_forge).forEach(c => { c.enh = 'runed'; });
+  if (charm === 'ash') s.rites = [pick(s.streams, 'loot', COMMON_RITES)];
 }
 
 // ---- The map -----------------------------------------------------------------------------
@@ -296,15 +328,13 @@ export function bossCheck(tune: Tune, s: RunState): { kind: string; hp: number; 
 }
 
 /**
- * What one monster hit does to the hero (round 25): attack less Ironskin, less the Knight's block,
- * at least 1, and never more than hitCapPct % of the hero's max HP (hitCapBossPct for a boss), so a
- * death takes at least two hits and healing and defence keep mattering.
+ * What one monster hit does to the hero: attack less Ironskin, less the Knight's block, at least 1.
+ * There is no cap: a hit can kill from full HP (the round 25 cap was removed in round 26).
  */
-export function hitDamage(tune: Tune, s: RunState, atk: number, boss: boolean): number {
+export function hitDamage(tune: Tune, s: RunState, atk: number, _boss: boolean): number {
   let d = atk - (has(s, 'ironskin') ? tune.it_iron : 0);
   if (s.heroId === 'knight') d = Math.round(d * (1 - tune.knight_block / 100));
-  const cap = Math.max(1, Math.round(s.maxHp * (boss ? tune.hitCapBossPct : tune.hitCapPct) / 100));
-  return Math.min(cap, Math.max(1, d));
+  return Math.max(1, d);
 }
 
 /** A map's monster HP and attack multipliers (map 1 is 1; maps 2 to 5 read map<N>Hp and map<N>Atk). */
@@ -331,6 +361,8 @@ function makeMonster(tune: Tune, s: RunState, node: MapNode): Monster {
   if (node.type === 'boss') {
     kind = M.boss;
     rules = (s.map.bossRules ?? BOSS_RULES[kind]).map(id => makeRule(tune, s, id));
+    // The Crown of Rules charm: every boss loses the first rule on its list (round 26).
+    if (charmIs(s, 'crownrules') && rules.length > 1) rules = rules.slice(1);
   } else if (node.type === 'elite') {
     kind = pick(s.streams, 'combat', M.elites);
     rules = node.rules ? node.rules.map(id => makeRule(tune, s, id)) : [makeRule(tune, s, pick(s.streams, 'combat', POOL_MED.concat(POOL_HARSH))), makeRule(tune, s, pick(s.streams, 'combat', POOL_MILD))];
@@ -362,6 +394,13 @@ function startFight(tune: Tune, s: RunState, node: MapNode, ev: GameEvent[]): vo
   s.fight = { bounty, hits: 0, discs: 0, mon, draw: shuffle(s.streams, 'deck', s.deck.map(c => c.id)), pile: [], slots: [], throws: 0, lastType: null, hex: 0, disc: 0 };
   s.fight.disc = discardsPerFight(tune, s);
   s.fight.slots = new Array(handSize(tune, s)).fill(null);
+  if (charmIs(s, 'patient')) mon.cd += 1;
+  // The Overflow Cup: overkill from the last kill comes off a non-boss monster before the fight.
+  if (has(s, 'overflow') && !mon.boss && counter(s, 'overflow') > 0) {
+    const cut = Math.min(counter(s, 'overflow'), Math.floor(mon.maxHp * tune.it_overflowPct / 100));
+    mon.hp -= cut; ev.push({ t: 'msg', text: `Overflow Cup: -${cut} HP` });
+  }
+  s.counters.overflow = 0;
   refill(tune, s);
   s.screen = 'fight';
   ev.push({ t: 'fightStart', kind: mon.kind, boss: mon.boss, elite: mon.elite });
@@ -412,6 +451,13 @@ export function scoreThrow(tune: Tune, s: RunState, slots: number[], preview: bo
   const ruleObj = (id: RuleId) => F.mon.rules.find(r => r.id === id)!;
   const scoring = has(s, 'scatter') ? cards.slice() : ev.scoring;
   const lv = s.levels[ev.type];
+  // Chance effects: the Clover rolls twice and keeps the better result (round 26). good(p) is a p% chance.
+  const roll = () => next(s.streams, 'combat') * 100;
+  const good = (p: number) => roll() < p || (has(s, 'clover') && roll() < p);
+  const prism = has(s, 'prism'), bell = has(s, 'bell');
+  const rings = SUITS.filter(x => has(s, 'ring' + x)).length;
+  const lastFace = scoring.filter(c => isFace(c)).pop();
+  let heal = 0;
   let pts = handPts(tune, ev.type, lv), mult = handMult(tune, ev.type, lv) + heroBonus(tune, s.heroId, ev.type);
   const steps: ScoreStep[] = [];
   let gold = 0;
@@ -426,6 +472,9 @@ export function scoreThrow(tune: Tune, s: RunState, slots: number[], preview: bo
     if (has(s, 'lowblow') && c.r >= 2 && c.r <= 5) times += tune.it_lowblow;
     if (has(s, 'mirror') && first) times += 2;
     if (c.enh === 'resonant') times++;
+    if (has(s, 'understudy') && c === lastFace) times++;
+    if (bell) times++;
+    if (times >= 4 && !preview) did(s, 'quad');
     first = false;
     for (let t = 0; t < times; t++) {
       const who: StepWho = { t: 'card', i }, pre = t ? 'Again ' : '';
@@ -439,25 +488,41 @@ export function scoreThrow(tune: Tune, s: RunState, slots: number[], preview: bo
       let m = 0;
       if (c.enh === 'runed') m += tune.enh_runed;
       if (has(s, 'ace') && c.r === 14) m += tune.it_aceMult;
-      if (has(s, 'ring' + c.s)) m += tune.it_ring;
+      if (prism) m += tune.it_ring * rings; else if (has(s, 'ring' + c.s)) m += tune.it_ring;
+      if (has(s, 'journeyman') && c.r >= 6 && c.r <= 10) m += tune.it_journey;
+      if (has(s, 'ember') && c.enh === 'serrated') m += tune.it_ember;
       if (has(s, 'crownedace') && (c.r === 14 || isFace(c))) m += tune.it_crown;
       if (has(s, 'lowtide') && ev.contains.flush && c.r <= 5) m += tune.it_lowtide;
       if (m) { mult += m; push(who, `+${m} Mult`, 'mult'); }
-      if (c.enh === 'crystal') {
+      // The Echoing Bell's extra scoring adds points and Mult but not Crystal's xMult (round 26).
+      const last = bell ? times - 2 : times - 1;
+      if (c.enh === 'crystal' && t <= last) {
         mult *= tune.enh_crystal; push(who, `x${tune.enh_crystal} Mult`, 'xmult');
         const safe = has(s, 'glassladder') && ev.contains.straight;
-        if (!preview && !safe && t === times - 1 && next(s.streams, 'combat') * 100 < tune.enh_crystalBreak) shatter.push(c);
+        // A Crystal card breaks at enh_crystalBreak %; with the Clover both rolls must break it.
+        if (!preview && !safe && t === last && roll() < tune.enh_crystalBreak && (!has(s, 'clover') || roll() < tune.enh_crystalBreak)) shatter.push(c);
       }
-      if (c.enh === 'gilded') { gold += tune.enh_gilded; push(who, `+$${tune.enh_gilded}`, 'gold'); }
+      if (c.enh === 'gilded') { gold += tune.enh_gilded; push(who, `+$${tune.enh_gilded}`, 'gold');
+        if (has(s, 'midas')) { mult *= tune.it_midas; push(who, `x${f1(tune.it_midas)} Mult`, 'xmult'); } }
     }
   });
   const hid = s.heroId, H: StepWho = { t: 'hero' };
   if (hid === 'witch' && F.hex > 0) { pts += F.hex; push(H, `Hex +${F.hex}`, 'pts'); const hm = Math.round(F.hex / tune.witch_hex) * tune.witch_hexMult; if (hm) { mult += hm; push(H, `Hex +${hm} Mult`, 'mult'); } }
   if (hid === 'brute') { const m = Math.floor((s.maxHp - s.hp) / tune.brute_rage); if (m > 0) { mult += m; push(H, `Rage +${m} Mult`, 'mult'); } }
-  s.items.forEach((id, slot) => {
+  if (charmIs(s, 'banner') && s.hp < s.maxHp / 2) { mult += tune.ch_banner; push(H, `Banner +${tune.ch_banner} Mult`, 'mult'); }
+  if (charmIs(s, 'gambit') && F.throws === 0) { mult += tune.ch_gambit; push(H, `Opening Gambit +${tune.ch_gambit} Mult`, 'mult'); }
+  const suits = new Set(scoring.map(c => c.s)).size;
+  const left = F.slots.filter((id, i) => id !== null && !slots.includes(i)).length;
+  const crownN = CROWN_RULES.filter(id => rule(id)).length;
+  // Items act left to right (round 26: the player can move them). Mimic repeats the item to its right,
+  // and the Echo Stone charm repeats the rightmost item, when that item acts in this pass (COPYABLE).
+  const rightmost = s.items.length - 1;
+  const itemAct = (id: string, slot: number, depth: number): void => {
     const who: StepWho = { t: 'item', slot }, C = ev.contains;
     const add = (v: number, cond = true) => { if (cond && v) { mult += v; push(who, `+${f1(v)} Mult`, 'mult'); } };
     const times = (v: number, cond = true) => { if (cond) { mult *= v; push(who, `x${f1(v)} Mult`, 'xmult'); } };
+    const addPts = (v: number, cond = true) => { if (cond && v) { pts += v; push(who, `+${v}`, 'pts'); } };
+    const addGold = (v: number, cond = true) => { if (cond && v) { gold += v; push(who, `+$${v}`, 'gold'); } };
     switch (id) {
       case 'whetstone': add(tune.it_whetstone); break;
       case 'fangs': add(tune.it_fangs, C.pair); break;
@@ -470,16 +535,39 @@ export function scoreThrow(tune: Tune, s: RunState, slots: number[], preview: bo
       case 'glasseye': times(tune.it_eye); break;
       case 'hunter': add(counter(s, 'hunter') * tune.it_hunter); break;
       case 'grudge': add(counter(s, 'grudge') * tune.it_grudge); break;
-      case 'die': if (!preview && next(s.streams, 'combat') * 100 < tune.it_dieChance) times(tune.it_dieX); break;
+      case 'die': if (!preview && good(tune.it_dieChance)) { times(tune.it_dieX); s.counters.dieWins = counter(s, 'dieWins') + 1; } break;
       case 'royalseal': times(tune.it_royal, (C.pair || C.twopair) && scoring.length > 0 && scoring.every(c => isFace(c))); break;
       case 'spikedpurse': add(Math.floor(s.gold / tune.it_spikedPer), s.hp < s.maxHp / 2); break;
       case 'glassladder': times(tune.it_glassladder, C.straight && scoring.some(c => c.enh === 'crystal')); break;
-      case 'gildedladder': if (C.straight) { gold += tune.it_gildedladder; push(who, `+$${tune.it_gildedladder}`, 'gold'); } break;
+      case 'gildedladder': addGold(tune.it_gildedladder, C.straight); break;
       case 'bonesaw': add(counter(s, 'bonesaw') * tune.it_bonesaw); break;
       case 'ritecandle': add((s.stats.rites ?? 0) * tune.it_candle); break;
+      // Round 26
+      case 'flint': addPts(tune.it_flint); break;
+      case 'waxseal': add(tune.it_wax, slots.length === 5); break;
+      case 'leftovers': add(left * tune.it_leftovers); break;
+      case 'tally': add(F.throws * tune.it_tally); break;
+      case 'bonedice': if (!preview) { const a = intIn(s.streams, 'combat', 0, tune.it_diceMax); add(has(s, 'clover') ? Math.max(a, intIn(s.streams, 'combat', 0, tune.it_diceMax)) : a); } break;
+      case 'fourwinds': add(tune.it_winds, prism ? scoring.length > 0 : suits >= 3); break;
+      case 'silvertide': addGold(tune.it_silvertide, C.flush); break;
+      case 'wardrum': times(tune.it_wardrum, F.mon.cd <= 1); break;
+      case 'pairfang': if (C.pair) { add(tune.it_pairfangMult); heal += tune.it_pairfangHeal; } break;
+      case 'quill': add(lv * tune.it_quill); break;
+      case 'vanguard': times(1 + slot * tune.it_vanguard, slot > 0); break;
+      case 'headsman': times(tune.it_headsman, F.mon.hp < F.mon.maxHp / 2); break;
+      case 'bloodpact': times(tune.it_bloodpact); break;
+      case 'martyr': times(Math.min(tune.it_martyrMax, 1 + counter(s, 'martyr') * tune.it_martyr), counter(s, 'martyr') > 0); break;
+      case 'worldeater': times(Math.min(tune.it_worldeaterMax, 1 + counter(s, 'worldeater') * tune.it_worldeater), counter(s, 'worldeater') > 0); break;
+      case 'brokencrown': times(Math.pow(tune.it_bcrown, Math.min(tune.it_bcrownMax, crownN)), crownN > 0); break;
+      case 'mimic': { const tgt = s.items[slot + 1]; if (depth === 0 && tgt && tgt !== 'mimic' && COPYABLE.includes(tgt)) itemAct(tgt, slot, 1); break; }
     }
+  };
+  s.items.forEach((id, slot) => {
+    itemAct(id, slot, 0);
+    // The Echo Stone charm: the rightmost item acts twice (never a Mimic).
+    if (slot === rightmost && charmIs(s, 'echostone') && COPYABLE.includes(id)) itemAct(id, slot, 1);
   });
-  if (hid === 'gambler' && !preview && next(s.streams, 'combat') * 100 < tune.gambler_chance) { mult *= tune.gambler_x; push(H, `Lucky! x${f1(tune.gambler_x)} Mult`, 'xmult'); }
+  if (hid === 'gambler' && !preview && good(tune.gambler_chance)) { mult *= tune.gambler_x; push(H, `Lucky! x${f1(tune.gambler_x)} Mult`, 'xmult'); s.counters.luckies = counter(s, 'luckies') + 1; }
   // A finished build family pays off: its hands get xMult for the rest of the run (round 10).
   const built = FAMILIES.filter(f => assembled(f, s)), dual = built.length >= 2;
   for (const f of built) if (f.hands.includes(ev.type)) {
@@ -492,7 +580,7 @@ export function scoreThrow(tune: Tune, s: RunState, slots: number[], preview: bo
   if (hid === 'rogue' && F.throws === 0) { dmg = Math.floor(dmg * tune.rogue_ambush); push(H, `Ambush x${f1(tune.rogue_ambush)} damage`, 'xmult'); }
   if (rule('noRepeat') && ev.type === F.lastType) { dmg = 0; push({ t: 'rule' }, 'Echo: repeated hand deals 0', 'bad'); }
   if (rule('armor')) { const a = ruleObj('armor').v!; push({ t: 'rule' }, `Armor -${a}`, 'bad'); dmg = Math.max(0, dmg - a); }
-  return { ev, steps, dmg, gold, shatter, scoring, cards };
+  return { ev, steps, dmg, gold, shatter, scoring, cards, heal };
 }
 
 /** The reason a throw of these slots is not allowed now, or null. */
@@ -510,6 +598,25 @@ export function throwBlocked(s: RunState, slots: number[]): string | null {
 function hurt(s: RunState, d: number): void {
   s.hp -= d;
   if (has(s, 'grudge')) s.counters.grudge = counter(s, 'grudge') + 1;
+  if (has(s, 'martyr')) s.counters.martyr = counter(s, 'martyr') + 1;
+}
+
+/**
+ * Charms that save a hero at 0 HP (round 26), once a run: Second Wind leaves 1 HP; the Phoenix
+ * Feather revives with full HP and puts the monster's next attack 1 throw later. True when alive.
+ */
+function survive(s: RunState, ev: GameEvent[]): boolean {
+  if (s.hp > 0) return true;
+  if (counter(s, 'saved') > 0) return false;
+  if (charmIs(s, 'secondwind')) { s.hp = 1; s.counters.saved = 1; ev.push({ t: 'charm', charm: 'secondwind', text: 'Second Wind: you hold on at 1 HP' }); return true; }
+  if (charmIs(s, 'phoenix')) { s.hp = s.maxHp; s.counters.saved = 1; if (s.fight) s.fight.mon.cd += 1; ev.push({ t: 'charm', charm: 'phoenix', text: 'Phoenix Feather: you rise again' }); return true; }
+  return false;
+}
+
+/** Heals the hero and counts it for the run (round 26). Returns how much was healed. */
+function healHero(s: RunState, amount: number): number {
+  const before = s.hp; s.hp = Math.min(s.maxHp, s.hp + Math.max(0, amount));
+  const h = s.hp - before; s.stats.healed = (s.stats.healed ?? 0) + h; return h;
 }
 
 /**
@@ -534,6 +641,7 @@ function hitMonster(tune: Tune, s: RunState, amount: number, ev: GameEvent[]): v
 
 function doThrow(tune: Tune, s: RunState, slots: number[], ev: GameEvent[]): void {
   const F = s.fight!, m = F.mon;
+  const cdBefore = m.cd, hpBefore = m.hp;
   const res = scoreThrow(tune, s, slots, false);
   res.cards.forEach(c => { c.fog = false; });
   slots.forEach(i => { F.slots[i] = null; });
@@ -544,13 +652,30 @@ function doThrow(tune: Tune, s: RunState, slots: number[], ev: GameEvent[]): voi
   res.cards.forEach(c => { if (!res.shatter.includes(c)) F.pile.push(c.id); });
   if (res.shatter.length) s.deck = s.deck.filter(c => !res.shatter.includes(c));
   let heal = 0;
-  if (has(s, 'vamp') && res.dmg > 0) {
-    const h = Math.min(tune.it_vampMax, Math.floor(res.dmg * tune.it_vamp / 100));
-    const before = s.hp; s.hp = Math.min(s.maxHp, s.hp + h); heal = s.hp - before;
-  }
+  if (has(s, 'vamp') && res.dmg > 0) heal += healHero(s, Math.min(tune.it_vampMax, Math.floor(res.dmg * tune.it_vamp / 100)));
+  if (res.heal) heal += healHero(s, res.heal);
+  // The Blood Pact costs HP each throw but never below 1, and it is not a hit.
+  if (has(s, 'bloodpact')) s.hp = Math.max(1, s.hp - tune.it_bloodpactCost);
+  // Round 26 feats and counters, for achievements.
+  const type = res.ev.type;
+  if (type === 'full') did(s, 'fullhouse');
+  if (type === 'flush' || type === 'sflush') s.counters.flushes = counter(s, 'flushes') + 1;
+  if (type === 'twopair' && new Set(res.scoring.map(c => c.s)).size === 4) did(s, 'mixed');
+  if (res.dmg >= 3 * m.maxHp) did(s, 'overkill');
   ev.push({ t: 'throw', slots, cardIds: res.cards.map(c => c.id), scoringIds: res.scoring.map(c => c.id), steps: res.steps, hand: res.ev.type, dmg: res.dmg, gold: res.gold, shatterIds: res.shatter.map(c => c.id), monHpAfter: m.hp, heal, hpAfter: s.hp });
   ev.push(...phaseEv);
-  if (m.hp <= 0) return kill(tune, s, ev);
+  if (m.hp <= 0) {
+    if (res.scoring.length && res.scoring.every(c => c.r >= 6 && c.r <= 10)) did(s, 'middle');
+    if (cdBefore <= 1) did(s, 'jit');
+    if (F.throws === 1) { did(s, 'oneshot'); if (m.elite) did(s, 'cleancut'); }
+    if (has(s, 'overflow')) s.counters.overflow = Math.max(0, res.dmg - hpBefore);
+    return kill(tune, s, ev);
+  }
+  // The Rule Key: after the first throw, a non-boss monster loses the first rule it lists.
+  if (has(s, 'rulekey') && F.throws === 1 && !m.boss && m.rules.length) {
+    const gone = m.rules.shift()!; ev.push({ t: 'msg', text: 'Rule Key: a rule is broken' });
+    if (gone.id === 'cramped') refill(tune, s);
+  }
   monsterTurn(tune, s, ev);
 }
 
@@ -559,8 +684,11 @@ function monsterTurn(tune: Tune, s: RunState, ev: GameEvent[]): void {
   if (hasRule(s, 'spite')) { const g = tune.spiteGain * (s.mapIndex + 1); m.atk += g; ev.push({ t: 'spite', gain: g }); }
   m.cd--;
   if (m.cd <= 0) {
-    const d = hitDamage(tune, s, m.atk, m.boss);
+    let d = hitDamage(tune, s, m.atk, m.boss);
+    // The Bulwark halves the first hit each fight (round 26).
+    if (has(s, 'bulwark') && (F.hits ?? 0) === 0) d = Math.max(1, Math.round(d * tune.it_bulwarkPct / 100));
     hurt(s, d); F.hits = (F.hits ?? 0) + 1;
+    if ((F.hits ?? 0) >= 5) did(s, 'fivehits');
     let leech = 0, thorns = 0;
     // Leech heals a boss only up to the top of its current phase.
     const top = m.boss && tune.bossPhases > 1 ? Math.ceil(m.maxHp * (tune.bossPhases - (m.phase ?? 0)) / tune.bossPhases) : m.maxHp;
@@ -568,7 +696,10 @@ function monsterTurn(tune: Tune, s: RunState, ev: GameEvent[]): void {
     const after: GameEvent[] = [];
     if (has(s, 'thornmail')) { thorns = tune.it_thorn * (s.mapIndex + 1); hitMonster(tune, s, thorns, after); }
     m.cd = m.cdMax;
-    ev.push({ t: 'attack', dmg: d, hpAfter: s.hp, leech, thorns, monHpAfter: m.hp }, ...after);
+    const hpHit = s.hp, saved: GameEvent[] = [];
+    survive(s, saved);
+    ev.push({ t: 'attack', dmg: d, hpAfter: hpHit, leech, thorns, monHpAfter: m.hp }, ...after, ...saved);
+    if (s.hp > 0 && hpHit <= 0) ev.push({ t: 'heal', amount: s.hp, hpAfter: s.hp });
   }
   if (hasRule(s, 'chaos')) {
     const pool = POOL_MED.concat(POOL_HARSH).filter(x => x !== 'spite' && !m.rules.some(r => r.id === x));
@@ -592,7 +723,15 @@ function kill(tune: Tune, s: RunState, ev: GameEvent[]): void {
   s.stats.kills++;
   if (m.boss) s.stats.bosses = (s.stats.bosses ?? 0) + 1; else if (m.elite) s.stats.elites = (s.stats.elites ?? 0) + 1;
   if (has(s, 'hunter')) s.counters.hunter = counter(s, 'hunter') + 1;
+  if (has(s, 'worldeater')) s.counters.worldeater = counter(s, 'worldeater') + 1;
+  const Fk = s.fight!;
+  if ((m.allRules ?? m.rules).length) s.counters.ruleKills = counter(s, 'ruleKills') + 1;
+  if (s.hp <= 5) did(s, 'close');
+  if ((Fk.discs ?? 0) === 0) did(s, 'steady');
+  if (m.boss && Fk.throws >= 6) did(s, 'long');
   ev.push({ t: 'kill', kind: m.kind, boss: m.boss });
+  // The Boss Trophy: every boss kill levels every hand.
+  if (m.boss && has(s, 'trophy')) LEVELABLE.forEach(h => levelHand(s, h, ev, false));
   if (m.boss && s.mapIndex === 0 && tune.bossSlotBonus > 0) { s.extraSlots = (s.extraSlots ?? 0) + tune.bossSlotBonus; ev.push({ t: 'slot', slots: itemSlots(tune, s) }); }
   if (m.boss && s.mapIndex >= tune.mapCount - 1) { s.screen = 'won'; s.fight = null; ev.push({ t: 'won' }, { t: 'screen', to: 'won' }); return; }
   // The Gate pays a free hand level.
@@ -609,11 +748,11 @@ function kill(tune: Tune, s: RunState, ev: GameEvent[]): void {
     ev.push({ t: 'bounty', id: B.id, hand: B.hand, ok, gold: bountyGold });
   }
   const base = (m.boss ? tune.goldBoss : m.elite ? tune.goldElite : tune.goldFight) + bountyGold;
-  const interest = (s.oath ?? 0) >= 3 ? 0 : Math.min(tune.interestMax, Math.floor(s.gold / tune.interestPer));
+  const interest = (s.oath ?? 0) >= 3 ? 0 : Math.min(tune.interestMax + (charmIs(s, 'tithe') ? tune.ch_tithe : 0), Math.floor(s.gold / tune.interestPer));
   const purse = has(s, 'purse') ? tune.it_purse : 0;
   s.gold += base + interest + purse;
   s.deck.forEach(c => { c.fog = false; });
-  s.reward = { kind: m.kind, base, interest, purse, hands: rollHands(s, 3), boss: m.boss };
+  s.reward = { kind: m.kind, base, interest, purse, hands: rollHands(s, charmIs(s, 'lens') ? 4 : 3), boss: m.boss };
   s.fight = null;
   s.screen = 'reward';
   ev.push({ t: 'reward', base, interest, purse }, { t: 'screen', to: 'reward' });
@@ -625,12 +764,17 @@ function rollHands(s: RunState, n: number): HandId[] {
 
 // ---- Shop and rooms ----------------------------------------------------------------------
 
+/** The share of rare rolls that turn Legendary, in shops and in relic rooms, set from the tuning by step(). */
+let legendShop = 25, legendRelic = 60;
+
 function rollItems(s: RunState, n: number, boost: number, stream: 'shop' | 'loot'): string[] {
   const pool = ITEM_IDS.filter(id => !has(s, id) && !(s.locked ?? []).includes(id));
   const out: string[] = [];
   while (out.length < n && pool.length) {
     const roll = next(s.streams, stream) * 100 - boost * 15;
-    const rar = roll < 10 ? 2 : roll < 40 ? 1 : 0;
+    let rar = roll < 10 ? 2 : roll < 40 ? 1 : 0;
+    // Legendary (round 26): a rare roll turns Legendary, so legendChance % of shop offers are Legendary.
+    if (rar === 2 && next(s.streams, stream) * 100 < (stream === 'loot' ? legendRelic : legendShop)) rar = 3;
     let cands = pool.filter(id => ITEM_RARITY[id] === rar);
     if (!cands.length) cands = pool;
     const id = pick(s.streams, stream, cands);
@@ -641,7 +785,7 @@ function rollItems(s: RunState, n: number, boost: number, stream: 'shop' | 'loot
 
 function gainItem(s: RunState, id: string): void {
   s.items.push(id);
-  if (id === 'hunter' || id === 'grudge' || id === 'bonesaw') s.counters[id] = 0;
+  if (id === 'hunter' || id === 'grudge' || id === 'bonesaw' || id === 'martyr' || id === 'worldeater') s.counters[id] = 0;
 }
 
 function genAltar(tune: Tune, s: RunState): AltarOffer[] {
@@ -663,12 +807,13 @@ function toMap(s: RunState, ev: GameEvent[]): void {
   ev.push({ t: 'screen', to: 'map' });
 }
 
-function heal(s: RunState, amount: number): number {
-  const before = s.hp; s.hp = Math.min(s.maxHp, s.hp + amount); return s.hp - before;
-}
+function heal(s: RunState, amount: number): number { return healHero(s, amount); }
 
-function levelHand(s: RunState, id: HandId, ev: GameEvent[]): void {
-  s.levels[id]++;
+/** Levels a hand. The Lodestone charm doubles the first level on each map (round 26). */
+function levelHand(s: RunState, id: HandId, ev: GameEvent[], lode = true): void {
+  let n = 1;
+  if (lode && charmIs(s, 'lodestone') && counter(s, 'lode') !== s.mapIndex + 1) { n = 2; s.counters.lode = s.mapIndex + 1; }
+  s.levels[id] += n; s.stats.levels = (s.stats.levels ?? 0) + n;
   ev.push({ t: 'level', hand: id, lv: s.levels[id] });
 }
 
@@ -689,6 +834,14 @@ function shopOffers(tune: Tune, s: RunState): (string | null)[] {
     if (n > 0 && missing.length && (!best || n > best.n)) best = { n, missing };
   }
   if (best) out[0] = pick(s.streams, 'shop', best.missing);
+  return out;
+}
+
+/** The Lucky Coin charm: at ch_luckycoin %, the middle offer becomes a Legendary item (round 26). */
+function luckyCoin(tune: Tune, s: RunState, out: (string | null)[]): (string | null)[] {
+  if (!charmIs(s, 'luckycoin') || next(s.streams, 'shop') * 100 >= tune.ch_luckycoin) return out;
+  const pool = ITEM_IDS.filter(id => ITEM_RARITY[id] === 3 && !has(s, id) && !(s.locked ?? []).includes(id) && !out.includes(id));
+  if (pool.length) out[1] = pick(s.streams, 'shop', pool);
   return out;
 }
 
@@ -727,6 +880,8 @@ function openPack(tune: Tune, s: RunState): NonNullable<RunState['pack']> {
 export function step(tune: Tune, state: RunState, action: Action, inPlace = false): StepResult {
   const s: RunState = inPlace ? state : structuredClone(state);
   const ev: GameEvent[] = [];
+  legendShop = (tune.legendChance ?? 0) * 10; legendRelic = (tune.legendRelicChance ?? 0) * 4;
+  const spend = (g: number) => { s.gold -= g; s.stats.spent = (s.stats.spent ?? 0) + g; };
   const msg = (text: string): StepResult => ({ state, events: [{ t: 'msg', text }] });
   const bad = (): never => { throw new Error(`Action ${action.t} is not allowed on ${s.screen}`); };
 
@@ -755,11 +910,12 @@ export function step(tune: Tune, state: RunState, action: Action, inPlace = fals
       action.slots.forEach(i => { F.slots[i] = null; });
       ids.forEach(id => { F.pile.push(id); card(s, id).fog = false; });
       F.disc--; F.discs = (F.discs ?? 0) + 1; s.stats.discards++;
+      if (has(s, 'pickpocket') && (F.picked ?? 0) < tune.it_pickpocketMax) { const g = Math.min(tune.it_pickpocket, tune.it_pickpocketMax - (F.picked ?? 0)); s.gold += g; F.picked = (F.picked ?? 0) + g; }
       let hex = 0, thorns = 0;
       if (s.heroId === 'witch') { F.hex += tune.witch_hex; hex = tune.witch_hex; }
       if (hasRule(s, 'thorns')) { thorns = tune.thornsCost; hurt(s, thorns); }
       ev.push({ t: 'discard', slots: action.slots, cardIds: ids, hex, thorns, hpAfter: s.hp });
-      if (s.hp <= 0) { lose(s, ev); break; }
+      if (!survive(s, ev)) { lose(s, ev); break; }
       refill(tune, s);
       ev.push({ t: 'turn' });
       break;
@@ -777,7 +933,9 @@ export function step(tune: Tune, state: RunState, action: Action, inPlace = fals
         case 'sunder':
           if (s.deck.length - n < tune.minDeck) return msg(`Your deck can't go below ${tune.minDeck} cards`);
           s.deck = s.deck.filter(c => !ids.includes(c.id)); action.slots.forEach(i => { F.slots[i] = null; });
-          if (has(s, 'bonesaw')) s.counters.bonesaw = counter(s, 'bonesaw') + n; break;
+          if (has(s, 'bonesaw')) s.counters.bonesaw = counter(s, 'bonesaw') + n;
+          if (has(s, 'gravedigger')) s.gold += n * tune.it_gravedigger;
+          s.counters.sundered = counter(s, 'sundered') + n; break;
         case 'echo': copy = { ...card(s, ids[0]), id: s.nextCardId++, fog: false }; s.deck.push(copy); F.draw.push(copy.id); break;
         case 'shift': { const suit = card(s, ids[0]).s; ids.forEach(cid => { card(s, cid).s = suit; }); break; }
         case 'raise': ids.forEach(cid => { const c = card(s, cid); c.r = Math.min(14, c.r + 1); }); break;
@@ -796,8 +954,8 @@ export function step(tune: Tune, state: RunState, action: Action, inPlace = fals
       const R = s.shop!.rite;
       if (!R || R.sold) bad();
       if (s.gold < R!.cost) return msg('Not enough gold');
-      if ((s.rites ?? []).length >= tune.riteSlots) return msg(`You can hold ${tune.riteSlots} Rites`);
-      s.gold -= R!.cost; R!.sold = true; s.rites = (s.rites ?? []).concat(R!.id);
+      if ((s.rites ?? []).length >= riteSlots(tune, s)) return msg(`You can hold ${riteSlots(tune, s)} Rites`);
+      spend(R!.cost); R!.sold = true; s.rites = (s.rites ?? []).concat(R!.id);
       ev.push({ t: 'buyRite', rite: R!.id });
       break;
     }
@@ -813,7 +971,7 @@ export function step(tune: Tune, state: RunState, action: Action, inPlace = fals
       const id = s.reward!.hands[action.i];
       if (!id) bad();
       levelHand(s, id, ev);
-      s.shop = { offers: shopOffers(tune, s), reroll: tune.rerollCost, heal: tune.healCost, nextMap: s.reward!.boss, pack: { cost: tune.packCost + oathPrice(tune, s), sold: false }, rite: { id: rollRite(tune, s), cost: tune.riteCost + oathPrice(tune, s), sold: false } };
+      s.shop = { offers: luckyCoin(tune, s, shopOffers(tune, s)), reroll: charmIs(s, 'luckythread') ? 0 : tune.rerollCost, heal: tune.healCost, nextMap: s.reward!.boss, pack: { cost: tune.packCost + oathPrice(tune, s), sold: false }, rite: { id: rollRite(tune, s), cost: tune.riteCost + oathPrice(tune, s), sold: false } };
       s.reward = null; s.screen = 'shop';
       ev.push({ t: 'screen', to: 'shop' });
       break;
@@ -822,10 +980,10 @@ export function step(tune: Tune, state: RunState, action: Action, inPlace = fals
       if (s.screen !== 'shop') bad();
       const S = s.shop!, id = S.offers[action.i];
       if (!id) bad();
-      const cost = itemCost(tune, id!);
+      const cost = shopPrice(tune, s, id!);
       if (s.gold < cost) return msg('Not enough gold');
       if (s.items.length >= itemSlots(tune, s)) return msg('Item slots full: click one of your items to sell it');
-      s.gold -= cost; gainItem(s, id!); S.offers[action.i] = null;
+      spend(cost); gainItem(s, id!); S.offers[action.i] = null;
       ev.push({ t: 'buy', item: id! });
       break;
     }
@@ -842,7 +1000,8 @@ export function step(tune: Tune, state: RunState, action: Action, inPlace = fals
       if (s.screen !== 'shop') bad();
       const S = s.shop!;
       if (s.gold < S.reroll) return msg('Not enough gold');
-      s.gold -= S.reroll; S.reroll += tune.rerollStep; S.offers = shopOffers(tune, s);
+      spend(S.reroll); S.reroll = S.reroll === 0 ? tune.rerollCost : S.reroll + tune.rerollStep; S.offers = luckyCoin(tune, s, shopOffers(tune, s));
+      s.stats.rerolls = (s.stats.rerolls ?? 0) + 1;
       ev.push({ t: 'reroll' });
       break;
     }
@@ -851,7 +1010,7 @@ export function step(tune: Tune, state: RunState, action: Action, inPlace = fals
       const S = s.shop!;
       if (s.hp >= s.maxHp) return msg('Already at full HP');
       if (s.gold < S.heal) return msg('Not enough gold');
-      s.gold -= S.heal; S.heal += tune.healStep;
+      spend(S.heal); S.heal += tune.healStep;
       const a = heal(s, tune.healAmount);
       ev.push({ t: 'heal', amount: a, hpAfter: s.hp });
       break;
@@ -894,9 +1053,9 @@ export function step(tune: Tune, state: RunState, action: Action, inPlace = fals
       const target = o.kind === 'enh' ? s.deck.find(c => c.id === o.cardId) ?? null : null;
       if (o.kind === 'enh' && !target) return msg('That card is no longer in your deck');
       if (o.kind === 'enh' && target!.enh) return msg('That card is already enhanced');
-      s.gold -= o.cost; o.done = true;
+      spend(o.cost); o.done = true;
       if (o.kind === 'add') s.deck.push(o.card!);
-      else target!.enh = o.enh!;
+      else { target!.enh = o.enh!; s.stats.upgrades = (s.stats.upgrades ?? 0) + 1; }
       ev.push({ t: 'altar', kind: o.kind });
       break;
     }
@@ -907,7 +1066,7 @@ export function step(tune: Tune, state: RunState, action: Action, inPlace = fals
       if (s.gold < o.cost) return msg('Not enough gold');
       if (s.deck.length <= tune.minDeck) return msg(`Your deck can't go below ${tune.minDeck} cards`);
       if (!s.deck.some(c => c.id === action.cardId)) bad();
-      s.gold -= o.cost; o.done = true;
+      spend(o.cost); o.done = true;
       s.deck = s.deck.filter(c => c.id !== action.cardId);
       ev.push({ t: 'altar', kind: 'remove' });
       break;
@@ -917,7 +1076,7 @@ export function step(tune: Tune, state: RunState, action: Action, inPlace = fals
       const P = s.shop!.pack;
       if (P.sold) bad();
       if (s.gold < P.cost) return msg('Not enough gold');
-      s.gold -= P.cost; P.sold = true;
+      spend(P.cost); P.sold = true;
       s.pack = openPack(tune, s); s.screen = 'pack';
       ev.push({ t: 'packOpen', rarity: s.pack.rarity, cards: s.pack.cards.map(c => ({ ...c })) }, { t: 'screen', to: 'pack' });
       break;
@@ -937,13 +1096,26 @@ export function step(tune: Tune, state: RunState, action: Action, inPlace = fals
           s.mapIndex++; s.map = genMap(tune, s); s.nodeId = null;
           const healed = heal(s, Math.round(s.maxHp * tune.mapHealPct / 100));
           ev.push({ t: 'newMap', mapIndex: s.mapIndex, healed });
+          // Ritual Ash: each map starts with a random Rite, if there is room.
+          if (charmIs(s, 'ash') && (s.rites ?? []).length < riteSlots(tune, s)) s.rites = (s.rites ?? []).concat(pick(s.streams, 'loot', COMMON_RITES));
         }
         toMap(s, ev);
       } else if (s.screen === 'relic' || s.screen === 'cache' || s.screen === 'altar') toMap(s, ev);
       else bad();
       break;
     }
+    case 'moveItem': {
+      // Moving items (round 26): free, any time but the end of a run; the order is the scoring order.
+      if (s.screen === 'won' || s.screen === 'lost') bad();
+      const { from, to } = action, n = s.items.length;
+      if (!Number.isInteger(from) || !Number.isInteger(to) || from < 0 || from >= n || to < 0 || to >= n) bad();
+      if (from === to) break;
+      const [id] = s.items.splice(from, 1); s.items.splice(to, 0, id);
+      ev.push({ t: 'move', from, to });
+      break;
+    }
   }
+  s.stats.maxGold = Math.max(s.stats.maxGold ?? 0, s.gold);
   return { state: s, events: ev };
 }
 
@@ -982,11 +1154,11 @@ export function legalActions(tune: Tune, s: RunState): Action[] {
     case 'reward': s.reward!.hands.forEach((_, i) => out.push({ t: 'reward', i })); break;
     case 'shop': {
       const S = s.shop!;
-      S.offers.forEach((id, i) => { if (id && s.gold >= itemCost(tune, id) && s.items.length < itemSlots(tune, s)) out.push({ t: 'buy', i }); });
+      S.offers.forEach((id, i) => { if (id && s.gold >= shopPrice(tune, s, id) && s.items.length < itemSlots(tune, s)) out.push({ t: 'buy', i }); });
       s.items.forEach((_, slot) => out.push({ t: 'sell', slot }));
       if (s.gold >= S.reroll) out.push({ t: 'reroll' });
       if (!S.pack.sold && s.gold >= S.pack.cost) out.push({ t: 'buyPack' });
-      if (S.rite && !S.rite.sold && s.gold >= S.rite.cost && (s.rites ?? []).length < tune.riteSlots) out.push({ t: 'buyRite' });
+      if (S.rite && !S.rite.sold && s.gold >= S.rite.cost && (s.rites ?? []).length < riteSlots(tune, s)) out.push({ t: 'buyRite' });
       if (s.gold >= S.heal && s.hp < s.maxHp) out.push({ t: 'heal' });
       out.push({ t: 'leave' });
       break;

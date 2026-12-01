@@ -1,7 +1,7 @@
 // The online leaderboard's check: a submitted run is replayed with the game's own rules, and only the
 // score the replay reaches is ever stored. Pure and synchronous, so it is unit-tested in Node and runs
 // inside the Cloudflare Worker unchanged. Design: docs/designs/rulebreaker-phone-overhaul.md, round 22.
-import { CODEX_LOCKED, HEROES } from '../../src/game/data';
+import { CHARM_IDS, HEROES, LOCKABLE_ITEMS } from '../../src/game/data';
 import { isOver, MODES, newRun, runScore, step, type Action, type Mode, type Tune } from '../../src/game/engine';
 import { hashSeed } from '../../src/game/rng';
 
@@ -9,7 +9,7 @@ import { hashSeed } from '../../src/game/rng';
 export interface Submission {
   name: string;
   /** How the run was started: the same arguments newRun took. */
-  origin: { seed: number; hero: string; mode: string; locked: string[]; oath: number; daily?: number };
+  origin: { seed: number; hero: string; mode: string; locked: string[]; oath: number; daily?: number; /** The charm picked before the run (round 26). */ charm?: string };
   /** Every action that changed the run, in order. */
   log: Action[];
   /** The score the player's game showed; a different replayed score means a different game version. */
@@ -17,7 +17,7 @@ export interface Submission {
 }
 
 /** A run that passed: what gets stored. */
-export interface Verified { score: number; rank: string; hero: string; mode: Mode; oath: number; won: boolean; map: number; board: string; name: string; items: string[] }
+export interface Verified { score: number; rank: string; hero: string; mode: Mode; oath: number; won: boolean; map: number; board: string; name: string; items: string[]; charm?: string }
 
 /** Limits for a submission. */
 export const LIMITS = { nameMax: 16, logMax: 4000, oathMax: 5, keep: 10 };
@@ -64,17 +64,18 @@ export function verifyRun(tune: Tune, sub: Submission, nowMs: number): { ok: tru
   if (!o || !Number.isInteger(o.seed) || o.seed < 0 || o.seed > 0xffffffff) return { ok: false, why: 'bad' };
   if (!HEROES.some(h => h.id === o.hero) || !(MODES as readonly string[]).includes(o.mode)) return { ok: false, why: 'bad' };
   if (!Number.isInteger(o.oath) || o.oath < 0 || o.oath > LIMITS.oathMax) return { ok: false, why: 'bad' };
-  if (!Array.isArray(o.locked) || o.locked.some(id => !CODEX_LOCKED.includes(id))) return { ok: false, why: 'bad' };
+  if (!Array.isArray(o.locked) || o.locked.some(id => !LOCKABLE_ITEMS.includes(id))) return { ok: false, why: 'bad' };
+  if (o.charm !== undefined && !CHARM_IDS.includes(o.charm)) return { ok: false, why: 'bad' };
   if (!Array.isArray(sub.log) || sub.log.length > LIMITS.logMax) return { ok: false, why: 'bad' };
   let board: string = o.mode;
   if (o.daily !== undefined) {
     const today = dateKey(nowMs), near = [dateKey(nowMs - 86400000), today, dateKey(nowMs + 86400000)];
-    if (!near.includes(o.daily) || o.seed !== dailySeed(o.daily) || o.mode !== 'normal' || o.oath !== 0 || o.locked.length) return { ok: false, why: 'daily' };
+    if (!near.includes(o.daily) || o.seed !== dailySeed(o.daily) || o.mode !== 'normal' || o.oath !== 0 || o.locked.length || o.charm !== undefined) return { ok: false, why: 'daily' };
     board = `daily-${o.daily}`;
   }
   let s;
   try {
-    s = newRun(tune, o.seed, o.hero as never, o.mode as Mode, o.locked.slice(), o.oath);
+    s = newRun(tune, o.seed, o.hero as never, o.mode as Mode, o.locked.slice(), o.oath, o.charm);
     for (const a of sub.log) {
       if (isOver(s)) return { ok: false, why: 'bad' };
       s = step(tune, s, a, true).state;
@@ -84,5 +85,5 @@ export function verifyRun(tune: Tune, sub: Submission, nowMs: number): { ok: tru
   if (s.screen !== 'won') return { ok: false, why: 'notwin' };
   const R = runScore(tune, s);
   if (R.total !== sub.score) return { ok: false, why: 'version' };
-  return { ok: true, run: { score: R.total, rank: R.rank, hero: o.hero, mode: o.mode as Mode, oath: o.oath, won: s.screen === 'won', map: s.mapIndex + 1, board, name, items: s.items.slice() } };
+  return { ok: true, run: { score: R.total, rank: R.rank, hero: o.hero, mode: o.mode as Mode, oath: o.oath, won: s.screen === 'won', map: s.mapIndex + 1, board, name, items: s.items.slice(), ...(o.charm ? { charm: o.charm } : {}) } };
 }

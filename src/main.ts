@@ -4,9 +4,9 @@ import '../assets/backdrop.js';
 import { CONFIG, tune } from './config';
 import { params, manual, clock, seedFrom, audioContext, install } from './hook';
 import { HAND_IDS, HAND_NAME, rankLabel, cardPts, isFace, fmt, handMult as handMultOf, handPts as handPtsOf } from './game/hands';
-import { HEROES as ENGINE_HEROES, ITEM_IDS as ENGINE_ITEM_IDS, ITEM_RARITY as ENGINE_ITEM_RARITY, SUITS as ENGINE_SUITS, MAPS as ENGINE_MAPS, BOSS_RULES, CODEX_LOCKED } from './game/data';
+import { HEROES as ENGINE_HEROES, ITEM_IDS as ENGINE_ITEM_IDS, ITEM_RARITY as ENGINE_ITEM_RARITY, SUITS as ENGINE_SUITS, MAPS as ENGINE_MAPS, BOSS_RULES, CODEX_LOCKED, CHARM_IDS, CHARM_RARITY, ACH_ITEMS, COPYABLE } from './game/data';
 import { FAMILIES, assembled } from './game/families';
-import { bossCheck, phaseFloor, runScore, itemSlots as engineItemSlots, newRun as engineNewRun, step as engineStep, reachable as engineReachable, scoreThrow as engineScoreThrow, heroBonus as engineHeroBonus, itemCost as engineItemCost } from './game/engine';
+import { bossCheck, phaseFloor, runScore, itemSlots as engineItemSlots, newRun as engineNewRun, step as engineStep, reachable as engineReachable, scoreThrow as engineScoreThrow, heroBonus as engineHeroBonus, itemCost as engineItemCost, shopPrice as engineShopPrice, riteSlots as engineRiteSlots } from './game/engine';
 import { hashSeed } from './game/rng';
 import { CAST, frameCount, renderFrame } from './art/cast';
 import { LEADERBOARD_URL, POST_WHY } from './online';
@@ -93,13 +93,24 @@ const mouse = { x: -99, y: -99 }, clicks = [];
 function toLogical(e) { const b = canvas.getBoundingClientRect(); return { x: (e.clientX - b.left) * W / b.width, y: (e.clientY - b.top) * H / b.height }; }
 // Touch: a tap acts on release; holding 0.4 s shows the tooltip instead (no hover on phones).
 let pointerKind = 'mouse', pressing = false, pressAt = 0, pressPos = null;
+// Dragging an item (round 26): itemDragStart (set by the game) says which item slot a press is on.
+let drag = null, itemDragStart = null, itemDragEnd = null;
 canvas.addEventListener('pointerdown', e => {
   startAudio(); const p = toLogical(e); mouse.x = p.x; mouse.y = p.y; pointerKind = e.pointerType || 'mouse';
-  if (pointerKind === 'mouse') clicks.push(p); else { pressing = true; pressAt = clock.now(); pressPos = p; }
+  const from = itemDragStart ? itemDragStart(p) : -1;
+  if (from >= 0) drag = { from, x0: p.x, y0: p.y, moved: false, at: clock.now() };
+  if (pointerKind === 'mouse') { if (!drag) clicks.push(p); } else { pressing = true; pressAt = clock.now(); pressPos = p; }
 });
-canvas.addEventListener('pointerup', () => { if (pressing) { pressing = false; if (clock.now() - pressAt < 0.4) clicks.push(pressPos); } });
-canvas.addEventListener('pointercancel', () => { pressing = false; });
-canvas.addEventListener('pointermove', e => { const p = toLogical(e); mouse.x = p.x; mouse.y = p.y; });
+canvas.addEventListener('pointerup', e => {
+  const p = toLogical(e);
+  if (drag) { const d = drag; drag = null; pressing = false;
+    if (d.moved) { if (itemDragEnd) itemDragEnd(d.from, p); } else if (pointerKind === 'mouse' || clock.now() - d.at < 0.4) clicks.push({ x: d.x0, y: d.y0 });
+    return; }
+  if (pressing) { pressing = false; if (clock.now() - pressAt < 0.4) clicks.push(pressPos); }
+});
+canvas.addEventListener('pointercancel', () => { pressing = false; drag = null; });
+canvas.addEventListener('pointermove', e => { const p = toLogical(e); mouse.x = p.x; mouse.y = p.y;
+  if (drag && !drag.moved && Math.hypot(p.x - drag.x0, p.y - drag.y0) > 6) { drag.moved = true; pressing = false; } });
 addEventListener('blur', () => down.clear());
 
 // ---- Audio: Web Audio, started on first input, mute on M ----------------------------------
@@ -264,6 +275,17 @@ const MASK = {
   die: ['########', '#o....o#', '#......#', '#..o...#', '#......#', '#o....o#', '########', '........'],
   bag: ['...##...', '..#..#..', '.######.', '########', '###++###', '########', '.######.', '........'],
   thorn: ['.#....#.', '..#..#..', '#.####.#', '.##..##.', '.##..##.', '#.####.#', '..#..#..', '.#....#.'],
+  // Round 26
+  crown: ['........', '#..#..#.', '##.#.##.', '#######.', '#+#+#+#.', '#######.', '........', '........'],
+  bell: ['...##...', '..####..', '.######.', '.######.', '.######.', '########', '...oo...', '........'],
+  feather: ['......##', '.....##o', '....##o.', '...##o..', '..##o...', '.##o....', '#o......', '#.......'],
+  cup: ['########', '#++++++#', '.######.', '..####..', '...##...', '...##...', '.######.', '........'],
+  key: ['.###....', '#o..#...', '#o..#...', '.###....', '..#.....', '..##....', '..#.....', '..##....'],
+  drum: ['#......#', '.#....#.', '########', '#+#+#+##', '#+#+#+##', '########', '.######.', '........'],
+  quill: ['......#o', '.....##.', '....##..', '...##...', '..##....', '.##.....', '#+......', '++......'],
+  axe: ['.####...', '######..', '######.#', '.####.#.', '.....#..', '....#...', '...#....', '..#.....'],
+  prism: ['...#....', '..#o#...', '..#o#...', '.#ooo#..', '.#ooo#..', '#ooooo#.', '#######.', '........'],
+  clover: ['.##..##.', '####.###', '.######.', '..####..', '.######.', '####.###', '.##.#.#.', '....#...'],
 };
 function drawMask(name, x, y, s, c1, c2 = c1, c3 = '#ffffff') {
   const m = MASK[name]; const X = Math.round(x), Y = Math.round(y);
@@ -387,8 +409,8 @@ const RULES = {
 };
 const MAPS = [{ name: 'The Gnawing Crypt' }, { name: 'The Webbed Deep' }, { name: 'The Drowned Vault' }, { name: 'The Bone Court' }, { name: 'The Ashen Throne' }];
 
-const RAR = ['Common', 'Uncommon', 'Rare'];
-const RAR_COL = ['#a8a090', '#5ab0e0', '#e0a030'];
+const RAR = ['Common', 'Uncommon', 'Rare', 'Legendary'];
+const RAR_COL = ['#a8a090', '#5ab0e0', '#e0a030', '#ff5ad0'];
 const ITEM_LOOK = {
   whetstone: ['Whetstone', 'blade', ['#a8b0c0', '#6a4a2a'], () => `+${tune.it_whetstone} Mult`],
   fangs: ['Pair of Fangs', 'fang', ['#e8e0c8', '#a02020'], () => `+${tune.it_fangs} Mult if the hand contains a Pair`],
@@ -428,10 +450,66 @@ const ITEM_LOOK = {
   gildedladder: ['Gilded Ladder', 'ladder', ['#e0b030', '#8a5a1a'], () => `Straights give +$${tune.it_gildedladder}`],
   bonesaw: ['Bone Saw', 'blade', ['#e8e0c8', '#8a2020'], () => `+${tune.it_bonesaw} Mult per card you have Sundered since taking it (now +${counter('bonesaw') * tune.it_bonesaw})`],
   ritecandle: ['Rite Candle', 'drop', ['#ffd070', '#c070ff'], () => `+${tune.it_candle} Mult per Rite cast this run`],
+  // Round 26: unlocked by achievements. Design: docs/designs/charms-legendaries-achievements.md
+  flint: ['Flint Spark', 'shard', ['#8a8a90', '#ffb040'], () => `+${tune.it_flint} points on every throw`],
+  journeyman: ["Journeyman's Ring", 'ring', ['#a8a8b0', '#7ac0ff'], () => `Scored 6s to 10s give +${tune.it_journey} Mult`],
+  pickpocket: ['Pickpocket', 'purse', ['#4a3a5a', '#d0a040'], () => `+$${tune.it_pickpocket} per discard, up to $${tune.it_pickpocketMax} a fight`],
+  bulwark: ['Bulwark', 'shield', ['#a07040', '#e0c080'], () => `The first monster hit each fight deals ${tune.it_bulwarkPct}% damage`],
+  waxseal: ['Wax Seal', 'stone', ['#a02020', '#ff7060'], () => `+${tune.it_wax} Mult when you throw exactly 5 cards`],
+  leftovers: ['Leftovers', 'bag', ['#7a5a3a', '#c0a070'], () => `+${tune.it_leftovers} Mult for each card left in your hand after the throw`],
+  tally: ['Tally Stick', 'ladder', ['#c0a070', '#6a4a2a'], () => `+${tune.it_tally} Mult per throw already made this fight`],
+  bonedice: ['Bone Dice', 'die', ['#e8e0c8', '#a02020'], () => `+0 to +${tune.it_diceMax} Mult at random on each throw`],
+  fourwinds: ['Four Winds', 'arrow', ['#8ad0e0', '#ffffff'], () => `+${tune.it_winds} Mult when the scored cards hold 3 or more suits`],
+  ember: ['Ember Brand', 'blade', ['#ff7030', '#ffd050'], () => `Serrated cards also give +${tune.it_ember} Mult`],
+  silvertide: ['Silver Tide', 'drop', ['#c0c8d8', '#ffffff'], () => `Flushes give +$${tune.it_silvertide}`],
+  wardrum: ['War Drum', 'drum', ['#8a3a2a', '#e0c080'], () => `x${tune.it_wardrum} Mult on a throw right before the monster attacks`],
+  pairfang: ['Pair Fang', 'fang', ['#e8e0c8', '#40c060'], () => `A hand with a Pair heals ${tune.it_pairfangHeal} HP and gets +${tune.it_pairfangMult} Mult`],
+  gravedigger: ['Gravedigger', 'skull', ['#6a6a5a', '#ffd050'], () => `+$${tune.it_gravedigger} for each card you Sunder`],
+  quill: ["Scholar's Quill", 'quill', ['#e8e0c8', '#3a6ad0'], () => `+${tune.it_quill} Mult per level of the hand you throw`],
+  understudy: ['Understudy', 'mask', ['#c0b0e0', '#6a3a8a'], () => 'The last scored face card scores one more time'],
+  overflow: ['Overflow Cup', 'cup', ['#c8a040', '#3a8ad0'], () => `Overkill damage comes off the next non-boss monster before the fight, up to ${tune.it_overflowPct}% of its HP`],
+  vanguard: ['Vanguard', 'shield', ['#c0c8d8', '#e04030'], () => `x(1 + ${tune.it_vanguard} per item to its left) Mult`],
+  clover: ['Clover', 'clover', ['#3a9a4a', '#a0f0a0'], () => 'Chance effects roll twice and keep the better result (Die, Lucky, Bone Dice, Crystal breaks)'],
+  mimic: ['Mimic', 'idol', ['#8a5a2a', '#ff4030'], () => { const i = state.items ? state.items.findIndex(x => x.id === 'mimic') : -1, t = i >= 0 && state.items[i + 1]; return `Copies the item to its right${t ? ` (now ${COPYABLE.includes(t.id) && t.id !== 'mimic' ? ITEM[t.id].name : 'nothing: that item cannot be copied'})` : ''}`; }],
+  prism: ['Prism', 'prism', ['#c8e8ff', '#ff70d0'], () => 'For items, scored cards count as every suit (each ring fires on every card). Hands and rules use the real suit'],
+  headsman: ["Headsman's Axe", 'axe', ['#a8b0c0', '#6a4a2a'], () => `x${tune.it_headsman} Mult against a monster below half HP`],
+  bloodpact: ['Blood Pact', 'heart', ['#6a0a14', '#ff3040'], () => `x${tune.it_bloodpact} Mult; each throw costs ${tune.it_bloodpactCost} HP (never below 1)`],
+  rulekey: ['Rule Key', 'key', ['#d0a040', '#ffffff'], () => 'After your first throw each fight, a non-boss monster loses the first rule it lists'],
+  trophy: ['Boss Trophy', 'crown', ['#c8a040', '#ff4030'], () => 'Every boss kill levels every hand by 1'],
+  midas: ['Midas Hand', 'glove', ['#e0b030', '#fff0a0'], () => `Gilded cards also give x${tune.it_midas} Mult`],
+  martyr: ["Martyr's Crown", 'crown', ['#8a1a2a', '#ffd050'], () => `x(1 + ${tune.it_martyr} per hit taken since you got it) Mult, up to x${tune.it_martyrMax} (now x${Math.min(tune.it_martyrMax, 1 + counter('martyr') * tune.it_martyr)})`],
+  bell: ['Echoing Bell', 'bell', ['#d0a040', '#ffffff'], () => 'Every scored card scores one more time (Crystal still multiplies once)'],
+  worldeater: ['Worldeater', 'tooth', ['#7a4aa0', '#e0b0ff'], () => `x(1 + ${tune.it_worldeater} per kill since you got it) Mult, up to x${tune.it_worldeaterMax} (now x${Math.min(tune.it_worldeaterMax, 1 + counter('worldeater') * tune.it_worldeater).toFixed(2)})`],
+  brokencrown: ['Broken Crown', 'crown', ['#5a5a6a', '#8ae8ff'], () => `x${tune.it_bcrown} Mult for each rule on the monster that weakens your throw, up to ${tune.it_bcrownMax}`],
 };
+// ---- Charms (round 26): one picked before a run; each unlocks with lifetime play (p.life).
+// [name, icon, colours, what it does, how to unlock, test(profile, life)]
+const CHARM_LOOK = {
+  thickhide: ['Thick Hide', 'shield', ['#8a6a4a', '#d0b080'], () => `+${tune.ch_thickhide} max HP`, 'Unlocked from the start', () => true],
+  sparecoin: ['Spare Coin', 'coin', ['#c8901a', '#ffd050'], () => `Start the run with +$${tune.ch_sparecoin}`, 'Unlocked from the start', () => true],
+  haggler: ["Haggler's Tongue", 'mask', ['#c08070', '#ffd050'], () => `Shop items cost $${tune.ch_haggler} less`, 'Spend $100 in shops', (p, L) => L.spent >= 100],
+  luckythread: ['Lucky Thread', 'ring', ['#3a9a4a', '#ffd050'], () => 'The first reroll in each shop is free', 'Reroll shops 20 times', (p, L) => L.rerolls >= 20],
+  bandolier: ['Bandolier', 'bag', ['#6a4a2a', '#c070ff'], () => 'Hold 1 more Rite', 'Kill 5 elites', (p, L) => L.elites >= 5],
+  lens: ["Scholar's Lens", 'eye', ['#e8e8f0', '#d0a040'], () => 'Hand-level rewards offer 4 hands instead of 3', 'Level hands 25 times', (p, L) => L.levels >= 25],
+  tithe: ['Tithe Box', 'purse', ['#5a3a2a', '#ffd050'], () => `Interest pays up to $${tune.ch_tithe} more each fight`, 'Hold $40 at once', (p, L) => L.maxGold >= 40],
+  secondwind: ['Second Wind', 'heart', ['#a02030', '#ffffff'], () => 'Once a run, a hit that would kill you leaves you at 1 HP', 'Die 5 times', (p, L) => L.deaths >= 5],
+  gambit: ['Opening Gambit', 'arrow', ['#c8ccd4', '#ffd050'], () => `+${tune.ch_gambit} Mult on your first throw each fight`, 'Kill a monster in one throw', (p, L) => !!L.did.oneshot],
+  banner: ['Bloodied Banner', 'mark', ['#a02020', '#ffd050'], () => `+${tune.ch_banner} Mult while below half HP`, 'Take 5 hits in one fight', (p, L) => !!L.did.fivehits],
+  forge: ['Forge Mark', 'blade', ['#3a8ae0', '#ffd050'], () => `Start with ${tune.ch_forge} random Runed cards in the deck`, 'Buy 10 card upgrades at the Card Altar', (p, L) => L.upgrades >= 10],
+  patient: ['Patient Blade', 'hourglass', ['#6a4a2a', '#8ae8ff'], () => "Each monster's first attack in a fight comes 1 throw later", 'Kill 100 monsters', (p, L) => L.kills >= 100],
+  ash: ['Ritual Ash', 'drop', ['#5a5a6a', '#c070ff'], () => 'Start each map with a random Rite', 'Cast 15 Rites', (p, L) => L.rites >= 15],
+  pockets: ['Deep Pockets', 'bag', ['#4a3a2a', '#ffd050'], () => `+1 item slot, -${tune.ch_pocketsHp} max HP`, 'Beat 10 bosses', (p, L) => L.bosses >= 10],
+  bigfan: ['Big Fan', 'glove', ['#b07a52', '#ffd050'], () => '+1 hand size, -1 discard each fight', 'Reach map 4', (p, L) => L.maxMap >= 4],
+  lodestone: ['Lodestone', 'stone', ['#3a3a4a', '#ff4030'], () => 'The first hand you level on each map levels twice', 'Level one hand to 6', (p, L) => L.maxLevel >= 6],
+  luckycoin: ['Lucky Coin', 'coin', ['#3a9a4a', '#ffd050'], () => `Shops have a ${tune.ch_luckycoin}% chance to show a Legendary item`, 'Earn 10 achievements', p => achCount(p) >= 10],
+  phoenix: ['Phoenix Feather', 'feather', ['#ff7030', '#ffd050'], () => 'Once a run, when you would die, revive with full HP; that monster attacks 1 throw later', 'Win 3 runs', (p, L) => L.wins >= 3],
+  crownrules: ['Crown of Rules', 'crown', ['#c8a040', '#8ae8ff'], () => 'Every boss loses the first rule on its list', 'Win on Brutal', p => winsOf(p, 'brutal').length + winsOf(p, 'hell').length > 0],
+  echostone: ['Echo Stone', 'stone', ['#2a2a3a', '#c070ff'], () => 'Your rightmost item acts twice (if it acts in the item pass; never a Mimic)', 'Win with 3 different heroes', p => new Set(MODE_LIST.flatMap(m => winsOf(p, m))).size >= 3],
+};
+const CHARM = Object.fromEntries(CHARM_IDS.map(id => { const [name, sh, c, desc, how, test] = CHARM_LOOK[id]; return [id, { id, name, sh, c, desc, how, test, rar: CHARM_RARITY[id] }]; }));
 const ITEMS = ENGINE_ITEM_IDS.map(id => { const [name, sh, c, desc] = ITEM_LOOK[id]; return { id, name, sh, c, rar: ENGINE_ITEM_RARITY[id], desc }; });
 const ITEM = Object.fromEntries(ITEMS.map(i => [i.id, i]));
-const itemCost = it => engineItemCost(tune, it.id);
+const itemCost = it => (run ? engineShopPrice(tune, run, it.id) : engineItemCost(tune, it.id));
 const has = id => state.items && state.items.some(i => i.id === id);
 const counter = id => (state && state.counters && state.counters[id]) || 0;
 const handLabel = text => { const [type, lv] = text.split('|'); return `${HAND_NAME[type]} Lv${lv}`; };
@@ -491,7 +569,61 @@ function nextUnlockText(p) {
 // time and each win is a Codex point; each point unlocks the next item in CODEX_LOCKED.
 function codexOf(p) { const c = p.codex || (p.codex = {}); c.items = c.items || []; c.families = c.families || []; c.best = c.best || {}; return c; }
 function codexPoints(p) { return codexOf(p).families.length + (codexOf(p).feats || []).length + MODE_LIST.reduce((n, m) => n + winsOf(p, m).length, 0) + (p.extraWins || 0); }
-function lockedItems(p) { return UNLOCK_ALL ? [] : CODEX_LOCKED.slice(Math.min(CODEX_LOCKED.length, codexPoints(p))); }
+function lockedItems(p) {
+  if (UNLOCK_ALL) return [];
+  const got = codexOf(p).ach || [];
+  return CODEX_LOCKED.slice(Math.min(CODEX_LOCKED.length, codexPoints(p))).concat(ACH.filter(a => !got.includes(a.id)).map(a => a.item));
+}
+// ---- Lifetime counts (round 26), added up when a run ends; charms unlock from them.
+function lifeOf(p) { const L = p.life || (p.life = {}); for (const k of ['runs', 'kills', 'elites', 'bosses', 'deaths', 'wins', 'spent', 'rerolls', 'levels', 'upgrades', 'rites', 'maxGold', 'maxMap', 'maxLevel', 'moves']) L[k] = L[k] || 0; L.did = L.did || {}; return L; }
+function recordLife(r, won) {
+  if (!r) return;
+  const p = loadProfile(), L = lifeOf(p), st = r.stats, before = CHARM_IDS.filter(id => charmUnlocked(p, id));
+  L.runs++; L.kills += st.kills; L.elites += st.elites || 0; L.bosses += st.bosses || 0; if (won) L.wins++; else L.deaths++;
+  L.spent += st.spent || 0; L.rerolls += st.rerolls || 0; L.levels += st.levels || 0; L.upgrades += st.upgrades || 0; L.rites += st.rites || 0;
+  L.maxGold = Math.max(L.maxGold, st.maxGold || 0); L.maxMap = Math.max(L.maxMap, r.mapIndex + 1); L.maxLevel = Math.max(L.maxLevel, ...Object.values(r.levels));
+  Object.keys(st.did || {}).forEach(k => { L.did[k] = true; });
+  saveProfile(p);
+  const got = CHARM_IDS.filter(id => charmUnlocked(p, id) && !before.includes(id)).map(id => CHARM[id].name);
+  if (got.length) after(1.4, () => banner('Charm unlocked', got.join(', ')));
+}
+function charmUnlocked(p, id) { return UNLOCK_ALL || CHARM[id].test(p, lifeOf(p)); }
+// ---- Achievements (round 26): each unlocks one item, which shops can offer from the next run.
+const ringCount = r => ['ringH', 'ringD', 'ringS', 'ringC'].filter(id => r.items.includes(id)).length;
+const didIt = (r, k) => !!(r.stats.did && r.stats.did[k]);
+const ACH = [
+  ['spark', 'Spark', 'Deal 1,000 damage in one throw', r => r.stats.best >= 1000],
+  ['middle', 'Middle Road', 'Kill a monster with a hand made only of 6s to 10s', r => didIt(r, 'middle')],
+  ['saver', 'Saver', 'Hold $30 at once', r => (r.stats.maxGold || 0) >= 30],
+  ['close', 'Close Call', 'Win a fight at 5 HP or less', r => didIt(r, 'close')],
+  ['fullhouse', 'Full House', 'Score a Full House', r => didIt(r, 'fullhouse')],
+  ['steady', 'Steady Hand', 'Win a fight without discarding', r => didIt(r, 'steady')],
+  ['long', 'Long Fight', 'Beat a boss that took 6 or more throws', r => didIt(r, 'long')],
+  ['roller', 'Roller', "Win a Gambler's Die roll 3 times in one run", r => (r.counters.dieWins || 0) >= 3],
+  ['mixed', 'Mixed Bag', 'Score a Two Pair with all four suits', r => didIt(r, 'mixed')],
+  ['sharp', 'Sharpened', 'Own 5 Serrated cards at once', r => r.deck.filter(c => c.enh === 'serrated').length >= 5],
+  ['tidecaller', 'Tidecaller', 'Score 10 Flushes in one run', r => (r.counters.flushes || 0) >= 10],
+  ['jit', 'Just in Time', 'Kill a monster on the throw before its attack', r => didIt(r, 'jit')],
+  ['bloodletter', 'Bloodletter', 'Heal 50 HP in one run', r => (r.stats.healed || 0) >= 50],
+  ['thin', 'Thin Deck', 'Sunder 5 cards in one run', r => (r.counters.sundered || 0) >= 5],
+  ['studied', 'Studied', 'Level one hand to 5', r => Object.values(r.levels).some(v => v >= 5)],
+  ['quad', 'Quad Strike', 'Score one card 4 times in one throw', r => didIt(r, 'quad')],
+  ['overkill', 'Overkill', "Deal 3 times a monster's max HP in one throw", r => didIt(r, 'overkill')],
+  ['planner', 'Planner', 'Move an item to a new place 10 times', (r, p) => lifeOf(p).moves >= 10],
+  ['lucky', 'Lucky Streak', 'Get Lucky 3 times in one Gambler run', r => r.heroId === 'gambler' && (r.counters.luckies || 0) >= 3],
+  ['collector', 'Collector', 'Hold 5 items at once', r => r.items.length >= 5],
+  ['ringmaster', 'Ringmaster', 'Own 2 rings at once', r => ringCount(r) >= 2],
+  ['cleancut', 'Clean Cut', 'Kill an elite in one throw', r => didIt(r, 'cleancut')],
+  ['berserker', 'Berserker', 'Win a run with the Brute', r => r.screen === 'won' && r.heroId === 'brute'],
+  ['rulebender', 'Rulebender', 'Kill 15 monsters that carry a rule, in one run', r => (r.counters.ruleKills || 0) >= 15],
+  ['hattrick', 'Hat Trick', 'Beat 3 bosses in one run', r => (r.stats.bosses || 0) >= 3],
+  ['golden', 'Golden', 'Hold $60 at once', r => (r.stats.maxGold || 0) >= 60],
+  ['unbroken', 'Unbroken', 'Win a run with the Thornwall build', r => r.screen === 'won' && FAMILIES.some(f => f.id === 'thorns' && assembled(f, r))],
+  ['thunder', 'Thunder', 'Deal 50,000 damage in one throw', r => r.stats.best >= 50000],
+  ['devourer', 'Devourer', 'Kill 500 monsters', (r, p) => lifeOf(p).kills + r.stats.kills >= 500],
+  ['hellwalker', 'Hell Walker', 'Win on Hell', r => r.screen === 'won' && r.mode === 'hell'],
+].map(([id, name, desc, test]) => ({ id, name, desc, test, item: ACH_ITEMS[id] }));
+function achCount(p) { return (codexOf(p).ach || []).length + (codexOf(p).feats || []).length; }
 /** After every step: record items held and families put together; announce the first of each. */
 function checkDiscoveries() {
   if (!run) return;
@@ -504,10 +636,13 @@ function checkDiscoveries() {
   } });
   c.feats = c.feats || [];
   FEATS.forEach(f => { if (!c.feats.includes(f.id) && f.test(run)) { c.feats.push(f.id); changed = true; after(0.6, () => popup(W / 2, 300, `Feat: ${f.name}`, '#8ae8ff', 11, 2.2)); } });
+  c.ach = c.ach || [];
+  ACH.forEach(a => { if (!c.ach.includes(a.id) && a.test(run, p)) { c.ach.push(a.id); changed = true;
+    after(0.9, () => { banner(`Achievement: ${a.name}`, `${ITEM[a.item].name} can now appear in shops`); sfx.fanfare(); }); } });
   if (!changed) return;
   saveProfile(p);
   announceHeroes(heroesBefore, p);
-  const got = before.filter(id => !lockedItems(p).includes(id));
+  const got = before.filter(id => !lockedItems(p).includes(id) && CODEX_LOCKED.includes(id));
   if (got.length) after(1.2, () => popup(W / 2, 330, `Unlocked: ${got.map(id => ITEM[id].name).join(', ')}`, '#ffd060', 12, 2));
 }
 /** Announces heroes that a profile change just unlocked. */
@@ -521,6 +656,7 @@ const OATH_TEXT = ['No Oath', 'Every boss has one more rule', 'Shops show 2 item
 function oathWon(p, heroId, mode) { const o = p.oaths && p.oaths[heroId]; return o && o[mode] !== undefined ? o[mode] : -1; }
 function oathAvailable(p, heroId, mode) { return UNLOCK_ALL ? OATH_MAX : Math.min(OATH_MAX, oathWon(p, heroId, mode) + 1); }
 function oathList(n) { return OATH_TEXT.slice(1, n + 1).map((t, i) => `${i + 1}: ${t}`).join('. '); }
+const CODEX_TABS = [['items', 'Items'], ['charms', 'Charms'], ['ach', 'Achievements'], ['records', 'Records']];
 // ---- Feats: named goals that are each a Codex point.
 const FEATS = [
   { id: 'big', name: 'Deal 10,000 damage in one throw', test: r => r.stats.best >= 10000 },
@@ -625,6 +761,33 @@ function nextRunSeed() {
   if (params.get('seed')) return seedFrom(0) >>> 0;
   const p = loadProfile(); const s = hashSeed(p.base, p.runCounter++); saveProfile(p); return s;
 }
+// ---- The charm picker (round 26): None, or any unlocked charm, chosen on the hero screen.
+function charmChoices(p) { return [null].concat(CHARM_IDS.filter(id => charmUnlocked(p, id))); }
+function cycleCharm(d) {
+  const p = loadProfile(), opts = charmChoices(p);
+  if (state.charmSel === undefined) state.charmSel = p.lastCharm && charmUnlocked(p, p.lastCharm) ? p.lastCharm : null;
+  const i = Math.max(0, opts.indexOf(state.charmSel));
+  state.charmSel = opts[(i + d + opts.length) % opts.length]; sfx.click();
+}
+function drawCharmPicker(p) {
+  if (state.charmSel === undefined) state.charmSel = p.lastCharm && charmUnlocked(p, p.lastCharm) ? p.lastCharm : null;
+  const opts = charmChoices(p), y = 464;
+  panel(8, y, 344, 44, 'rgba(18,13,22,0.9)', '#4a3630');
+  if (state.daily === todayKey()) { text('Daily run: no charm, so everyone plays the same run', W / 2, y + 22, 9, '#8ae8ff', 'center', true, false); return; }
+  button(12, y + 6, 26, 32, '<', () => cycleCharm(-1), { key: 'Z', size: 11, col: '#3a2a34', disabled: opts.length < 2 });
+  button(322, y + 6, 26, 32, '>', () => cycleCharm(1), { key: 'C', size: 11, col: '#3a2a34', disabled: opts.length < 2 });
+  const id = state.charmSel, C = id && CHARM[id];
+  if (!C) {
+    text('Charm: none', 50, y + 14, 10, '#c8b498', 'left', true, false);
+    para(opts.length > 1 ? `${opts.length - 1} unlocked. Tap the arrows to pick one; it lasts the whole run.` : 'Play to unlock charms: buffs you pick before a run. See the Codex.', 50, y + 29, 262, 8, '#9a8a90', 10, 'left');
+    reg(44, y, 272, 44, () => cycleCharm(1), 'Charms are buffs you pick before a run. Unlock more by playing; the Codex lists them.');
+    return;
+  }
+  rect(46, y + 8, 28, 28, '#0a060c'); rect(47, y + 9, 26, 26, '#22181e'); drawMask(C.sh, 52, y + 14, 2, C.c[0], C.c[1]);
+  text(C.name, 80, y + 13, 10, RAR_COL[C.rar], 'left', true, false); text(RAR[C.rar], 316, y + 13, 7, RAR_COL[C.rar], 'right', true, false);
+  para(C.desc(), 80, y + 27, 234, 8, '#e0d4c0', 10, 'left');
+  reg(44, y, 272, 44, () => cycleCharm(1), `Charm: ${C.name} (${RAR[C.rar]}). ${C.desc()}`);
+}
 function pickMode(m) { const p = loadProfile(); if (!modeUnlocked(p, m)) { state.msg = { s: modeLockText(m), t: 2 }; sfx.click(); return; } state.modeSel = m; sfx.click(); }
 function startRun(hi) {
   const h = HEROES[hi];
@@ -637,9 +800,12 @@ function startRun(hi) {
   const oath = daily ? 0 : Math.max(0, Math.min(state.oathSel || 0, oathAvailable(p, h.id, mode)));
   // Every Daily starts with no locked items, so everyone plays the same run (round 25).
   const seed = daily ? hashSeed(todayKey(), 0xda1) >>> 0 : nextRunSeed(), locked = daily ? [] : lockedItems(p);
-  run = engineNewRun(tune, seed, h.id, daily ? 'normal' : mode, locked, oath);
+  // A charm (round 26) is picked on the hero screen; a Daily Run has none, so everyone plays the same run.
+  const charm = !daily && state.charmSel && charmUnlocked(p, state.charmSel) ? state.charmSel : undefined;
+  p.lastCharm = state.charmSel || null; saveProfile(p);
+  run = engineNewRun(tune, seed, h.id, daily ? 'normal' : mode, locked, oath, charm);
   // The run's start and every move are kept so a finished run can be replayed by the online leaderboard.
-  runOrigin = { seed, hero: h.id, mode: run.mode, locked: locked.slice(), oath, ...(daily ? { daily: todayKey() } : {}) }; runLog = [];
+  runOrigin = { seed, hero: h.id, mode: run.mode, locked: locked.slice(), oath, ...(daily ? { daily: todayKey() } : {}), ...(charm ? { charm } : {}) }; runLog = [];
   state.mode = 'map'; state.fight = null; state.tut = true;
   sync();
   banner(MAPS[0].name, (daily ? 'Daily run · ' : '') + (run.mode !== 'normal' ? MODE_NAME[run.mode] + ' · ' : '') + (run.oath ? `Oath ${run.oath} · ` : '') + 'Map 1 of ' + tune.mapCount + ': choose a room');
@@ -659,7 +825,7 @@ function sync() {
   state.hero = HEROES.find(h => h.id === r.heroId);
   state.hp = r.hp; state.maxHp = r.maxHp; state.gold = r.gold;
   state.rites = (r.rites || []).slice();
-  state.items = r.items.map(id => ({ id })); state.counters = { ...r.counters }; state.levels = { ...r.levels };
+  state.items = r.items.map(id => ({ id })); state.counters = { ...r.counters }; state.levels = { ...r.levels }; state.charm = r.charm || null;
   state.deck = r.deck.map(vcard); state.mapIndex = r.mapIndex;
   state.kills = r.stats.kills; state.best = r.stats.best; state.score = r.stats.score;
   const nodes = r.map.nodes.map(nodeView); state.map = { nodes, rows: r.map.rows };
@@ -731,6 +897,7 @@ function act(action) {
   if (res.events.length === 1 && res.events[0].t === 'msg') { if (state.mode === 'fight') tip(res.events[0].text); else shopMsg(res.events[0].text); return; }
   run = res.state;
   if (runLog) runLog.push(structuredClone(action));
+  if (action.t === 'moveItem') { const p = loadProfile(); lifeOf(p).moves++; saveProfile(p); state.items = run.items.map(id => ({ id })); }
   saveRun();
   play(res.events);
   checkDiscoveries();
@@ -862,6 +1029,8 @@ function play(evs) {
       case 'buy': sfx.coin(); break;
       case 'sell': sfx.coin(); popup(mouse.x, mouse.y - 10, `+$${e.value}`, '#ffd040', 11); break;
       case 'reroll': sfx.click(); break;
+      case 'move': sfx.drop(); break;
+      case 'charm': after(T, () => { banner(CHARM[e.charm].name, e.text); sfx.fanfare(); state.flash = { col: '#ffd050', t: 0.5, dur: 0.5 }; }); T += 0.6; break;
       case 'slot': after(T + 0.6, () => { sfx.fanfare(); banner('A fifth item slot', 'The first boss gave you room for one more item'); }); break;
       case 'buyRite': sfx.coin(); popup(W / 2, 420, `${RITE[e.rite].name} Rite ready`, RITE[e.rite].col, 12); break;
       case 'rite': after(T, () => {
@@ -932,8 +1101,9 @@ function altarBuy(i) {
   act({ t: 'altarBuy', i });
 }
 function altarRemove(c) { if (state.altar) state.altar.picking = false; act({ t: 'altarRemove', cardId: c.id }); }
-function die() { recordScore(); state.lastOath = (run && run.oath) || 0; if (run) recordBest(run.heroId, run.mode || 'normal', run.mapIndex, false); state.recap = deathRecap(); state.lastRunMode = (run && run.mode) || 'normal'; state.gained = `${HEROES_NAME()} fell in ${MAPS[state.mapIndex].name}`; scene = 'over'; sfx.lose(); events.push({ type: 'over' }); }
+function die() { recordLife(run, false); recordScore(); state.lastOath = (run && run.oath) || 0; if (run) recordBest(run.heroId, run.mode || 'normal', run.mapIndex, false); state.recap = deathRecap(); state.lastRunMode = (run && run.mode) || 'normal'; state.gained = `${HEROES_NAME()} fell in ${MAPS[state.mapIndex].name}`; scene = 'over'; sfx.lose(); events.push({ type: 'over' }); }
 function win() {
+  recordLife(run, true);
   recordScore();
   state.lastOath = (run && run.oath) || 0;
   state.lastRunMode = (run && run.mode) || 'normal'; state.recap = null;
@@ -1007,6 +1177,7 @@ function bar(x, y, w, h, frac, fg, ghost = 0) {
 }
 function pill(x, y, w, h, col, s, ink = '#fff', size = 12) { ctx.beginPath(); ctx.roundRect(x, y, w, h, 4); ctx.fillStyle = col; ctx.fill(); text(s, x + w / 2, y + h / 2 + 1, size, ink, 'center', false, true); }
 function drawTooltip() {
+  if (drag && drag.moved) return; // no tooltip while an item is dragged
   if (pointerKind !== 'mouse' && !(pressing && clock.now() - pressAt >= 0.4)) return;
   for (let i = ui.length - 1; i >= 0; i--) { const b = ui[i]; if (b.tip && hot(b.x, b.y, b.w, b.h)) {
     const lines = wrap(b.tip, 180, 9); const w = 196, h = lines.length * 12 + 10;
@@ -1075,19 +1246,33 @@ function drawPackCard(c, i, rarity) {
 }
 // ---- Portrait layout (360 x 640). Design: docs/designs/rulebreaker-phone-overhaul.md (round 3) ----
 const PANEL_Y = 566; // the bottom panel: HP, gold, items
-function itemSlotPos(i) { const n = run ? engineItemSlots(tune, run) : tune.itemSlots; return { x: n > 4 ? 182 + i * 34 : 190 + i * 40, y: PANEL_Y + 8 }; }
+/** Where item slot i sits: 4 slots spread out, 5 closer, 6 (Deep Pockets) smaller. z is the slot's size. */
+function itemSlotPos(i) {
+  const n = run ? engineItemSlots(tune, run) : tune.itemSlots;
+  return n >= 6 ? { x: 178 + i * 29, y: PANEL_Y + 10, z: 28 } : { x: n > 4 ? 182 + i * 34 : 190 + i * 40, y: PANEL_Y + 8, z: 34 };
+}
 function drawItemIcon(it, x, y, s = 3) { const d = ITEM[it.id]; drawMask(d.sh, x, y, s, d.c[0], d.c[1], '#ffffff'); }
+/** The item slot under a point, or -1. */
+function itemSlotAt(pt) { for (let i = 0; i < state.items.length; i++) { const p = itemSlotPos(i); if (pt.x >= p.x && pt.x < p.x + p.z && pt.y >= p.y && pt.y < p.y + p.z) return i; } return -1; }
+/** The slot a dragged item lands in: the nearest one along the row. */
+function itemDropAt(pt) { let best = 0, bd = 1e9; for (let i = 0; i < state.items.length; i++) { const p = itemSlotPos(i), d = Math.abs(pt.x - (p.x + p.z / 2)); if (d < bd) { bd = d; best = i; } } return best; }
+const canMoveItems = () => scene === 'play' && run && !busy() && run.screen !== 'won' && run.screen !== 'lost' && state.items.length > 1 && !state.levelsOpen && (state.mode !== 'fight' || (state.fight && state.fight.phase === 'choose'));
+itemDragStart = pt => (canMoveItems() ? itemSlotAt(pt) : -1);
+itemDragEnd = (from, pt) => { if (!canMoveItems() || pt.y < PANEL_Y - 40) return; const to = itemDropAt(pt); if (to !== from) act({ t: 'moveItem', from, to }); };
 function drawItemSlots(sellable) {
-  const nSlots = run ? engineItemSlots(tune, run) : tune.itemSlots;
-  for (let i = 0; i < nSlots && i < 5; i++) {
-    const p = itemSlotPos(i), it = state.items[i];
+  const nSlots = run ? engineItemSlots(tune, run) : tune.itemSlots, dragging = drag && drag.moved && state.items[drag.from];
+  for (let i = 0; i < nSlots && i < 6; i++) {
+    const p = itemSlotPos(i), it = state.items[i], z = p.z, k = z >= 34 ? 3 : 2, o = z >= 34 ? 5 : 6;
     const fl = state.itemFlash && state.itemFlash.slot === i && state.itemFlash.t > 0;
-    rect(p.x, p.y, 34, 34, '#0a060c'); rect(p.x + 2, p.y + 2, 30, 30, fl ? '#7a5a2a' : '#22181e');
-    if (it) { const d = ITEM[it.id]; rect(p.x + 2, p.y + 2, 30, 2, RAR_COL[d.rar]); drawItemIcon(it, p.x + 5, p.y + 5);
+    const target = dragging && i === itemDropAt(mouse) && i !== drag.from;
+    rect(p.x, p.y, z, z, target ? '#ffcf70' : '#0a060c'); rect(p.x + 2, p.y + 2, z - 4, z - 4, fl ? '#7a5a2a' : '#22181e');
+    if (it) { const d = ITEM[it.id]; rect(p.x + 2, p.y + 2, z - 4, 2, RAR_COL[d.rar]);
+      ctx.save(); if (dragging && drag.from === i) ctx.globalAlpha = 0.3; drawItemIcon(it, p.x + o, p.y + o, k); ctx.restore();
       const v = Math.floor(itemCost(d) * tune.sellPct / 100);
-      reg(p.x, p.y, 34, 34, sellable ? () => sellItem(i) : null, `${d.name} (${RAR[d.rar]}): ${d.desc()}${sellable ? `. Tap to sell for $${v}` : ''}`); }
-    else { rect(p.x + 14, p.y + 16, 6, 2, '#3a2a30'); }
+      reg(p.x, p.y, z, z, sellable ? () => sellItem(i) : null, `${i + 1}. ${d.name} (${RAR[d.rar]}): ${d.desc()}${sellable ? `. Tap to sell for $${v}` : ''}. Drag to move: items score left to right`); }
+    else { rect(p.x + z / 2 - 3, p.y + z / 2 - 1, 6, 2, '#3a2a30'); }
   }
+  if (dragging) { ctx.save(); ctx.globalAlpha = 0.9; drawItemIcon(state.items[drag.from], mouse.x - 12, mouse.y - 12); ctx.restore(); }
 }
 /** The bottom panel every run screen shares: HP, gold, items, and the hand-levels button. */
 function drawStatusPanel(sellable, F) {
@@ -1098,7 +1283,10 @@ function drawStatusPanel(sellable, F) {
   if (F) { text(`Deck ${F.draw.length} · Used ${F.pile.length}`, 176, PANEL_Y + 45, 9, '#c8b498', 'right', true, false); }
   else text(`Deck ${state.deck.length}`, 176, PANEL_Y + 45, 9, '#c8b498', 'right', true, false);
   button(16, PANEL_Y + 53, 72, 12, 'Hand levels', () => { state.levelsOpen = !state.levelsOpen; }, { size: 8, col: '#3a2e3a' });
-  if (sellable) text('Tap an item to sell it', 270, PANEL_Y + 52, 8, '#a89880', 'center', true, false);
+  if (state.charm) { const C = CHARM[state.charm]; drawMask(C.sh, 94, PANEL_Y + 53, 1.5, C.c[0], C.c[1]); text(C.name, 108, PANEL_Y + 59, 8, RAR_COL[C.rar], 'left', true, false);
+    reg(92, PANEL_Y + 51, 86, 15, null, `Charm: ${C.name} (${RAR[C.rar]}). ${C.desc()}`); }
+  const hint = sellable ? (state.items.length > 1 ? 'Tap to sell · drag to move' : 'Tap an item to sell it') : state.items.length > 1 && (loadProfile().life || {}).moves < 3 ? 'Drag items: they score left to right' : '';
+  if (hint) text(hint, 266, PANEL_Y + 52, 8, '#a89880', 'center', true, false);
   drawItemSlots(sellable);
 }
 
@@ -1166,7 +1354,7 @@ function commonUpdate(dt) {
 }
 function fightUpdate(dt) {
   const F = state.fight, m = F.mon;
-  if (pressed('KeyQ')) castRite(0); if (pressed('KeyW')) castRite(1);
+  if (pressed('KeyQ')) castRite(0); if (pressed('KeyW')) castRite(1); if (pressed('KeyE')) castRite(2);
   const n = F.slots.length;
   F.slots.forEach((c, i) => { if (!c) return; const k = F.sel.indexOf(i);
     const tgt = k >= 0 ? arcPos(k, F.sel.length) : { ...slotPos(i, n), rot: 0 };
@@ -1291,40 +1479,60 @@ const scenes = {
     },
   },
   codex: {
-    update(dt) { state.t += dt; if (pressed('Escape') || pressed('Enter') || pressed('KeyX')) { scene = 'title'; transition(); } },
+    update(dt) { state.t += dt; if (pressed('Escape') || pressed('Enter') || pressed('KeyX')) { scene = 'title'; transition(); }
+      CODEX_TABS.forEach(([id], i) => { if (pressed('Digit' + (i + 1))) state.codexTab = id; }); },
     draw() {
       backdrop(state.t, 0.7);
-      const p = loadProfile(), c = codexOf(p), locked = lockedItems(p), pts = codexPoints(p);
-      dtext('Codex', W / 2, 22, 20, '#ffcf70');
-      const nextId = locked[0];
-      para(nextId ? `${pts} Codex point${pts === 1 ? '' : 's'}. Next unlock: ${ITEM[nextId].name}. Put a new build together or win a run.` : `${pts} Codex points. Every item is unlocked.`, W / 2, 42, 330, 9, '#e0d0b8', 12, 'center');
-      // Items: found ones in colour, unfound ones dark, locked ones marked
-      text(`Items found ${c.items.length} of ${ENGINE_ITEM_IDS.length}`, 12, 76, 10, '#ffe0a0', 'left');
-      ENGINE_ITEM_IDS.forEach((id, i) => { const x = 12 + (i % 9) * 38, y = 86 + Math.floor(i / 9) * 38, d = ITEM[id];
-        const found = c.items.includes(id), isLocked = locked.includes(id);
-        rect(x, y, 34, 34, '#0a060c'); rect(x + 2, y + 2, 30, 30, found ? '#22181e' : '#120c14');
-        if (isLocked) { text('?', x + 17, y + 18, 14, '#5a4a5a'); reg(x, y, 34, 34, null, `Locked. It unlocks at ${CODEX_LOCKED.indexOf(id) + 1} Codex points.`); }
-        else { ctx.save(); if (!found) ctx.globalAlpha = 0.25; rect(x + 2, y + 2, 30, 2, RAR_COL[d.rar]); drawItemIcon({ id }, x + 5, y + 5); ctx.restore();
-          reg(x, y, 34, 34, null, found ? `${d.name} (${RAR[d.rar]}): ${d.desc()}` : `${d.name}: not found yet. ${d.desc()}`); } });
-      // Build families
-      let y = 86 + Math.ceil(ENGINE_ITEM_IDS.length / 9) * 38 + 14;
-      text(`Builds discovered ${c.families.length} of ${FAMILIES.length}`, 12, y, 10, '#ffe0a0', 'left'); y += 14;
-      FAMILIES.forEach((f, i) => { const x = 12 + (i % 2) * 172, yy = y + Math.floor(i / 2) * 18, got = c.families.includes(f.id);
-        text(got ? f.name : '? ? ?', x + 14, yy + 6, 9, got ? '#c8f0c0' : '#6a6070', 'left', true, false); rect(x, yy + 1, 8, 8, got ? '#5ac85a' : '#2a2230');
-        reg(x, yy - 4, 168, 18, null, got ? `${f.name}. Key items: ${f.items.map(id => ITEM[id].name).join(', ')}${f.deck ? `. Deck: ${f.deck.text}` : ''}` : 'Put this build together in a run to reveal it. Each new build is a Codex point.'); });
-      y += Math.ceil(FAMILIES.length / 2) * 18 + 12;
-      // Best result per hero and mode
-      text('Best results', 12, y, 10, '#ffe0a0', 'left'); y += 14;
-      HEROES.forEach((h, i) => { const b = c.best[h.id] || {}, yy = y + i * 17;
-        text(FIG[h.id].name, 12, yy + 6, 9, '#e0d4c0', 'left', true, false);
-        MODE_LIST.forEach((m, k) => { const v = b[m]; text(v === undefined ? '-' : v >= 99 ? (v > 99 ? `Won, Oath ${v - 99}` : 'Won') : `Map ${v + 1}`, 150 + k * 70, yy + 6, 9, v >= 99 ? '#ffd060' : v === undefined ? '#5a5060' : '#c8b498', 'center', true, false); }); });
-      MODE_LIST.forEach((m, k) => text(MODE_NAME[m], 150 + k * 70, y - 8, 8, '#a89880', 'center', true, false));
-      y += HEROES.length * 17 + 10;
-      const feats = c.feats || [];
-      text(`Feats ${feats.length} of ${FEATS.length}`, 12, y, 10, '#ffe0a0', 'left'); y += 14;
-      FEATS.forEach((f, i) => { const x = 12 + (i % 2) * 172, yy = y + Math.floor(i / 2) * 16, got = feats.includes(f.id);
-        rect(x, yy + 1, 8, 8, got ? '#8ae8ff' : '#2a2230'); text(f.name, x + 14, yy + 6, 8, got ? '#d0f4ff' : '#7a7080', 'left', true, false);
-        reg(x, yy - 4, 168, 16, null, `${f.name}. Each feat is a Codex point.`); });
+      const p = loadProfile(), c = codexOf(p), locked = lockedItems(p), pts = codexPoints(p), tab = state.codexTab || 'items';
+      dtext('Codex', W / 2, 18, 18, '#ffcf70');
+      CODEX_TABS.forEach(([id, name], i) => button(8 + i * 87, 32, 83, 22, name, () => { state.codexTab = id; sfx.click(); }, { key: String(i + 1), size: 9, col: tab === id ? '#7a4a2a' : '#2a2230' }));
+      if (tab === 'items') {
+        const nextId = CODEX_LOCKED.find(id => locked.includes(id));
+        para(nextId ? `${pts} Codex point${pts === 1 ? '' : 's'}. Next Codex unlock: ${ITEM[nextId].name}. Achievements unlock the other locked items.` : `${pts} Codex points. Achievements unlock the rest.`, W / 2, 64, 330, 8, '#e0d0b8', 11, 'center');
+        text(`Items found ${c.items.length} of ${ENGINE_ITEM_IDS.length}`, 12, 84, 10, '#ffe0a0', 'left');
+        ENGINE_ITEM_IDS.forEach((id, i) => { const x = 12 + (i % 9) * 38, y = 92 + Math.floor(i / 9) * 38, d = ITEM[id];
+          const found = c.items.includes(id), isLocked = locked.includes(id), a = ACH.find(q => q.item === id);
+          rect(x, y, 34, 34, '#0a060c'); rect(x + 2, y + 2, 30, 30, found ? '#22181e' : '#120c14'); rect(x + 2, y + 2, 30, 2, isLocked ? '#3a2a40' : RAR_COL[d.rar]);
+          if (isLocked) { text('?', x + 17, y + 18, 14, '#5a4a5a'); reg(x, y, 34, 34, null, a ? `Locked (${RAR[d.rar]}). Achievement ${a.name}: ${a.desc}.` : `Locked. It unlocks at ${CODEX_LOCKED.indexOf(id) + 1} Codex points.`); }
+          else { ctx.save(); if (!found) ctx.globalAlpha = 0.25; drawItemIcon({ id }, x + 5, y + 5); ctx.restore();
+            reg(x, y, 34, 34, null, found ? `${d.name} (${RAR[d.rar]}): ${d.desc()}` : `${d.name} (${RAR[d.rar]}): not found yet. ${d.desc()}`); } });
+        let y = 92 + Math.ceil(ENGINE_ITEM_IDS.length / 9) * 38 + 12;
+        text(`Builds discovered ${c.families.length} of ${FAMILIES.length}`, 12, y, 10, '#ffe0a0', 'left'); y += 14;
+        FAMILIES.forEach((f, i) => { const x = 12 + (i % 2) * 172, yy = y + Math.floor(i / 2) * 18, got = c.families.includes(f.id);
+          text(got ? f.name : '? ? ?', x + 14, yy + 6, 9, got ? '#c8f0c0' : '#6a6070', 'left', true, false); rect(x, yy + 1, 8, 8, got ? '#5ac85a' : '#2a2230');
+          reg(x, yy - 4, 168, 18, null, got ? `${f.name}. Key items: ${f.items.map(id => ITEM[id].name).join(', ')}${f.deck ? `. Deck: ${f.deck.text}` : ''}` : 'Put this build together in a run to reveal it. Each new build is a Codex point.'); });
+      } else if (tab === 'charms') {
+        const open = CHARM_IDS.filter(id => charmUnlocked(p, id)).length;
+        text(`Charms ${open} of ${CHARM_IDS.length}. Pick one before a run.`, 12, 68, 10, '#ffe0a0', 'left');
+        CHARM_IDS.forEach((id, i) => { const C = CHARM[id], y = 78 + i * 26, got = charmUnlocked(p, id);
+          rect(12, y, 22, 22, '#0a060c'); rect(13, y + 1, 20, 20, got ? '#22181e' : '#120c14');
+          if (got) drawMask(C.sh, 15, y + 3, 2, C.c[0], C.c[1]); else text('?', 23, y + 12, 10, '#5a4a5a');
+          text(C.name, 40, y + 6, 9, got ? RAR_COL[C.rar] : '#6a6070', 'left', true, false); text(RAR[C.rar], 344, y + 6, 7, RAR_COL[C.rar], 'right', true, false);
+          text(got ? C.desc() : `To unlock: ${C.how}`, 40, y + 17, 7, got ? '#e0d4c0' : '#9a8a90', 'left', false, false);
+          reg(12, y, 336, 24, null, `${C.name} (${RAR[C.rar]}): ${C.desc()}. ${got ? 'Unlocked' : `To unlock: ${C.how}`}.`); });
+      } else if (tab === 'ach') {
+        const got = c.ach || [], feats = c.feats || [];
+        text(`Achievements ${got.length + feats.length} of ${ACH.length + FEATS.length}`, 12, 68, 10, '#ffe0a0', 'left');
+        const rows = FEATS.map(f => ({ name: f.name, desc: 'Gives a Codex point', done: feats.includes(f.id), tip: `${f.name}. Each feat is a Codex point.` }))
+          .concat(ACH.map(a => ({ name: a.name, desc: a.desc, done: got.includes(a.id), tip: `${a.name}: ${a.desc}. Unlocks ${ITEM[a.item].name} (${RAR[ITEM[a.item].rar]}).`, item: a.item })));
+        rows.forEach((r, i) => { const y = 78 + i * 14;
+          rect(12, y + 1, 8, 8, r.done ? '#8ae8ff' : '#2a2230');
+          text(r.item ? r.name : r.name.slice(0, 34), 26, y + 5, 8, r.done ? '#d0f4ff' : '#c8b8a8', 'left', true, false);
+          if (r.item) { text(r.desc.length > 44 ? r.desc.slice(0, 43) + '…' : r.desc, 108, y + 5, 7, '#9a8a90', 'left', false, false); text(ITEM[r.item].name, 348, y + 5, 7, r.done ? RAR_COL[ITEM[r.item].rar] : '#5a5060', 'right', false, false); }
+          reg(12, y - 2, 336, 14, null, r.tip); });
+      } else {
+        let y = 70;
+        text('Best results', 12, y, 10, '#ffe0a0', 'left'); y += 22;
+        MODE_LIST.forEach((m, k) => text(MODE_NAME[m], 150 + k * 70, y - 8, 8, '#a89880', 'center', true, false));
+        HEROES.forEach((h, i) => { const b = c.best[h.id] || {}, yy = y + i * 17;
+          text(FIG[h.id].name, 12, yy + 6, 9, '#e0d4c0', 'left', true, false);
+          MODE_LIST.forEach((m, k) => { const v = b[m]; text(v === undefined ? '-' : v >= 99 ? (v > 99 ? `Won, Oath ${v - 99}` : 'Won') : `Map ${v + 1}`, 150 + k * 70, yy + 6, 9, v >= 99 ? '#ffd060' : v === undefined ? '#5a5060' : '#c8b498', 'center', true, false); }); });
+        y += HEROES.length * 17 + 16;
+        const L = lifeOf(p);
+        text('Lifetime', 12, y, 10, '#ffe0a0', 'left'); y += 16;
+        [['Runs', L.runs], ['Wins', L.wins], ['Monsters slain', L.kills], ['Elites slain', L.elites], ['Bosses slain', L.bosses], ['Gold spent', `$${L.spent}`], ['Rites cast', L.rites], ['Deepest map', L.maxMap || '-']]
+          .forEach(([k, v], i) => { const x = 12 + (i % 2) * 172, yy = y + Math.floor(i / 2) * 16; text(k, x, yy, 9, '#c8b498', 'left', true, false); text(String(v), x + 160, yy, 9, '#fff', 'right', true, false); });
+      }
       button(70, 604, 220, 30, 'Back', () => { scene = 'title'; transition(); }, { key: 'Esc', size: 12, col: '#4a3038' });
     },
   },
@@ -1336,31 +1544,33 @@ const scenes = {
       MODE_LIST.forEach((m, i) => { if (pressed('Digit' + (i + 1))) pickMode(m); });
       if (pressed('KeyQ')) state.oathSel = Math.max(0, (state.oathSel || 0) - 1);
       if (pressed('KeyE')) state.oathSel = Math.min(oathAvailable(loadProfile(), HEROES[state.sel].id, state.modeSel || 'normal'), (state.oathSel || 0) + 1);
+      if (pressed('KeyZ')) cycleCharm(-1); if (pressed('KeyC')) cycleCharm(1);
       if (pressed('Enter') || pressed('Space')) { sfx.level(); startRun(state.sel); }
     },
     draw() {
       backdrop(state.t, 0.55);
-      dtext('Choose your hero', W / 2, 20, 18, '#ffcf70');
+      dtext('Choose your hero', W / 2, 18, 18, '#ffcf70');
       const prof = loadProfile();
       HEROES.forEach((h, i) => {
-        const x = 8, y = 36 + i * 96, w = 344, hh = 92, sel = state.sel === i, open = heroUnlocked(prof, i);
+        const x = 8, y = 32 + i * 86, w = 344, hh = 82, sel = state.sel === i, open = heroUnlocked(prof, i);
         if (!open) {
           panel(x, y, w, hh, sel ? 'rgba(40,30,30,0.95)' : 'rgba(14,10,18,0.9)', sel ? '#a07040' : '#3a2a2a');
           ctx.save(); ctx.beginPath(); ctx.rect(x + 3, y + 3, 96, hh - 6); ctx.clip(); drawCast(h.id, 'front', 0, x + 51, y + hh - 8, { alpha: 0.18, k: 3 }); ctx.restore();
-          dtext('Locked', x + 108, y + 26, 13, '#8a7a6a', 'left'); para(lockText(prof, i), x + 108, y + 46, w - 116, 9, '#c8b498', 12, 'left');
+          dtext('Locked', x + 108, y + 22, 13, '#8a7a6a', 'left'); para(lockText(prof, i), x + 108, y + 40, w - 116, 9, '#c8b498', 12, 'left');
           reg(x, y, w, hh, () => { state.sel = i; sfx.click(); }, lockText(prof, i));
           return;
         }
         panel(x, y, w, hh, sel ? 'rgba(54,30,24,0.95)' : 'rgba(18,13,22,0.9)', sel ? '#e0a040' : '#4a3630');
         ctx.save(); ctx.beginPath(); ctx.rect(x + 3, y + 3, 96, hh - 6); ctx.clip(); drawCast(h.id, 'front', sel ? Math.floor(state.t * 2.5) % 2 : 0, x + 51, y + hh - 8, { k: 3 }); ctx.restore();
         const tx = x + 108;
-        dtext(FIG[h.id].name, tx, y + 14, 13, '#ffe0a0', 'left'); text(h.title, x + w - 10, y + 14, 9, '#c8b498', 'right', true, false);
-        text(`HP ${tune[h.id + '_hp']}`, tx, y + 31, 10, '#ff7a6a', 'left'); text(`Discards ${tune.discardsPerFight + tune[h.id + '_disc']} a fight`, tx + 60, y + 31, 10, '#8ac8ff', 'left');
-        text(Object.entries(h.bonus).map(([hand, key]) => `${HAND_NAME[hand]} +${tune[key]}`).join(', ') + ' Mult', tx, y + 46, 9, '#ffb070', 'left', true, false);
-        text(h.ability, tx, y + 62, 10, '#e0c0ff', 'left');
-        para(h.desc(), tx, y + 77, w - 116, 9, '#e0d4c0', 11);
+        dtext(FIG[h.id].name, tx, y + 12, 13, '#ffe0a0', 'left'); text(h.title, x + w - 10, y + 12, 9, '#c8b498', 'right', true, false);
+        text(`HP ${tune[h.id + '_hp']}`, tx, y + 27, 10, '#ff7a6a', 'left'); text(`Discards ${tune.discardsPerFight + tune[h.id + '_disc']} a fight`, tx + 60, y + 27, 10, '#8ac8ff', 'left');
+        text(Object.entries(h.bonus).map(([hand, key]) => `${HAND_NAME[hand]} +${tune[key]}`).join(', ') + ' Mult', tx, y + 40, 9, '#ffb070', 'left', true, false);
+        text(h.ability, tx, y + 54, 10, '#e0c0ff', 'left');
+        para(h.desc(), tx, y + 67, w - 116, 9, '#e0d4c0', 10);
         reg(x, y, w, hh, () => { if (state.sel === i) { sfx.level(); startRun(i); } else { state.sel = i; sfx.click(); } });
       });
+      drawCharmPicker(prof);
       MODE_LIST.forEach((m, i) => { const open = modeUnlocked(prof, m), on = state.modeSel === m;
         button(8 + i * 116, 512, 112, 30, open ? MODE_NAME[m] : `${MODE_NAME[m]} (locked)`, () => pickMode(m),
           { key: String(i + 1), size: 11, col: on ? MODE_COL[m] : '#2a2230', disabled: !open,
@@ -1597,9 +1807,10 @@ function drawFight() {
   const can = F.phase === 'choose' && !busy();
   button(6, 460, 92, 36, `Discard ${F.disc}`, doDiscard, { key: 'D', disabled: !can || !F.disc || !F.sel.length, col: '#3a3f66', size: 12, tip: `Throw away the raised cards and draw new ones. ${F.disc} left this fight; the monster does not act.` });
   const greedyBad = hasRule('greedy') && !(has('nullstone') && F.throws === 0) && F.sel.length && F.sel.length !== 5;
-  for (let k = 0; k < tune.riteSlots && k < 2; k++) { const id = state.rites[k], x = 102 + k * 48;
-    if (id) { button(x, 460, 44, 36, RITE[id].name, () => castRite(k), { key: k ? 'W' : 'Q', disabled: !can, col: '#2a2236', size: 8, tip: riteTip(id) }); rect(x + 4, 462, 36, 2, RITE[id].col); }
-    else { rect(x, 460, 44, 36, 'rgba(20,14,24,0.7)'); text('Rite', x + 22, 478, 8, '#4a4050'); reg(x, 460, 44, 36, null, 'An empty Rite slot. The shop sells Rites.'); } }
+  const nR = run ? Math.min(3, engineRiteSlots(tune, run)) : tune.riteSlots, rw = nR > 2 ? 30 : 44, rs = nR > 2 ? 32 : 48;
+  for (let k = 0; k < nR; k++) { const id = state.rites[k], x = 102 + k * rs;
+    if (id) { button(x, 460, rw, 36, nR > 2 ? RITE[id].name.slice(0, 5) : RITE[id].name, () => castRite(k), { key: ['Q', 'W', 'E'][k], disabled: !can, col: '#2a2236', size: nR > 2 ? 7 : 8, tip: riteTip(id) }); rect(x + 4, 462, rw - 8, 2, RITE[id].col); }
+    else { rect(x, 460, rw, 36, 'rgba(20,14,24,0.7)'); text('Rite', x + rw / 2, 478, 8, '#4a4050'); reg(x, 460, rw, 36, null, 'An empty Rite slot. The shop sells Rites.'); } }
   button(198, 460, 156, 36, greedyBad ? 'Greedy: throw 5' : 'Throw', doThrow, { key: 'Space', disabled: !can || !F.sel.length || greedyBad, col: '#c4562a', size: 14, tip: 'Throw the raised cards at the monster. Its countdown ticks after every throw.' });
   // hand row
   const n = F.slots.length;
@@ -1717,8 +1928,8 @@ function drawRoom() {
     const P = S.pack;
     const RO = S.rite;
     if (RO) button(184, 430, 164, 40, RO.sold ? 'Rite: bought' : `${RITE[RO.id].name} Rite  $${RO.cost}`, RO.sold ? null : buyRite,
-      { key: 'I', col: RO.sold ? '#2a2430' : '#2a4a5a', size: 11, disabled: RO.sold || state.gold < RO.cost || state.rites.length >= tune.riteSlots,
-        tip: `${riteTip(RO.id)} One use, cast in a fight. You hold ${state.rites.length} of ${tune.riteSlots}.` });
+      { key: 'I', col: RO.sold ? '#2a2430' : '#2a4a5a', size: 11, disabled: RO.sold || state.gold < RO.cost || state.rites.length >= engineRiteSlots(tune, run),
+        tip: `${riteTip(RO.id)} One use, cast in a fight. You hold ${state.rites.length} of ${engineRiteSlots(tune, run)}.` });
     button(12, 430, RO ? 164 : 336, 40, P.sold ? 'Pack: opened' : `Card Pack  $${P.cost}`, P.sold ? null : buyPack,
       { key: 'P', col: P.sold ? '#2a2430' : '#5a2a6a', size: 13, disabled: P.sold || state.gold < P.cost,
         tip: `Open ${tune.packSize} cards and keep one. Common ${100 - tune.packRareChance - tune.packUncommonChance}%, Uncommon ${tune.packUncommonChance}%, Rare ${tune.packRareChance}%. Rare packs always hold upgraded cards and can hold Resonant ones.` });

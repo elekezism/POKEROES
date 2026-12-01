@@ -95,8 +95,8 @@ export const MAPS: MapData[] = [
 /** The rules each boss always carries. */
 export const BOSS_RULES: Record<string, RuleId[]> = { warden: ['armor', 'fog'], matron: ['noRepeat', 'leech'], drowned: ['leech', 'fog', 'clumsy'], colossus: ['greedy', 'armor', 'thorns'], wyrm: ['chaos', 'spite'] };
 
-/** An item's rarity: 0 Common, 1 Uncommon, 2 Rare. */
-export type Rarity = 0 | 1 | 2;
+/** An item's or charm's rarity: 0 Common, 1 Uncommon, 2 Rare, 3 Legendary (round 26). */
+export type Rarity = 0 | 1 | 2 | 3;
 
 /** Every item id with its rarity. Effects are applied in the engine by id. */
 export const ITEM_RARITY: Record<string, Rarity> = {
@@ -105,7 +105,53 @@ export const ITEM_RARITY: Record<string, Rarity> = {
   hourglass: 1, lastbreath: 1, glasseye: 1, hunter: 1, grudge: 1, die: 0, pocket: 1, bighands: 2, thornmail: 0,
   nullstone: 2,
   royalseal: 1, lowtide: 1, spikedpurse: 1, glassladder: 1, crownedace: 1, gildedladder: 1, bonesaw: 1, ritecandle: 1,
+  // Round 26: thirty items, each unlocked by its achievement (ACH_ITEMS).
+  flint: 0, journeyman: 0, pickpocket: 0, bulwark: 0, waxseal: 0, leftovers: 0, tally: 0, bonedice: 0, fourwinds: 0,
+  ember: 1, silvertide: 1, wardrum: 1, pairfang: 1, gravedigger: 1, quill: 1, understudy: 1, overflow: 1, vanguard: 1, clover: 1,
+  mimic: 2, prism: 2, headsman: 2, bloodpact: 2, rulekey: 2, trophy: 2, midas: 2,
+  martyr: 3, bell: 3, worldeater: 3, brokencrown: 3,
 };
+
+/**
+ * The achievement that unlocks each round 26 item (design: docs/designs/charms-legendaries-achievements.md).
+ * Achievement tests live in the view; an item stays out of shops until its achievement is earned.
+ */
+export const ACH_ITEMS: Record<string, string> = {
+  spark: 'flint', middle: 'journeyman', saver: 'pickpocket', close: 'bulwark', fullhouse: 'waxseal', steady: 'leftovers',
+  long: 'tally', roller: 'bonedice', mixed: 'fourwinds', sharp: 'ember', tidecaller: 'silvertide', jit: 'wardrum',
+  bloodletter: 'pairfang', thin: 'gravedigger', studied: 'quill', quad: 'understudy', overkill: 'overflow', planner: 'vanguard',
+  lucky: 'clover', collector: 'mimic', ringmaster: 'prism', cleancut: 'headsman', berserker: 'bloodpact', rulebender: 'rulekey',
+  hattrick: 'trophy', golden: 'midas', unbroken: 'martyr', thunder: 'bell', devourer: 'worldeater', hellwalker: 'brokencrown',
+};
+
+/** Every item a player can have locked: the Codex ten and the thirty achievement items. */
+export const LOCKABLE_ITEMS: string[] = CODEX_LOCKED.concat(Object.values(ACH_ITEMS));
+
+/**
+ * Items that act in the left-to-right item pass of a throw, so Mimic and the Echo Stone can repeat
+ * them (round 26). Card-loop and passive items are not here.
+ */
+export const COPYABLE: string[] = ['whetstone', 'fangs', 'twin', 'trinity', 'ladder', 'tide', 'hoard', 'lastbreath', 'glasseye',
+  'hunter', 'grudge', 'die', 'royalseal', 'spikedpurse', 'glassladder', 'gildedladder', 'bonesaw', 'ritecandle',
+  'flint', 'waxseal', 'leftovers', 'tally', 'bonedice', 'fourwinds', 'silvertide', 'wardrum', 'quill', 'vanguard',
+  'headsman', 'bloodpact', 'martyr', 'worldeater', 'brokencrown'];
+
+/** Rules Broken Crown counts: the ones that weaken a throw. */
+export const CROWN_RULES: RuleId[] = ['deadSuit', 'faceless', 'weary', 'armor', 'noRepeat', 'clumsy', 'fog', 'cramped'];
+
+/**
+ * Charms (round 26): one is picked before a run and lasts all of it. It takes no item slot.
+ * Unlock conditions live in the view, read from the profile's lifetime counts.
+ */
+export const CHARM_RARITY: Record<string, Rarity> = {
+  thickhide: 0, sparecoin: 0, haggler: 0, luckythread: 0, bandolier: 0, lens: 0, tithe: 0,
+  secondwind: 1, gambit: 1, banner: 1, forge: 1, patient: 1, ash: 1,
+  pockets: 2, bigfan: 2, lodestone: 2, luckycoin: 2,
+  phoenix: 3, crownrules: 3, echostone: 3,
+};
+
+/** Every charm id, in list order. */
+export const CHARM_IDS: string[] = Object.keys(CHARM_RARITY);
 
 /** Every item id, in catalogue order. */
 export const ITEM_IDS: string[] = Object.keys(ITEM_RARITY);
