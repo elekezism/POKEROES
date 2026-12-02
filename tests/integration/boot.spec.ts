@@ -31,7 +31,7 @@ test('a scripted throw damages the first monster, and the same seed repeats it e
     return page.evaluate(() => {
       const g = window.game!;
       const s = () => g.state as { mode: string; fight: { mon: { hp: number }; slots: ({ r: number } | null)[] } };
-      for (const k of ['Enter', 'Enter', 'Enter']) { g.press(k); g.step(); }
+      for (const k of ['Enter', 'Enter', 'Enter', 'Enter']) { g.press(k); g.step(); } // title, hero, charm pick, first room
       g.step(5); // the room's entry effect plays before the fight shows
       const hpBefore = s().fight.mon.hp;
       const hand = s().fight.slots.map(c => (c ? c.r : 0));
@@ -51,7 +51,7 @@ test('a run in a fight survives a page reload and continues where it was', async
   await open(page, 'manual=1&seed=7');
   const before = await page.evaluate(() => {
     const g = window.game!;
-    for (const k of ['Enter', 'Enter', 'Enter']) { g.press(k); g.step(); }
+    for (const k of ['Enter', 'Enter', 'Enter', 'Enter']) { g.press(k); g.step(); } // title, hero, charm pick, first room
     g.step(5);
     const s = g.state as { mode: string; hp: number; fight: { mon: { hp: number }; slots: ({ r: number } | null)[] } };
     return { mode: s.mode, hp: s.hp, mon: s.fight.mon.hp, hand: s.fight.slots.map(c => (c ? c.r : 0)) };
@@ -73,7 +73,7 @@ test('the same seed repeats a scripted throw exactly', async ({ page }) => {
     await open(page, 'manual=1&seed=7');
     return page.evaluate(() => {
       const g = window.game!;
-      for (const k of ['Enter', 'Enter', 'Enter']) { g.press(k); g.step(); }
+      for (const k of ['Enter', 'Enter', 'Enter', 'Enter']) { g.press(k); g.step(); } // title, hero, charm pick, first room
       g.step(5);
       for (const k of ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Space']) { g.press(k); g.step(); }
       g.step(300);

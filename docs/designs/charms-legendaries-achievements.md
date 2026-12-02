@@ -16,7 +16,7 @@ A charm is a buff to the hero that lasts the whole run. It does not use an item 
 be sold. Players unlock charms by playing: lifetime counts of runs, kills, bosses and wins.
 Charms can be seen and checked in the Codex.
 
-**Decided:** the player picks 1 unlocked charm on the hero select screen, before the run (or none).
+**Decided:** a run (not a Daily) opens on a pick of 1 from up to 3 random unlocked charms, weighted by rarity (round 27; round 26 had a picker on the hero select screen).
 A Daily Run has no charm, so everyone plays the same run. The leaderboard replays a run with its
 charm, and refuses a charm it does not know, or a Daily Run that has a charm.
 
@@ -122,14 +122,14 @@ The scorer (`scoreThrow` in `src/game/engine.ts`) works in this order:
 So the order of items already changes the damage: +Mult items should sit left of xMult items,
 and Vanguard wants many items to its left. What is missing is a way to move them.
 
-- **Engine:** a new action `{ t: 'moveItem', from, to }`. It is legal on the map, in the shop, and
-  in a fight between throws. It is free and is written to the run log, so the online leaderboard
-  replays it. The `items` array is the order.
-- **View:** to move an item, drag it to a new slot, by touch or with the mouse; a short tap still
-  sells it in a shop. During a fight the throw preview shows the new damage at once. Until the
-  player has moved items 3 times, a hint under the items says "Drag items: they score left to
-  right". The tooltips here can't be tapped, so the planned ◀ ▶ buttons were not built: moving is
-  drag only, and has no keyboard control yet.
+- **Engine:** a new action `{ t: 'moveItem', from, to }`. Since round 27 it swaps the two items. It
+  is legal on the map, in the shop, and in a fight between throws. It is free and is written to the
+  run log, so the online leaderboard replays it. The `items` array is the order.
+- **View (round 27):** tap an item to pick it up, then tap another item to swap the two; tapping the
+  picked item again puts it down. Dragging was removed. In a shop the picked item shows a
+  "Sell <item> for $N" button. During a fight the throw preview shows the new damage at once. Until
+  the player has moved items 3 times, a hint under the items says "Tap two items to swap: they
+  score left to right". There is no keyboard control yet.
 - **What can be copied** (by Mimic and Echo Stone): only items that act in the left-to-right pass.
 
   | Can be copied | Cannot be copied (card-loop or passive) |

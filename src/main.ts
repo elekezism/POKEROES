@@ -93,24 +93,15 @@ const mouse = { x: -99, y: -99 }, clicks = [];
 function toLogical(e) { const b = canvas.getBoundingClientRect(); return { x: (e.clientX - b.left) * W / b.width, y: (e.clientY - b.top) * H / b.height }; }
 // Touch: a tap acts on release; holding 0.4 s shows the tooltip instead (no hover on phones).
 let pointerKind = 'mouse', pressing = false, pressAt = 0, pressPos = null;
-// Dragging an item (round 26): itemDragStart (set by the game) says which item slot a press is on.
-let drag = null, itemDragStart = null, itemDragEnd = null;
 canvas.addEventListener('pointerdown', e => {
   startAudio(); const p = toLogical(e); mouse.x = p.x; mouse.y = p.y; pointerKind = e.pointerType || 'mouse';
-  const from = itemDragStart ? itemDragStart(p) : -1;
-  if (from >= 0) drag = { from, x0: p.x, y0: p.y, moved: false, at: clock.now() };
-  if (pointerKind === 'mouse') { if (!drag) clicks.push(p); } else { pressing = true; pressAt = clock.now(); pressPos = p; }
+  if (pointerKind === 'mouse') clicks.push(p); else { pressing = true; pressAt = clock.now(); pressPos = p; }
 });
-canvas.addEventListener('pointerup', e => {
-  const p = toLogical(e);
-  if (drag) { const d = drag; drag = null; pressing = false;
-    if (d.moved) { if (itemDragEnd) itemDragEnd(d.from, p); } else if (pointerKind === 'mouse' || clock.now() - d.at < 0.4) clicks.push({ x: d.x0, y: d.y0 });
-    return; }
+canvas.addEventListener('pointerup', () => {
   if (pressing) { pressing = false; if (clock.now() - pressAt < 0.4) clicks.push(pressPos); }
 });
-canvas.addEventListener('pointercancel', () => { pressing = false; drag = null; });
-canvas.addEventListener('pointermove', e => { const p = toLogical(e); mouse.x = p.x; mouse.y = p.y;
-  if (drag && !drag.moved && Math.hypot(p.x - drag.x0, p.y - drag.y0) > 6) { drag.moved = true; pressing = false; } });
+canvas.addEventListener('pointercancel', () => { pressing = false; });
+canvas.addEventListener('pointermove', e => { const p = toLogical(e); mouse.x = p.x; mouse.y = p.y; });
 addEventListener('blur', () => down.clear());
 
 // ---- Audio: Web Audio, started on first input, mute on M ----------------------------------
@@ -761,32 +752,27 @@ function nextRunSeed() {
   if (params.get('seed')) return seedFrom(0) >>> 0;
   const p = loadProfile(); const s = hashSeed(p.base, p.runCounter++); saveProfile(p); return s;
 }
-// ---- The charm picker (round 26): None, or any unlocked charm, chosen on the hero screen.
-function charmChoices(p) { return [null].concat(CHARM_IDS.filter(id => charmUnlocked(p, id))); }
-function cycleCharm(d) {
-  const p = loadProfile(), opts = charmChoices(p);
-  if (state.charmSel === undefined) state.charmSel = p.lastCharm && charmUnlocked(p, p.lastCharm) ? p.lastCharm : null;
-  const i = Math.max(0, opts.indexOf(state.charmSel));
-  state.charmSel = opts[(i + d + opts.length) % opts.length]; sfx.click();
+// ---- The charm offer (round 27): a run starts with a pick of 1 from 3 random unlocked charms.
+/** Up to tune.charmOffer different unlocked charms, drawn from the run seed and weighted by rarity (commons most often). */
+function charmOffer(p, seed) {
+  const pool = CHARM_IDS.filter(id => charmUnlocked(p, id)), out = [];
+  let k = 0; const rnd = () => hashSeed(seed, 0xc4a3 + k++) / 4294967296;
+  while (out.length < tune.charmOffer && pool.length) {
+    const w = pool.map(id => Math.max(0, tune['charmW' + CHARM[id].rar] ?? 1)), tot = w.reduce((x, y) => x + y, 0);
+    let r = rnd() * (tot || pool.length), i = 0;
+    if (tot > 0) { while (i < pool.length - 1 && (r -= w[i]) >= 0) i++; } else i = Math.floor(r);
+    out.push(pool.splice(i, 1)[0]);
+  }
+  return out;
 }
-function drawCharmPicker(p) {
-  if (state.charmSel === undefined) state.charmSel = p.lastCharm && charmUnlocked(p, p.lastCharm) ? p.lastCharm : null;
-  const opts = charmChoices(p), y = 464;
+function drawCharmNote(p) {
+  const y = 464, n = CHARM_IDS.filter(id => charmUnlocked(p, id)).length;
   panel(8, y, 344, 44, 'rgba(18,13,22,0.9)', '#4a3630');
   if (state.daily === todayKey()) { text('Daily run: no charm, so everyone plays the same run', W / 2, y + 22, 9, '#8ae8ff', 'center', true, false); return; }
-  button(12, y + 6, 26, 32, '<', () => cycleCharm(-1), { key: 'Z', size: 11, col: '#3a2a34', disabled: opts.length < 2 });
-  button(322, y + 6, 26, 32, '>', () => cycleCharm(1), { key: 'C', size: 11, col: '#3a2a34', disabled: opts.length < 2 });
-  const id = state.charmSel, C = id && CHARM[id];
-  if (!C) {
-    text('Charm: none', 50, y + 14, 10, '#c8b498', 'left', true, false);
-    para(opts.length > 1 ? `${opts.length - 1} unlocked. Tap the arrows to pick one; it lasts the whole run.` : 'Play to unlock charms: buffs you pick before a run. See the Codex.', 50, y + 29, 262, 8, '#9a8a90', 10, 'left');
-    reg(44, y, 272, 44, () => cycleCharm(1), 'Charms are buffs you pick before a run. Unlock more by playing; the Codex lists them.');
-    return;
-  }
-  rect(46, y + 8, 28, 28, '#0a060c'); rect(47, y + 9, 26, 26, '#22181e'); drawMask(C.sh, 52, y + 14, 2, C.c[0], C.c[1]);
-  text(C.name, 80, y + 13, 10, RAR_COL[C.rar], 'left', true, false); text(RAR[C.rar], 316, y + 13, 7, RAR_COL[C.rar], 'right', true, false);
-  para(C.desc(), 80, y + 27, 234, 8, '#e0d4c0', 10, 'left');
-  reg(44, y, 272, 44, () => cycleCharm(1), `Charm: ${C.name} (${RAR[C.rar]}). ${C.desc()}`);
+  drawMask('pendant', 18, y + 12, 2, '#c8901a', '#ffd050');
+  text(n ? 'Charm: pick 1 of 3 when the run starts' : 'Charms: none unlocked yet', 50, y + 14, 10, '#ffe0a0', 'left', true, false);
+  para(n ? `${n} of ${CHARM_IDS.length} unlocked. Rarer charms are offered less often; the Codex lists them all.` : 'Play to unlock charms: buffs offered at the start of a run. See the Codex.', 50, y + 29, 290, 8, '#9a8a90', 10, 'left');
+  reg(8, y, 344, 44, null, 'Each run starts with a choice of 3 random charms from the ones you have unlocked. The one you pick lasts the whole run.');
 }
 function pickMode(m) { const p = loadProfile(); if (!modeUnlocked(p, m)) { state.msg = { s: modeLockText(m), t: 2 }; sfx.click(); return; } state.modeSel = m; sfx.click(); }
 function startRun(hi) {
@@ -800,17 +786,24 @@ function startRun(hi) {
   const oath = daily ? 0 : Math.max(0, Math.min(state.oathSel || 0, oathAvailable(p, h.id, mode)));
   // Every Daily starts with no locked items, so everyone plays the same run (round 25).
   const seed = daily ? hashSeed(todayKey(), 0xda1) >>> 0 : nextRunSeed(), locked = daily ? [] : lockedItems(p);
-  // A charm (round 26) is picked on the hero screen; a Daily Run has none, so everyone plays the same run.
-  const charm = !daily && state.charmSel && charmUnlocked(p, state.charmSel) ? state.charmSel : undefined;
-  p.lastCharm = state.charmSel || null; saveProfile(p);
-  run = engineNewRun(tune, seed, h.id, daily ? 'normal' : mode, locked, oath, charm);
+  const go = { h, seed, mode: daily ? 'normal' : mode, locked, oath, daily };
+  // A Daily Run has no charm, so everyone plays the same run. Otherwise the run opens on a pick of 3 (round 27).
+  const offer = daily ? [] : charmOffer(p, seed);
+  if (!offer.length) { beginRun(go, undefined); return; }
+  state.charmPick = { go, offer, sel: 0, t: 0 }; scene = 'charm'; transition();
+}
+function beginRun(go, charm) {
+  const { h, seed, mode, locked, oath, daily } = go;
+  state.charmPick = null;
+  run = engineNewRun(tune, seed, h.id, mode, locked, oath, charm);
   // The run's start and every move are kept so a finished run can be replayed by the online leaderboard.
   runOrigin = { seed, hero: h.id, mode: run.mode, locked: locked.slice(), oath, ...(daily ? { daily: todayKey() } : {}), ...(charm ? { charm } : {}) }; runLog = [];
-  state.mode = 'map'; state.fight = null; state.tut = true;
+  state.mode = 'map'; state.fight = null; state.tut = true; state.itemSel = null;
   sync();
   banner(MAPS[0].name, (daily ? 'Daily run · ' : '') + (run.mode !== 'normal' ? MODE_NAME[run.mode] + ' · ' : '') + (run.oath ? `Oath ${run.oath} · ` : '') + 'Map 1 of ' + tune.mapCount + ': choose a room');
   scene = 'play'; transition(); saveRun();
 }
+function pickCharm(i) { const P = state.charmPick; if (!P || !P.offer[i]) return; sfx.level(); beginRun(P.go, P.offer[i]); }
 const CARDS_V = {};
 function vcard(c) {
   let v = CARDS_V[c.id];
@@ -1177,7 +1170,6 @@ function bar(x, y, w, h, frac, fg, ghost = 0) {
 }
 function pill(x, y, w, h, col, s, ink = '#fff', size = 12) { ctx.beginPath(); ctx.roundRect(x, y, w, h, 4); ctx.fillStyle = col; ctx.fill(); text(s, x + w / 2, y + h / 2 + 1, size, ink, 'center', false, true); }
 function drawTooltip() {
-  if (drag && drag.moved) return; // no tooltip while an item is dragged
   if (pointerKind !== 'mouse' && !(pressing && clock.now() - pressAt >= 0.4)) return;
   for (let i = ui.length - 1; i >= 0; i--) { const b = ui[i]; if (b.tip && hot(b.x, b.y, b.w, b.h)) {
     const lines = wrap(b.tip, 180, 9); const w = 196, h = lines.length * 12 + 10;
@@ -1254,25 +1246,30 @@ function itemSlotPos(i) {
 function drawItemIcon(it, x, y, s = 3) { const d = ITEM[it.id]; drawMask(d.sh, x, y, s, d.c[0], d.c[1], '#ffffff'); }
 /** The item slot under a point, or -1. */
 function itemSlotAt(pt) { for (let i = 0; i < state.items.length; i++) { const p = itemSlotPos(i); if (pt.x >= p.x && pt.x < p.x + p.z && pt.y >= p.y && pt.y < p.y + p.z) return i; } return -1; }
-/** The slot a dragged item lands in: the nearest one along the row. */
-function itemDropAt(pt) { let best = 0, bd = 1e9; for (let i = 0; i < state.items.length; i++) { const p = itemSlotPos(i), d = Math.abs(pt.x - (p.x + p.z / 2)); if (d < bd) { bd = d; best = i; } } return best; }
 const canMoveItems = () => scene === 'play' && run && !busy() && run.screen !== 'won' && run.screen !== 'lost' && state.items.length > 1 && !state.levelsOpen && (state.mode !== 'fight' || (state.fight && state.fight.phase === 'choose'));
-itemDragStart = pt => (canMoveItems() ? itemSlotAt(pt) : -1);
-itemDragEnd = (from, pt) => { if (!canMoveItems() || pt.y < PANEL_Y - 40) return; const to = itemDropAt(pt); if (to !== from) act({ t: 'moveItem', from, to }); };
+/** Moving items (round 27): tap an item to pick it up, then tap another slot to swap the two. Tapping it again puts it down. */
+function itemTap(i, sellable) {
+  const sel = state.itemSel;
+  if (sel === undefined || sel === null || sel >= state.items.length) { state.itemSel = i; sfx.click(); return; }
+  if (sel === i) { state.itemSel = null; sfx.click(); return; }
+  state.itemSel = null;
+  if (canMoveItems()) act({ t: 'moveItem', from: sel, to: i }); else { state.itemSel = i; sfx.click(); }
+}
 function drawItemSlots(sellable) {
-  const nSlots = run ? engineItemSlots(tune, run) : tune.itemSlots, dragging = drag && drag.moved && state.items[drag.from];
+  const nSlots = run ? engineItemSlots(tune, run) : tune.itemSlots, tappable = sellable || canMoveItems();
+  if (!tappable || (state.itemSel ?? -1) >= state.items.length) state.itemSel = null;
+  const sel = state.itemSel ?? -1;
   for (let i = 0; i < nSlots && i < 6; i++) {
     const p = itemSlotPos(i), it = state.items[i], z = p.z, k = z >= 34 ? 3 : 2, o = z >= 34 ? 5 : 6;
     const fl = state.itemFlash && state.itemFlash.slot === i && state.itemFlash.t > 0;
-    const target = dragging && i === itemDropAt(mouse) && i !== drag.from;
-    rect(p.x, p.y, z, z, target ? '#ffcf70' : '#0a060c'); rect(p.x + 2, p.y + 2, z - 4, z - 4, fl ? '#7a5a2a' : '#22181e');
+    const picked = sel === i, target = sel >= 0 && !picked && !!it && canMoveItems();
+    rect(p.x, p.y, z, z, picked ? '#ffcf70' : target ? '#7a6030' : '#0a060c'); rect(p.x + 2, p.y + 2, z - 4, z - 4, fl ? '#7a5a2a' : picked ? '#4a3420' : '#22181e');
     if (it) { const d = ITEM[it.id]; rect(p.x + 2, p.y + 2, z - 4, 2, RAR_COL[d.rar]);
-      ctx.save(); if (dragging && drag.from === i) ctx.globalAlpha = 0.3; drawItemIcon(it, p.x + o, p.y + o, k); ctx.restore();
-      const v = Math.floor(itemCost(d) * tune.sellPct / 100);
-      reg(p.x, p.y, z, z, sellable ? () => sellItem(i) : null, `${i + 1}. ${d.name} (${RAR[d.rar]}): ${d.desc()}${sellable ? `. Tap to sell for $${v}` : ''}. Drag to move: items score left to right`); }
+      drawItemIcon(it, p.x + o, p.y + o - (picked ? 2 : 0), k);
+      const how = !tappable ? '' : picked ? 'Tap another item to swap them, or tap this one again to put it down' : sel >= 0 && canMoveItems() ? `Tap to swap with ${ITEM[state.items[sel].id].name}` : sellable ? 'Tap to pick it up: then sell it, or tap another item to swap' : 'Tap to pick it up, then tap another item to swap';
+      reg(p.x, p.y, z, z, tappable ? () => itemTap(i, sellable) : null, `${i + 1}. ${d.name} (${RAR[d.rar]}): ${d.desc()}. Items score left to right.${how ? ' ' + how : ''}`); }
     else { rect(p.x + z / 2 - 3, p.y + z / 2 - 1, 6, 2, '#3a2a30'); }
   }
-  if (dragging) { ctx.save(); ctx.globalAlpha = 0.9; drawItemIcon(state.items[drag.from], mouse.x - 12, mouse.y - 12); ctx.restore(); }
 }
 /** The bottom panel every run screen shares: HP, gold, items, and the hand-levels button. */
 function drawStatusPanel(sellable, F) {
@@ -1285,9 +1282,12 @@ function drawStatusPanel(sellable, F) {
   button(16, PANEL_Y + 53, 72, 12, 'Hand levels', () => { state.levelsOpen = !state.levelsOpen; }, { size: 8, col: '#3a2e3a' });
   if (state.charm) { const C = CHARM[state.charm]; drawMask(C.sh, 94, PANEL_Y + 53, 1.5, C.c[0], C.c[1]); text(C.name, 108, PANEL_Y + 59, 8, RAR_COL[C.rar], 'left', true, false);
     reg(92, PANEL_Y + 51, 86, 15, null, `Charm: ${C.name} (${RAR[C.rar]}). ${C.desc()}`); }
-  const hint = sellable ? (state.items.length > 1 ? 'Tap to sell · drag to move' : 'Tap an item to sell it') : state.items.length > 1 && (loadProfile().life || {}).moves < 3 ? 'Drag items: they score left to right' : '';
-  if (hint) text(hint, 266, PANEL_Y + 52, 8, '#a89880', 'center', true, false);
   drawItemSlots(sellable);
+  const sel = state.itemSel ?? -1, si = sel >= 0 ? state.items[sel] : null;
+  if (si && sellable) { const d = ITEM[si.id], v = Math.floor(itemCost(d) * tune.sellPct / 100);
+    button(184, PANEL_Y + 47, 164, 17, `Sell ${d.name} for $${v}`, () => { state.itemSel = null; sellItem(sel); }, { size: 8, col: '#8a3a2a' }); return; }
+  const hint = si ? 'Tap another item to swap' : sellable ? (state.items.length > 1 ? 'Tap an item to sell or swap it' : 'Tap an item to sell it') : state.items.length > 1 && (loadProfile().life || {}).moves < 3 ? 'Tap two items to swap: they score left to right' : '';
+  if (hint) text(hint, 266, PANEL_Y + 54, 8, '#a89880', 'center', true, false);
 }
 
 // ---- Backdrop: the Pixelwright hall, framed so the gate and the monster sit centre-right ----
@@ -1503,7 +1503,7 @@ const scenes = {
           reg(x, yy - 4, 168, 18, null, got ? `${f.name}. Key items: ${f.items.map(id => ITEM[id].name).join(', ')}${f.deck ? `. Deck: ${f.deck.text}` : ''}` : 'Put this build together in a run to reveal it. Each new build is a Codex point.'); });
       } else if (tab === 'charms') {
         const open = CHARM_IDS.filter(id => charmUnlocked(p, id)).length;
-        text(`Charms ${open} of ${CHARM_IDS.length}. Pick one before a run.`, 12, 68, 10, '#ffe0a0', 'left');
+        text(`Charms ${open} of ${CHARM_IDS.length}. Each run offers 3 to pick from.`, 12, 68, 10, '#ffe0a0', 'left');
         CHARM_IDS.forEach((id, i) => { const C = CHARM[id], y = 78 + i * 26, got = charmUnlocked(p, id);
           rect(12, y, 22, 22, '#0a060c'); rect(13, y + 1, 20, 20, got ? '#22181e' : '#120c14');
           if (got) drawMask(C.sh, 15, y + 3, 2, C.c[0], C.c[1]); else text('?', 23, y + 12, 10, '#5a4a5a');
@@ -1536,6 +1536,39 @@ const scenes = {
       button(70, 604, 220, 30, 'Back', () => { scene = 'title'; transition(); }, { key: 'Esc', size: 12, col: '#4a3038' });
     },
   },
+  charm: {
+    update(dt) {
+      state.t += dt; const P = state.charmPick; if (!P) { scene = 'select'; return; }
+      P.t += dt; const n = P.offer.length;
+      if (pressed('ArrowDown') || pressed('ArrowRight')) { P.sel = (P.sel + 1) % n; sfx.click(); }
+      if (pressed('ArrowUp') || pressed('ArrowLeft')) { P.sel = (P.sel + n - 1) % n; sfx.click(); }
+      for (let i = 0; i < n; i++) if (pressed('Digit' + (i + 1))) pickCharm(i);
+      if (pressed('Enter') || pressed('Space')) pickCharm(P.sel);
+    },
+    draw() {
+      backdrop(state.t, 0.6);
+      const P = state.charmPick; if (!P) return;
+      dtext('Choose a charm', W / 2, 40, 18, '#ffcf70');
+      text(`${FIG[P.go.h.id].name} · ${MODE_NAME[P.go.mode]}${P.go.oath ? ` · Oath ${P.go.oath}` : ''}`, W / 2, 62, 10, '#c8b498', 'center', true, false);
+      para('It lasts the whole run. Tap one to begin.', W / 2, 80, 300, 9, '#a89880', 12, 'center');
+      const n = P.offer.length, hh = 104, gap = 14, top = 104 + (3 - n) * (hh + gap) / 2;
+      P.offer.forEach((id, i) => {
+        const C = CHARM[id], x = 16, w = 328, y = top + i * (hh + gap) + Math.round(Math.max(0, 1 - (P.t - i * 0.08) * 5) * 30);
+        const on = P.sel === i || hot(x, y, w, hh), col = RAR_COL[C.rar];
+        panel(x, y, w, hh, on ? 'rgba(54,30,24,0.96)' : 'rgba(18,13,22,0.94)', on ? col : '#4a3630');
+        rect(x + 3, y + 3, w - 6, 3, col);
+        const bob = on ? Math.round(Math.sin(state.t * 4) * 2) : 0;
+        rect(x + 12, y + 18, 64, 64, '#0a060c'); rect(x + 14, y + 20, 60, 60, '#22181e');
+        if (C.rar >= 2) { ctx.save(); ctx.globalAlpha = 0.25 + 0.15 * Math.sin(state.t * 3 + i); rect(x + 14, y + 20, 60, 60, col); ctx.restore(); }
+        drawMask(C.sh, x + 23, y + 29 + bob, 6, C.c[0], C.c[1]);
+        dtext(C.name, x + 88, y + 24, 13, col, 'left');
+        text(RAR[C.rar], x + w - 12, y + 24, 9, col, 'right', true, false);
+        para(C.desc(), x + 88, y + 46, w - 100, 10, '#e0d4c0', 13, 'left');
+        keyChip(String(i + 1), x + w - 16, y + hh - 14);
+        reg(x, y, w, hh, () => pickCharm(i), `${C.name} (${RAR[C.rar]}). ${C.desc()}`);
+      });
+    },
+  },
   select: {
     update(dt) {
       state.t += dt; navKeys(HEROES.length);
@@ -1544,7 +1577,6 @@ const scenes = {
       MODE_LIST.forEach((m, i) => { if (pressed('Digit' + (i + 1))) pickMode(m); });
       if (pressed('KeyQ')) state.oathSel = Math.max(0, (state.oathSel || 0) - 1);
       if (pressed('KeyE')) state.oathSel = Math.min(oathAvailable(loadProfile(), HEROES[state.sel].id, state.modeSel || 'normal'), (state.oathSel || 0) + 1);
-      if (pressed('KeyZ')) cycleCharm(-1); if (pressed('KeyC')) cycleCharm(1);
       if (pressed('Enter') || pressed('Space')) { sfx.level(); startRun(state.sel); }
     },
     draw() {
@@ -1570,7 +1602,7 @@ const scenes = {
         para(h.desc(), tx, y + 67, w - 116, 9, '#e0d4c0', 10);
         reg(x, y, w, hh, () => { if (state.sel === i) { sfx.level(); startRun(i); } else { state.sel = i; sfx.click(); } });
       });
-      drawCharmPicker(prof);
+      drawCharmNote(prof);
       MODE_LIST.forEach((m, i) => { const open = modeUnlocked(prof, m), on = state.modeSel === m;
         button(8 + i * 116, 512, 112, 30, open ? MODE_NAME[m] : `${MODE_NAME[m]} (locked)`, () => pickMode(m),
           { key: String(i + 1), size: 11, col: on ? MODE_COL[m] : '#2a2230', disabled: !open,

@@ -41,9 +41,9 @@ describe('moving items', () => {
     expect(plusFirst).toBeGreaterThan(timesFirst);
   });
 
-  it('moves an item to a new place and keeps the rest in order', () => {
+  it('swaps two items and leaves the rest where they are', () => {
     const s = step(tune, fightWith(['whetstone', 'fangs', 'glasseye']), { t: 'moveItem', from: 2, to: 0 }).state;
-    expect(s.items).toEqual(['glasseye', 'whetstone', 'fangs']);
+    expect(s.items).toEqual(['glasseye', 'fangs', 'whetstone']);
   });
 
   it('refuses a move out of range and a move after the run has ended', () => {

@@ -982,7 +982,7 @@ export function step(tune: Tune, state: RunState, action: Action, inPlace = fals
       if (!id) bad();
       const cost = shopPrice(tune, s, id!);
       if (s.gold < cost) return msg('Not enough gold');
-      if (s.items.length >= itemSlots(tune, s)) return msg('Item slots full: click one of your items to sell it');
+      if (s.items.length >= itemSlots(tune, s)) return msg('Item slots full: tap one of your items, then Sell');
       spend(cost); gainItem(s, id!); S.offers[action.i] = null;
       ev.push({ t: 'buy', item: id! });
       break;
@@ -1039,7 +1039,7 @@ export function step(tune: Tune, state: RunState, action: Action, inPlace = fals
       if (s.screen !== 'relic') bad();
       const id = s.relic!.offers[action.i];
       if (!id) bad();
-      if (s.items.length >= itemSlots(tune, s)) return msg('Item slots full: click one of your items to sell it');
+      if (s.items.length >= itemSlots(tune, s)) return msg('Item slots full: tap one of your items, then Sell');
       gainItem(s, id);
       ev.push({ t: 'buy', item: id });
       toMap(s, ev);
@@ -1105,12 +1105,12 @@ export function step(tune: Tune, state: RunState, action: Action, inPlace = fals
       break;
     }
     case 'moveItem': {
-      // Moving items (round 26): free, any time but the end of a run; the order is the scoring order.
+      // Moving items (round 26; a swap since round 27): free, any time but the end of a run; the order is the scoring order.
       if (s.screen === 'won' || s.screen === 'lost') bad();
       const { from, to } = action, n = s.items.length;
       if (!Number.isInteger(from) || !Number.isInteger(to) || from < 0 || from >= n || to < 0 || to >= n) bad();
       if (from === to) break;
-      const [id] = s.items.splice(from, 1); s.items.splice(to, 0, id);
+      [s.items[from], s.items[to]] = [s.items[to], s.items[from]];
       ev.push({ t: 'move', from, to });
       break;
     }
