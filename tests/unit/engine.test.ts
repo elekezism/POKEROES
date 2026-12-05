@@ -339,18 +339,32 @@ describe('round 25 rules', () => {
     expect(hitDamage(tune, s, 3, false)).toBe(3);
   });
 
-  it('stops a huge throw at the boss phase line and adds its next rule', () => {
-    let s = enterFirst(newRun(tune, 5, 'knight'));
+  it('lets a huge throw kill a boss outright, with no phase line', () => {
+    const s = enterFirst(newRun(tune, 5, 'knight'));
     const m = s.fight!.mon;
-    Object.assign(m, { boss: true, hp: 900, maxHp: 900, phase: 0, rules: [{ id: 'thorns' }], allRules: [{ id: 'thorns' }, { id: 'leech' }], cd: 9, cdMax: 9 });
+    Object.assign(m, { boss: true, hp: 900, maxHp: 900, rules: [{ id: 'thorns' }], cd: 9, cdMax: 9 });
     s.fight!.bounty = undefined;
     s.stats.best = 0; s.levels.high = 500; // any throw deals far more than 900
     const r = step(tune, s, { t: 'throw', slots: [0] });
-    const after = r.state.fight!.mon;
-    expect(after.hp).toBe(600);
-    expect(after.phase).toBe(1);
-    expect(after.rules.map(x => x.id)).toEqual(['thorns', 'leech']);
-    expect(r.events.some(e => e.t === 'phase')).toBe(true);
+    expect(r.events.some(e => e.t === 'kill')).toBe(true);
+  });
+
+  it('gives a boss every rule from the start and bossHpPct more HP, growing with depth', async () => {
+    const { MAPS } = await import('../../src/game/data');
+    const { depthHpMul } = await import('../../src/game/engine');
+    for (const mode of ['normal', 'brutal', 'hell'] as const) {
+      const s = newRun(tune, 9, 'knight', mode);
+      const boss = s.map.nodes.find(n => n.type === 'boss')!;
+      s.nodeId = s.map.nodes.find(n => n.next.includes(boss.id))!.id;
+      const kind = MAPS[0].boss;
+      const mon = step(tune, s, { t: 'enter', node: boss.id }).state.fight!.mon;
+      expect(mon.maxHp).toBe(Math.round(tune[`${kind}_hp`] * (tune.bossHpPct / 100) * depthHpMul(tune, 0) * tune[`${mode}_hp`] / 100));
+      expect(mon.rules.map(r => r.id)).toEqual(s.map.bossRules);
+      expect(mon.phase).toBeUndefined();
+    }
+    expect(depthHpMul(tune, 0)).toBe(1);
+    expect(depthHpMul(tune, 4)).toBeCloseTo(Math.pow(1 + tune.depthHpPct / 100, 4));
+    expect(depthHpMul(tune, 4)).toBeGreaterThan(depthHpMul(tune, 1));
   });
 
   it('puts no elite before row eliteMinRow1 on map 1 and builds five maps', async () => {

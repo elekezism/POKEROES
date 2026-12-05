@@ -6,7 +6,7 @@ import { params, manual, clock, seedFrom, audioContext, install } from './hook';
 import { HAND_IDS, HAND_NAME, rankLabel, cardPts, isFace, fmt, handMult as handMultOf, handPts as handPtsOf } from './game/hands';
 import { HEROES as ENGINE_HEROES, ITEM_IDS as ENGINE_ITEM_IDS, ITEM_RARITY as ENGINE_ITEM_RARITY, SUITS as ENGINE_SUITS, MAPS as ENGINE_MAPS, BOSS_RULES, CODEX_LOCKED, CHARM_IDS, CHARM_RARITY, ACH_ITEMS, COPYABLE } from './game/data';
 import { FAMILIES, assembled } from './game/families';
-import { bossCheck, phaseFloor, runScore, itemSlots as engineItemSlots, newRun as engineNewRun, step as engineStep, reachable as engineReachable, scoreThrow as engineScoreThrow, heroBonus as engineHeroBonus, itemCost as engineItemCost, shopPrice as engineShopPrice, riteSlots as engineRiteSlots } from './game/engine';
+import { bossCheck, runScore, itemSlots as engineItemSlots, newRun as engineNewRun, step as engineStep, reachable as engineReachable, scoreThrow as engineScoreThrow, heroBonus as engineHeroBonus, itemCost as engineItemCost, shopPrice as engineShopPrice, riteSlots as engineRiteSlots } from './game/engine';
 import { hashSeed } from './game/rng';
 import { CAST, frameCount, renderFrame } from './art/cast';
 import { LEADERBOARD_URL, POST_WHY } from './online';
@@ -1001,11 +1001,6 @@ function play(evs) {
         });
         T += 0.8; break;
       }
-      case 'phase': after(T, () => {
-        const m = state.fight.mon; m.hp = e.monHpAfter; m.flash = 0.5; shake(tune.shakeMax); sfx.boss(); state.hitstop = tune.juicePhaseStop;
-        banner(`Phase ${e.phase + 1} of ${tune.bossPhases}`, e.rule ? `${m.name} gains ${RULES[e.rule].name}` : `${m.name} is enraged: +${e.enrage} attack`);
-        burst(MON_X, MON_Y, 40, [BOSS_GLOW[m.kind] || '#ff6030', '#ffffff'], 200, 3);
-      }); T += 0.9; break;
       case 'ruleChange': after(T, () => { popup(MON_X, MON_Y - 80, `New rule: ${RULES[e.rule].name}`, '#ff9a40', 11, 1.4); sfx.boss(); }); T += 0.3; break;
       case 'bounty': after(T + 0.5, () => { if (e.ok) { sfx.coin(); popup(MON_X - 60, MON_Y - 70, e.id === 'finisher' ? `Bounty! ${HAND_NAME[e.hand]} levels up` : `Bounty! +$${e.gold}`, '#8ae8ff', 13, 1.6); burst(MON_X - 60, MON_Y - 70, 24, ['#8ae8ff', '#ffffff', '#ffd050'], 120, 2); } }); break;
       case 'kill': after(T, () => {
@@ -1118,7 +1113,7 @@ function deathRecap() {
     family: built.length ? `${built[0].name}: built` : near ? `${near.f.name}: ${near.k} of 2 key items` : 'No build family started',
     missing: !built.length && near ? near.f.items.filter(id => !items.includes(id)).map(id => ITEM[id].name).slice(0, 2).join(' or ') : '',
     dealt: m ? m.maxHp - Math.max(0, m.hp) : 0,
-    cause: m ? `${FIG[m.kind].name}${m.boss && tune.bossPhases > 1 ? `, in phase ${(m.phase || 0) + 1} of ${tune.bossPhases}` : ''}, with ${m.rules.length ? m.rules.map(r => RULES[r.id].name).join(' and ') : 'no rules'}` : '',
+    cause: m ? `${FIG[m.kind].name}, with ${m.rules.length ? m.rules.map(r => RULES[r.id].name).join(' and ') : 'no rules'}` : '',
   };
 }
 /** One tap from the end screen: a new run with the same hero and mode, on a fresh seed. */
@@ -1785,13 +1780,11 @@ function drawFight() {
   if (m.boss || m.elite) { const tag = m.boss ? 'Boss' : 'Big monster'; setFont(9, true); const tw = ctx.measureText(tag).width + 12; pill(344 - tw, 13, tw, 14, m.boss ? '#8a1f2a' : '#6a3a1e', tag, '#ffe0d0', 9); }
   else text(`${MAPS[state.mapIndex].name}, room ${state.node.r + 1}`, 344, 20, 8, '#a89880', 'right', true, false);
   bar(16, 32, 328, 12, m.hp / m.maxHp, '#d0303e', m.shownHp / m.maxHp);
-  // A boss's phase lines (round 25): it cannot be pushed past the next one in a single throw.
-  if (m.boss && tune.bossPhases > 1) for (let k = 1; k < tune.bossPhases; k++) { const x = 16 + Math.round(328 * k / tune.bossPhases); rect(x - 1, 30, 2, 16, '#ffe0d0'); }
   // The ghost bar: how much HP the raised cards would take, shown instead of the exact number (round 25).
   if (F.phase === 'choose' && F.sel.length && m.hp > 0) {
     const g = scoreThrow(F.sel.map(i => F.slots[i]), true), hidden = F.sel.some(i => F.slots[i] && F.slots[i].fog);
     if (!hidden && g.dmg > 0) {
-      const left = Math.max(phaseFloor(tune, run.fight.mon), m.hp - g.dmg), x0 = 16 + Math.round(328 * left / m.maxHp), x1 = 16 + Math.round(328 * m.hp / m.maxHp);
+      const left = Math.max(0, m.hp - g.dmg), x0 = 16 + Math.round(328 * left / m.maxHp), x1 = 16 + Math.round(328 * m.hp / m.maxHp);
       ctx.save(); ctx.globalAlpha = 0.55 + 0.35 * Math.sin(state.t * 8); rect(x0, 32, Math.max(2, x1 - x0), 12, '#fff4d8'); ctx.restore();
     }
   }
@@ -1832,8 +1825,8 @@ function drawFight() {
     dtext(HAND_NAME[p.ev.type], 16, PY + 12, 12, '#ffe0a0', 'left');
     text(`Lv${lv}, ${p.scoring.length} card${p.scoring.length > 1 ? 's' : ''} score`, 16, PY + 27, 8, T.muted, 'left', false, false);
     const last = p.steps[p.steps.length - 1];
-    const floor = phaseFloor(tune, run.fight.mon), lethal = !hidden && floor === 0 && p.dmg >= F.mon.hp, breaks = !hidden && floor > 0 && F.mon.hp - p.dmg <= floor;
-    scoreLine(last.pts, last.mult, hidden ? '?' : lethal ? 'Lethal' : breaks ? 'Breaks phase' : '', lethal || breaks ? '#ffd050' : T.gold);
+    const lethal = !hidden && p.dmg >= F.mon.hp;
+    scoreLine(last.pts, last.mult, hidden ? '?' : lethal ? 'Lethal' : '', lethal ? '#ffd050' : T.gold);
   } else para(state.tut ? 'Tap cards to raise up to 5 above your hand. Only cards that make the hand deal damage.' : 'Raise up to 5 cards. Throw them, or discard and draw new ones.', W / 2, PY + (state.tut ? 12 : 18), 330, 9, '#c8b498', 12, 'center');
   if (F.tipT > 0) text(F.tip, W / 2, PY - 10, 10, '#ff9a80', 'center', true, true);
   const can = F.phase === 'choose' && !busy();

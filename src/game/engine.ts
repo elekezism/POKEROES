@@ -18,7 +18,7 @@ export interface Rule { id: RuleId; suit?: Suit; v?: number }
 /** The monster in a fight. cd counts throws until it attacks; it resets to cdMax. */
 export interface Monster {
   kind: string; hp: number; maxHp: number; atk: number; cdMax: number; cd: number; rules: Rule[]; boss: boolean; elite: boolean;
-  /** Boss phases (round 25): the phase reached, 0 first, and every rule the boss gains over its phases. */
+  /** Boss phases (round 25, removed in round 28): kept only so an old save still loads. */
   phase?: number; allRules?: Rule[];
 }
 
@@ -126,7 +126,6 @@ export type GameEvent =
   | { t: 'spite'; gain: number }
   | { t: 'attack'; dmg: number; hpAfter: number; leech: number; thorns: number; monHpAfter: number }
   | { t: 'ruleChange'; rule: RuleId }
-  | { t: 'phase'; phase: number; rule: RuleId | null; enrage: number; monHpAfter: number }
   | { t: 'kill'; kind: string; boss: boolean }
   | { t: 'turn' }
   | { t: 'reward'; base: number; interest: number; purse: number }
@@ -341,18 +340,11 @@ export function hitDamage(tune: Tune, s: RunState, atk: number, _boss: boolean):
 const mapMul = (tune: Tune, mi: number, what: 'Hp' | 'Atk') => (mi === 0 ? 1 : tune[`map${mi + 1}${what}`] / 100);
 
 /**
- * How many of a boss's rules it holds in a phase (round 25): one in the first, one more each phase,
- * and all of them in the last.
+ * How much tougher monsters get with depth, in every mode (round 28): HP is multiplied by
+ * (1 + depthHpPct / 100) for each map past the first, bosses included.
  */
-export function phaseRuleCount(tune: Tune, n: number, phase: number): number {
-  return phase >= tune.bossPhases - 1 ? n : Math.min(n, phase + 1);
-}
-
-/** The HP line a boss cannot be pushed below while in a phase: 0 in the last phase. */
-export function phaseFloor(tune: Tune, m: Monster): number {
-  // A boss made before phases (an old save) has no phase and fights as one phase.
-  const P = tune.bossPhases, ph = m.phase;
-  return m.boss && ph !== undefined && P > 1 && ph < P - 1 ? Math.ceil(m.maxHp * (P - 1 - ph) / P) : 0;
+export function depthHpMul(tune: Tune, mapIndex: number): number {
+  return Math.pow(1 + tune.depthHpPct / 100, Math.max(0, mapIndex));
 }
 
 function makeMonster(tune: Tune, s: RunState, node: MapNode): Monster {
@@ -372,7 +364,8 @@ function makeMonster(tune: Tune, s: RunState, node: MapNode): Monster {
     rules = [makeRule(tune, s, pick(s.streams, 'combat', pool))];
   }
   const boss = node.type === 'boss';
-  const hpMul = boss ? 1 : mapMul(tune, mi, 'Hp') * (1 + node.r * tune.rowHpGrowth / 100);
+  // Bosses have no phases since round 28: they hold every rule from the start and have bossHpPct more HP.
+  const hpMul = (boss ? tune.bossHpPct / 100 : mapMul(tune, mi, 'Hp') * (1 + node.r * tune.rowHpGrowth / 100)) * depthHpMul(tune, mi);
   const atkMul = boss ? 1 : mapMul(tune, mi, 'Atk') * (1 + node.r * tune.rowAtkGrowth / 100);
   const mode = s.mode ?? 'normal';
   const oathHp = node.type === 'elite' && (s.oath ?? 0) >= 4 ? tune.oathEliteHp / 100 : 1;
@@ -380,7 +373,6 @@ function makeMonster(tune: Tune, s: RunState, node: MapNode): Monster {
   // The Hourglass slows the reset only; in Hell the first countdown is always hellFirstCd.
   const cdMax = tune[`${kind}_cd`] + (has(s, 'hourglass') ? 1 : 0);
   const cd = mode === 'hell' ? Math.min(cdMax, tune.hellFirstCd) : cdMax;
-  if (boss && tune.bossPhases > 1) return { kind, hp, maxHp: hp, atk, cdMax, cd, rules: rules.slice(0, phaseRuleCount(tune, rules.length, 0)), allRules: rules, phase: 0, boss, elite: false };
   return { kind, hp, maxHp: hp, atk, cdMax, cd, rules, boss, elite: node.type === 'elite' };
 }
 
@@ -619,24 +611,10 @@ function healHero(s: RunState, amount: number): number {
   const h = s.hp - before; s.stats.healed = (s.stats.healed ?? 0) + h; return h;
 }
 
-/**
- * Takes HP from the monster. A boss in a phase stops at that phase's line (round 25): the rest of the
- * damage is lost, it moves to the next phase and gains its next rule, or grows angrier when it has none.
- */
-function hitMonster(tune: Tune, s: RunState, amount: number, ev: GameEvent[]): void {
-  const F = s.fight!, m = F.mon, floor = phaseFloor(tune, m);
-  m.hp -= amount;
-  if (floor > 0 && m.hp <= floor) {
-    m.hp = floor; m.phase = (m.phase ?? 0) + 1;
-    const all = m.allRules ?? m.rules, n = phaseRuleCount(tune, all.length, m.phase);
-    const gained = all.slice(m.rules.length, n);
-    m.rules = all.slice(0, n);
-    let enrage = 0;
-    if (!gained.length && tune.bossEnrage > 0) { enrage = Math.max(1, Math.round(m.atk * tune.bossEnrage / 100)); m.atk += enrage; }
-    if (gained.some(r => r.id === 'clumsy')) F.disc = Math.min(F.disc, 1);
-    ev.push({ t: 'phase', phase: m.phase, rule: gained.length ? gained[gained.length - 1].id : null, enrage, monHpAfter: m.hp });
-  }
-  if (m.hp < 0) m.hp = 0;
+/** Takes HP from the monster, never below 0. (Boss phases were removed in round 28.) */
+function hitMonster(_tune: Tune, s: RunState, amount: number, _ev: GameEvent[]): void {
+  const m = s.fight!.mon;
+  m.hp = Math.max(0, m.hp - amount);
 }
 
 function doThrow(tune: Tune, s: RunState, slots: number[], ev: GameEvent[]): void {
@@ -690,8 +668,7 @@ function monsterTurn(tune: Tune, s: RunState, ev: GameEvent[]): void {
     hurt(s, d); F.hits = (F.hits ?? 0) + 1;
     if ((F.hits ?? 0) >= 5) did(s, 'fivehits');
     let leech = 0, thorns = 0;
-    // Leech heals a boss only up to the top of its current phase.
-    const top = m.boss && tune.bossPhases > 1 ? Math.ceil(m.maxHp * (tune.bossPhases - (m.phase ?? 0)) / tune.bossPhases) : m.maxHp;
+    const top = m.maxHp;
     if (hasRule(s, 'leech')) { const before = m.hp; m.hp = Math.max(m.hp, Math.min(top, m.hp + Math.round(m.atk * tune.leechPct / 100))); leech = m.hp - before; }
     const after: GameEvent[] = [];
     if (has(s, 'thornmail')) { thorns = tune.it_thorn * (s.mapIndex + 1); hitMonster(tune, s, thorns, after); }

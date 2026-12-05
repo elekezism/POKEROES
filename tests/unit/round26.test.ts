@@ -109,6 +109,6 @@ describe('charms', () => {
     const boss = s.map.nodes.find(n => n.type === 'boss')!;
     s.nodeId = s.map.nodes.find(n => n.next.includes(boss.id))!.id;
     const f = step(tune, s, { t: 'enter', node: boss.id }).state.fight!;
-    expect((f.mon.allRules ?? f.mon.rules).map(r => r.id)).toEqual(s.map.bossRules!.slice(1));
+    expect(f.mon.rules.map(r => r.id)).toEqual(s.map.bossRules!.slice(1));
   });
 });
