@@ -88,6 +88,11 @@ function cards(P: Pix, x: number, y: number, tilt: number) {
   }
 }
 
+/** A playing card's face and its purple back (round 30 looks). */
+const CARD_FACE: Ramp = ['#3a2a40', '#c4bcd8', '#f4f0ff', '#ffffff'];
+const CARD_BACK: Ramp = ['#22103a', '#5a2a8a', '#8a4ac0', '#c08af0'];
+const SPADE = ['...#...', '..###..', '.#####.', '#######', '#######', '...#...', '..###..'];
+
 // ---- Materials ------------------------------------------------------------------------------
 export const RAMP = {
   skin: ['#4a2418', '#d98a5f', '#f6be8e', '#ffe0c0'],
@@ -112,46 +117,58 @@ export const RAMP = {
 const K = OUTLINE;
 export const KNIGHT: Maker = {
   skin: RAMP.skin, legs: RAMP.dsteel, boots: RAMP.leather, arm: RAMP.steel, hand: RAMP.steel, noFace: true,
-  pal: { k: K, s: '#a8b4cc', S: '#e0e8f4', d: '#6a7490', r: '#e03c3c', R: '#ff7a6a', o: '#9a2030', g: '#f0b030', y: '#fff080', e: '#ffe9a0', w: '#9a6030', W: '#c08048' },
+  pal: { k: K, s: '#a8b4cc', S: '#e0e8f4', d: '#6a7490', r: '#e03c3c', R: '#ff7a6a', o: '#9a2030', g: '#f0b030', y: '#fff080', e: '#ffe9a0', w: '#f4f0ff', b: '#1a1424' },
   head: {
-    front: { x: 0, y: -3, rows: [
-      '....rR....', '...orRr...', '....or....',
+    front: { x: 0, y: -4, rows: [
+      '..g.y.g...', '..gggggg..', '....rR....',
       '..sSSSsd..', '.sSSssssd.', 'sSsssssssd', 'skkkkkkkkd', 'skekkkkekd', 'ssssdssssd', 'dsssdsssdd', '.dsdsdsdd.', '..dddddd..'] },
-    back: { x: 0, y: -3, rows: [
-      '....rR....', '...orRr...', '....orr...',
+    back: { x: 0, y: -4, rows: [
+      '..g.y.g...', '..gggggg..', '....orr...',
       '..sSSSsd..', '.sSSssssd.', 'sSssrsssssd'.slice(0, 10), 'sssssssssd', 'ssssssssdd', 'dsssssssdd', 'dddddddddd', '.dsdsdsdd.', '..dddddd..'] },
   },
   torso: {
-    front: { x: 0, y: 0, rows: ['sSrRrrsd', 'ssrrrrsd', 'sdrygrdd', 'gggggggg', 'dsrrrrsd'] },
+    front: { x: 0, y: 0, rows: ['sSwwwwsd', 'sswbbwsd', 'sdbbbbdd', 'ggggbggg', 'dswwwwsd'] },
     back: { x: 0, y: 0, rows: ['sSrrrrsd', 'ssrrrrsd', 'sdrrrrdd', 'gggggggg', 'dsrrrrsd'] },
   },
+  /** Round 30: the shield is a giant Ace of Spades; from behind, a card's purple back. */
   item(P, hand, x, y, ang, side, v) {
     if (hand !== 'L') return;
-    const backOf = v === 'back' || v === 'bk3';
-    P.grid(x - 2.5 + side, y - 4, backOf ? ['dsssd', 'swwws', 'swWws', 'swwws', '.sws.'] : ['dsssd', 'srRrs', 'srgrs', 'srrrs', '.srs.'],
-      { d: '#6a7490', s: '#a8b4cc', r: '#e03c3c', R: '#ff7a6a', g: '#f0b030', w: '#8a5630', W: '#bc8850' });
+    const backOf = v === 'back' || v === 'bk3', X = Math.round(x - 3 + side * 2), Y = Math.round(y - 9);
+    P.p(backOf ? CARD_BACK : CARD_FACE, { flat: true }).r(X, Y, 11, 14, 0.05);
+    if (backOf) { P.dot(X + 2, Y + 2, '#f0b030', 7, 1).dot(X + 2, Y + 11, '#f0b030', 7, 1).dot(X + 4, Y + 5, '#f0b030', 3, 4); return; }
+    P.dot(X + 1, Y + 1, '#e03c3c', 1, 3).dot(X + 2, Y + 1, '#e03c3c').dot(X + 9, Y + 10, '#e03c3c', 1, 3).dot(X + 8, Y + 12, '#e03c3c');
+    SPADE.forEach((row, j) => [...row].forEach((c, i) => { if (c === '#') P.dot(X + 2 + i, Y + 3 + j, '#1a1424'); }));
   },
 };
 
 export const ROGUE: Maker = {
   skin: RAMP.skin, legs: RAMP.black, boots: RAMP.leather, arm: RAMP.green, eyes: '#14301e',
-  pal: { g: '#3aa05a', G: '#7ad07a', h: '#1e6a3c', m: '#2a2436', l: '#8a5630', L: '#bc8850', b: '#4e2a18', y: '#f0b030', t: '#c8d0e0' },
+  pal: { g: '#3aa05a', G: '#7ad07a', h: '#1e6a3c', m: '#2a2436', l: '#8a5630', L: '#bc8850', b: '#4e2a18', y: '#f0b030', t: '#c8d0e0', r: '#e03c3c', w: '#f4f0ff' },
   head: {
     front: { x: 0, y: -2, rows: ['....gG....', '...gGgh...', '..gGGggh..', '.gGgggggh.', 'gGg....ggh', 'gg......hh', 'gg......hh', 'gg......hh', 'gg......hh', 'ggmmmmmmhh', '.gmmmmmmh.'] },
     back: { x: 0, y: -2, rows: ['....gG....', '...gGgh...', '..gGGggh..', '.gGgggggh.', 'gGgggggghh', 'gggggggghh', 'gggggggghh', 'ggggggghhh', 'hggggghhhh', '.hhhhhhhh.', '..hhhhhh..'] },
   },
   torso: {
-    front: { x: 0, y: 0, rows: ['gllLllgh', 'gllllllh', 'gbbybbbh', 'gtllllth', 'glllllgh'] },
+    front: { x: 0, y: 0, rows: ['gllLllgh', 'gwlllwlh', 'gbbybbbh', 'gtrrrrth', 'glllllgh'] },
     back: { x: 0, y: 0, rows: ['gGgggggh', 'gggggggh', 'gbbbbbbh', 'gggggghh', 'hghghghh'] },
+  },
+  /** Round 30: a fan of red-tipped card blades in each hand. */
+  item(P, hand, x, y, ang, side, v, p) {
+    if (hand === 'R' && p.cards && v === 'bk3') return; // the throwing hand holds the hand of cards instead
+    for (const a of [0.45, 0.95, 1.45]) {
+      const dx = side * Math.sin(a), dy = -Math.cos(a), ex = x + dx * 7, ey = y - 1 + dy * 7;
+      P.p(CARD_FACE, { flat: true }).c(x + dx * 1.5, y - 1 + dy * 1.5, ex, ey, 0.7);
+      P.dot(Math.round(ex - 0.5), Math.round(ey - 0.5), '#e03c3c');
+    }
   },
 };
 
 export const WITCH: Maker = {
   skin: RAMP.pale, legs: RAMP.purple, boots: RAMP.black, arm: RAMP.purple, eyes: '#2a1040',
-  pal: { p: '#8a4ac0', P: '#c08af0', q: '#4e2678', y: '#f0b030', Y: '#fff080', n: '#3a2a5a', N: '#5a4688', w: '#e8ecf8' },
+  pal: { p: '#8a4ac0', P: '#c08af0', q: '#4e2678', y: '#f0b030', Y: '#fff080', n: '#3a2a5a', N: '#5a4688', w: '#e8ecf8', c: '#f4f0ff', r: '#e03c3c' },
   head: {
     front: { x: -1, y: -6, rows: [
-      '........p...', '.......pq...', '......pPq...', '.....pPpq...', '....pPppqq..', '....yYyyyq..', 'pPPPpppppppq',
+      '........p...', '.......pq...', '......pPq.cc', '.....pPpq.cr', '....pPppqqcc', '....yYyyyqcc', 'pPPPpppppppq',
       '.nnNnnnnnnn.', '.nn......nn.', '.nn......nn.', '.nn......nn.', '.nn......nn.', '.nn......nn.', '.nn......nn.', '..n......n..'] },
     back: { x: -1, y: -6, rows: [
       '........p...', '.......pq...', '......pPq...', '.....pPpq...', '....pPppqq..', '....yYyyyq..', 'pPPPpppppppq',
@@ -167,27 +184,37 @@ export const WITCH: Maker = {
 export const BRUTE: Maker = {
   dims: { hw: 10, hh: 8, bw: 10, bh: 6, lh: 3 },
   skin: RAMP.tan, legs: RAMP.leather, boots: RAMP.brown, arm: RAMP.tan, eyes: '#1e0e08',
-  pal: { n: '#1e1428', N: '#463462', b: '#3a2010', B: '#5a3418', T: '#e09a5a', U: '#f8c088', V: '#b86a38', l: '#5a321c', L: '#8a5630', f: '#8e6a48', F: '#c09a6a', y: '#f0b030' },
+  pal: { n: '#1e1428', N: '#463462', b: '#3a2010', B: '#5a3418', T: '#e09a5a', U: '#f8c088', V: '#b86a38', l: '#5a321c', L: '#8a5630', f: '#8e6a48', F: '#c09a6a', y: '#f0b030', w: '#f0e8d8', W: '#c8b8a0', o: '#ff8a20', O: '#ffd060' },
   head: {
-    front: { x: 0, y: -3, rows: ['....nn....', '....nN....', '...nnnn...', '..........', '..........', '..........', '..bb..bb..', '..........', '.b......b.', '.bbbbbbbb.', '..bbBbbb..', '...bbbb...'] },
-    back: { x: 0, y: -3, rows: ['....nn....', '....nN....', '...nnnn...'] },
+    front: { x: 0, y: -3, rows: ['....nn....', '....nN....', '...nnnn...', 'wwwwwwwwww', 'WwWwwWwwWw', '......wW..', '..bb..bb..', '..........', '.b......b.', '.bbbbbbbb.', '..bbBbbb..', '...bbbb...'] },
+    back: { x: 0, y: -3, rows: ['....nn....', '....nN....', '...nnnn...', 'wwwwwwwwww', 'WwWwwWwwWw', '.Ww.......'] },
   },
   torso: {
-    front: { x: 0, y: 0, rows: ['ffFTTTTTlV', 'fFTTUTTlTV', 'TTTTTTlTTV', 'TTTUTlTTTV', 'llllyylllL', 'LlLlLlLlLl'] },
+    front: { x: 0, y: 0, rows: ['TTTTTTTTTV', 'ToToTTTOTV', 'TooOTTOOOV', 'TToTTTTOTV', 'llllyylllL', 'LlLlLlLlLl'] },
     back: { x: 0, y: 0, rows: ['TTTTTTTTfF', 'TTlTTTTTfF', 'TTTlTTTTTV', 'TTTTlTTTTV', 'llllllllll', 'LlLlLlLlLl'] },
   },
+  /** Round 30: broken chain cuffs on both wrists. */
+  item(P, hand, x, y) { P.dot(x - 1.5, y - 2, '#8890b4', 3, 1).dot(x + 1.5, y - 1, '#d2d8ee').dot(x + 2.5, y, '#8890b4'); },
 };
 
 export const GAMBLER: Maker = {
   skin: RAMP.skin, legs: RAMP.black, boots: RAMP.brown, arm: RAMP.black, eyes: '#1e0e08',
-  pal: { h: '#2a2238', H: '#4a4060', r: '#e03c3c', c: '#f4f0ff', n: '#7a4628', N: '#a8683a', m: '#4e2a18', x: '#383050', X: '#585074', z: '#201a2e', w: '#f4f0ff', y: '#f0b030' },
+  pal: { h: '#2a2238', H: '#4a4060', r: '#e03c3c', c: '#f4f0ff', n: '#7a4628', N: '#a8683a', m: '#4e2a18', x: '#383050', X: '#585074', z: '#201a2e', w: '#f4f0ff', y: '#f0b030', d: '#f4f0ff', D: '#1a1424', g: '#f0b030' },
   head: {
-    front: { x: -1, y: -6, rows: ['..hhhhhhh...', '..hHhhhhh...', '..hHhhhch...', '..hHhhhhh...', '..rrrrrrr...', '..hhhhhhh...', 'hhhhhhhhhhhh', '.nn......nn.', '.nN......Nn.', '.n........n.', '............', '............', '............', '...mmmmmm...'] },
+    front: { x: -1, y: -6, rows: ['..hhhhhhh...', '..hHhhhhh...', '..hHhhhhh...', '..hHhhhhh...', '..rdDrdDr...', '..hhhhhhh...', 'hhhhhhhhhhhh', '.nn......nn.', '.nN......Nn.', '.n........n.', '..ddd.......', '..dDd.......', '..ddd.......', '...g.mmmmm..', '...g........'] },
     back: { x: -1, y: -6, rows: ['..hhhhhhh...', '..hHhhhhh...', '..hHhhhhh...', '..hHhhhhh...', '..rrrrrrr...', '..hhhhhhh...', 'hhhhhhhhhhhh', '.nnnnnnnnnn.', '.nNnnnnnnnn.', '.nnnnnnnnnn.', '.nnnnnnnnnn.', '.nnnnnnnnnn.', '..nnnnnnnn..', '...nnnnnn...'] },
   },
   torso: {
     front: { x: 0, y: 0, rows: ['xXrwwrxz', 'xxrwwrxz', 'xxrryrxz', 'xxrryrxz', 'xzxxxxzz'] },
     back: { x: 0, y: 0, rows: ['xXxxxxxz', 'xxxxxxxz', 'xxxxxxxz', 'xxxzxxxz', 'xzxzxxzz'] },
+  },
+  /** Round 30: a lucky gold coin flips over the off hand. */
+  item(P, hand, x, y, ang, side, v, p) {
+    if (hand !== 'L') return;
+    const cx = Math.round(x), cy = Math.round(y - 8 - (p.bob ? 1 : 0));
+    P.dot(cx - 1, cy - 1, '#b87010', 3, 3).dot(cx, cy - 2, '#b87010').dot(cx, cy + 2, '#b87010').dot(cx - 2, cy, '#b87010').dot(cx + 2, cy, '#b87010');
+    P.dot(cx - 1, cy - 1, '#f0ae28', 2, 2).dot(cx, cy, '#fff080');
+    P.dot(cx, cy + 4, '#fff4c0').dot(cx, cy + 6, '#fff4c0');
   },
 };
 

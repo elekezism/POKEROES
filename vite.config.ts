@@ -13,8 +13,8 @@ const pwa = VitePWA({
   registerType: 'autoUpdate',
   injectRegister: 'auto',
   manifest: {
-    name: 'Rulebreaker Bosses',
-    short_name: 'Rulebreaker',
+    name: 'POKEROES',
+    short_name: 'POKEROES',
     description: 'Throw poker hands at dungeon monsters that break the rules.',
     start_url: './',
     scope: './',

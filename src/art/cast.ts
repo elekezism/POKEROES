@@ -118,6 +118,116 @@ function halberd(P: Pix, hand: 'R' | 'L', x: number, y: number, ang: number, sid
   P.p(R.steel).poly([k.x, k.y, k.x - k.dy * 6 + k.dx * 2, k.y + k.dx * 6 + k.dy * 2, k.x + k.dx * 6, k.y + k.dy * 6]);
 }
 
+// ---- Round 30 looks: card-themed props for the heroes and bosses ---------------------------
+// Design: docs/designs/rulebreaker-phone-overhaul.md (round 30); concepts in design/concepts/.
+const IRON: Ramp = ['#121420', '#2a2e42', '#454a64', '#6a7090'];
+const DOOR: Ramp = ['#24120a', '#5a321c', '#8a5630', '#bc8850'];
+const BACKC: Ramp = ['#22103a', '#5a2a8a', '#8a4ac0', '#c08af0'];
+const WEB: Ramp = ['#6a6488', '#8a84a8', '#a8a4c8', '#c8c4e4'];
+const WEED: Ramp = ['#0a1e10', '#1e5a2a', '#3a8a3a', '#7ac860'];
+const SOAK: Ramp = ['#203040', '#7a98b0', '#b8d0e0', '#e0f0ff'];
+const GAVEL: Ramp = ['#2a1408', '#6a3a18', '#9a5a28', '#c88a48'];
+
+/** Morwen's discards: three face-down cards that drift around her. */
+function orbit(P: Pix, p: Pose) {
+  const b = p.bob ? 1 : 0;
+  for (const [x, y] of [[-13, -22 + b], [10, -27 - b], [11, -11 + b]]) { P.p(BACKC, { flat: true }).r(x, y, 4, 5, 0.05); P.dot(x + 1.5, y + 2, '#f0b030'); }
+  for (const [x, y] of [[-8, -24], [13, -18], [-12, -12], [6, -28]]) P.dot(x, y - b, '#e0b0ff');
+}
+
+/** The Gatewarden (round 30): a walking iron-banded door, a glowing keyhole for an eye, a padlock and a key halberd. */
+function gateDoor(P: Pix, v: View, p: Pose) {
+  const up = p.bob || 0, y0 = -8 + up - Math.round((p.crouch || 0) * 2), r = p.raise || 0, s = p.swing || 0;
+  P.p(IRON).r(-9, -8, 6, 8, 0.2).r(4, -8, 6, 8, 0.2);
+  P.p(R.steel).r(-10, -2, 8, 2, 0.2).r(3, -2, 8, 2, 0.2);
+  // the key halberd swings from behind the door at the hero (to the left)
+  const ang = s ? -1.9 : -0.2 - r * 0.9, hx = -16, hy = y0 - 28, ex = hx + Math.sin(ang) * 30, ey = hy - Math.cos(ang) * 30;
+  P.p(DOOR).c(hx - Math.sin(ang) * 22, hy + Math.cos(ang) * 22, ex, ey, 0.9);
+  P.p(R.gold).e(ex, ey, 3.5, 3.5); P.p(IRON, { soft: true }).e(ex, ey, 1.3, 1.3);
+  const bx = hx + Math.sin(ang) * 18, by = hy - Math.cos(ang) * 18;
+  P.p(R.gold).c(bx, by, bx - Math.cos(ang) * 4, by - Math.sin(ang) * 4, 1).c(bx + Math.sin(ang) * 4, by - Math.cos(ang) * 4, bx + Math.sin(ang) * 4 - Math.cos(ang) * 3, by - Math.cos(ang) * 4 - Math.sin(ang) * 3, 1);
+  P.p(DOOR, { tex: 0.1 }).poly([-15, y0, 15, y0, 15, y0 - 34, 10, y0 - 42, 0, y0 - 45, -10, y0 - 42, -15, y0 - 34]);
+  for (const x of [-8, 0, 8]) P.p(DOOR, { soft: true, tone: 0 }).r(x, y0 - 42, 0.7, 41, 0);
+  for (const yy of [y0 - 33, y0 - 14]) { P.p(IRON).r(-15, yy, 30, 4, 0.1); for (let x = -13; x <= 13; x += 4) P.dot(x, yy + 1, '#a8b4cc'); }
+  // the keyhole eye: hot when it attacks, dark when it falls
+  P.p(IRON).e(0, y0 - 25, 5, 5);
+  const hot = p.ko ? '#3a2a20' : p.raise || p.swing ? '#ffe080' : '#ff7020', core = p.ko ? '#2a1a14' : '#ffd070';
+  P.dot(-1.5, y0 - 28, core, 3, 3).dot(-1, y0 - 25, hot, 2, 5).dot(-2, y0 - 21, hot, 4, 2);
+  P.p(R.gold).arc(9, y0 - 8, 2.5, 0, Math.PI * 2, 0.6);
+  for (let i = 0; i < 6; i++) P.dot(-12 + i * 4, y0 - 10 + (i % 2), '#8890b4', 2, 1);
+  P.p(R.gold).r(-3, y0 - 9, 6, 5, 0.2); P.p(IRON, { soft: true }).arc(0, y0 - 9, 2, Math.PI, Math.PI * 2, 0.5); P.dot(-0.5, y0 - 7, OUTLINE, 1, 2);
+  P.p(IRON).c(-15, y0 - 30, hx, hy, 2.2).c(15, y0 - 30, 20, y0 - 18 - r * 4, 2.2);
+}
+
+/** The Hollow Matron (round 30): a crowned spider queen on a web of stolen cards. */
+function spiderQueen(P: Pix, v: View, p: Pose) {
+  const y0 = -4 - (p.bob ? 2 : 0), r = p.raise || 0, s = p.swing || 0;
+  for (const a of [-2.6, -2.1, -1.57, -1.05, -0.55]) P.p(WEB, { flat: true }).c(0, y0 - 50, Math.cos(a) * 46, y0 - 50 + Math.sin(a) * 40, 0.55);
+  for (const rad of [18, 32]) P.p(WEB, { flat: true }).arc(0, y0 - 50, rad, -2.7, -0.45, 0.45);
+  for (const [x, y, c] of [[-28, -74, '#e03c3c'], [24, -78, '#1a1424'], [4, -86, '#e03c3c']] as [number, number, string][]) { P.p(R.card, { flat: true }).r(x, y0 + y + 4, 5, 7, 0.05); P.dot(x + 2, y0 + y + 7, c); }
+  P.p(BACKC, { tex: 0.08 }).e(0, y0 - 18, 20, 15);
+  P.dot(-2, y0 - 24, '#e03c3c', 4, 2).dot(-1, y0 - 22, '#e03c3c', 2, 2).dot(-2, y0 - 20, '#e03c3c', 4, 2);
+  for (const side of [-1, 1]) for (let i = 0; i < 4; i++) {
+    // the two front legs on the hero's side rear up on the wind-up and stab on the strike
+    const lift = side < 0 && i < 2 ? (s ? -10 : r * 14) : 0, reach = side < 0 && i < 2 && s ? 8 : 0;
+    const sx = side * 10, sy = y0 - 22 + i * 4, kx = side * (26 + i * 2 + reach), ky = y0 - 36 + i * 6 - lift, fx = side * (30 + i * 3 + reach * 1.5), fy = y0 - lift * 0.6;
+    P.p(['#1a0e26', '#2a1a3e', '#3e2a5a', '#5e4a80'] as Ramp).c(sx, sy, kx, ky, 1.1).c(kx, ky, fx, fy, 0.9);
+  }
+  P.p(R.purple).poly([-8, y0 - 50, 8, y0 - 50, 13, y0 - 26, -13, y0 - 26]);
+  P.p(R.pale).poly([-5, y0 - 50, 5, y0 - 50, 4, y0 - 44, -4, y0 - 44]);
+  P.p(R.gold, { soft: true }).r(-7, y0 - 42, 14, 1.6, 0.1);
+  P.p(R.pale).e(-1, y0 - 57, 7, 8);
+  if (p.ko) P.dot(-5, y0 - 57, OUTLINE, 2, 1).dot(1, y0 - 57, OUTLINE, 2, 1);
+  else P.dot(-5, y0 - 59, '#c080ff', 1, 2).dot(1, y0 - 59, '#c080ff', 1, 2).dot(-5, y0 - 55, '#c080ff').dot(1, y0 - 55, '#c080ff');
+  P.dot(-2, y0 - 52, '#0a0610', 3, p.open ? 2 : 1);
+  P.p(R.gold).poly([-8, y0 - 63, -7, y0 - 71, -4, y0 - 66, -1, y0 - 74, 2, y0 - 66, 5, y0 - 71, 6, y0 - 63]);
+  P.dot(-2, y0 - 68, '#d63c44', 2, 2);
+}
+
+/** The Drowned Knight's dressing (round 30): a croupier's green visor, weed, soaked cards and drips. */
+function drownedDress(P: Pix, p: Pose) {
+  const up = Math.round((p.crouch || 0) * 2) - (p.bob || 0);
+  P.save().translate(0, up);
+  P.p(['#0a2a14', '#1e7a3c', '#3ac060', '#9af0a0'] as Ramp, { soft: true }).poly([-9, -29, 6, -29, 9, -25, -12, -25]);
+  for (const [x, y, l] of [[-10, -18, 9], [9, -18, 7], [-5, -30, 6], [4, -30, 5]]) P.p(WEED, { soft: true }).c(x, y, x + 1, y + l, 0.6);
+  for (const [x, y] of [[-6, -16], [2, -14]]) { P.p(SOAK, { flat: true }).r(x, y, 4, 5, 0.05); P.dot(x + 1.5, y + 2, '#3a6ab0'); }
+  for (const [x, y] of [[-12, -16], [-6, -6], [10, -10], [2, -2]]) P.dot(x, y, '#6ad0f0').dot(x, y + 2, '#c8f8ff');
+  P.restore();
+}
+
+/** The Bone Colossus's crown (round 30): five dead kings' cards standing on the skull. */
+function kingsCrown(P: Pix, p: Pose) {
+  const up = Math.round((p.crouch || 0) * 2) - (p.bob || 0);
+  for (let i = 0; i < 5; i++) {
+    const x = -10 + i * 5, a = (i - 2) * 0.12;
+    P.save().translate(x, -29 + up - (i === 2 ? 2 : i % 2 ? 1 : 0)).rotate(a);
+    P.p(R.card, { flat: true }).r(-2, -4, 4, 6, 0.1); P.dot(-1, -3, i % 2 ? '#1a1424' : '#e03c3c', 2, 1); P.dot(-1, -1, '#f0b030', 2, 2);
+    P.restore();
+  }
+  P.p(R.gold, { soft: true }).r(-12, -26 + up, 24, 2, 0.1);
+}
+/** The judge's gavel in the far hand (round 30), swung like the old club. */
+function gavel(P: Pix, hand: 'R' | 'L', x: number, y: number, ang: number, side: number, v: View, p: Pose) {
+  if (hand !== 'L') return;
+  const k = shaft(P, R.wood, x, y, p.swing ? ang + 0.2 : ang + 2.2, side, 1, 11, 1.0);
+  P.save().translate(k.x, k.y).rotate(Math.atan2(k.dy, k.dx) + Math.PI / 2);
+  P.p(GAVEL).r(-6, -3.5, 12, 7, 0.15); P.p(R.gold, { soft: true }).r(-6, -2, 12, 1, 0).r(-6, 1, 12, 1, 0);
+  P.restore();
+}
+
+/** The Ashen Wyrm's hoard (round 30): stacks of chips and a lost crown under it. */
+function hoard(P: Pix) {
+  const chips: [number, number, string][] = [[-30, 0, '#e03c3c'], [-22, 0, '#3460c0'], [-14, 0, '#f0b030'], [22, 0, '#3aa05a'], [30, 0, '#e03c3c'], [38, 0, '#f4f0ff'], [-26, -4, '#f0b030'], [26, -4, '#3460c0']];
+  for (const [x, y, c] of chips) for (let k = 0; k < 3; k++) { P.p([OUTLINE, '#1a1424', c, '#ffffff'] as Ramp, { flat: true }).e(x, y - k * 2, 4, 1.6); P.dot(x - 1, y - k * 2 - 1, '#ffffff'); }
+  P.p(R.gold).poly([40, -6, 41, -12, 43, -9, 45, -13, 47, -9, 49, -12, 50, -6]);
+}
+/** Suit marks in the Wyrm's scales and a crown on its head; hx, hy is the head. */
+function wyrmCrown(P: Pix, hx: number, hy: number, up: number) {
+  for (const [x, y, c] of [[2, -30, '#1a1424'], [10, -26, '#ffd060'], [16, -32, '#1a1424'], [6, -34, '#ffd060']] as [number, number, string][]) P.dot(x, y + up, c, 2, 2);
+  P.p(R.gold).poly([hx - 6, hy - 6, hx - 6, hy - 11, hx - 3, hy - 8, hx, hy - 13, hx + 3, hy - 8, hx + 6, hy - 11, hx + 6, hy - 6]);
+  P.dot(hx - 1, hy - 10, '#d63c44', 2, 2);
+}
+
 // ---- The cast -------------------------------------------------------------------------------
 interface Anim { view: View; poses: Pose[] }
 /** A character: its canvas, where its feet go on it, how it is drawn, and its animations. */
@@ -207,7 +317,7 @@ const floatDie = (fade: boolean) => (anim: string, f: number, p: Pose) => {
 export const CAST: Record<string, CastMember> = {
   knight: hero('Ser Brannoc', KNIGHT),
   rogue: hero('Vexa', ROGUE),
-  witch: hero('Morwen', WITCH),
+  witch: { ...hero('Morwen', WITCH), cw: 44, draw: (P, v, p) => { orbit(P, p); maker(P, WITCH, v, p); } },
   brute: hero('Gorr', BRUTE),
   gambler: hero('Lucky Sal', GAMBLER),
 
@@ -274,9 +384,13 @@ export const CAST: Record<string, CastMember> = {
   }, [52, 36, 24, 30]),
   ghoul: brute('Ghoul', { ...GHOUL, item: claws }, p => ({ armL: p.swing ? 1.3 : 0.5 + (p.raise || 0) * 2.2, armR: p.swing ? 2 * Math.PI - 1.4 : 0.4 + (p.raise || 0) * 2.6 }), [52, 36, 24, 30]),
   ogre: brute('Crypt Ogre', { ...OGRE, item: club }, p => ({ armL: p.swing ? 2 * Math.PI - 1.1 : p.raise ? Math.PI + 0.5 * p.raise : 0.5, armR: 0.4 + (p.raise || 0) * 0.6 }), [96, 62, 38, 54]),
-  warden: brute('The Gatewarden', { ...WARDEN, item: halberd }, p => ({ armL: p.swing ? 2 * Math.PI - 1.2 : p.raise ? Math.PI + 0.4 * p.raise : 0.6, armR: 1.0 + (p.raise || 0) * 0.3 }), [120, 76, 44, 66]),
-  drowned: brute('The Drowned Knight', { ...DROWNED, item: halberd }, p => ({ armL: p.swing ? 2 * Math.PI - 1.2 : p.raise ? Math.PI + 0.4 * p.raise : 0.6, armR: 1.0 + (p.raise || 0) * 0.3 }), [120, 76, 44, 66]),
-  colossus: brute('The Bone Colossus', { ...COLOSSUS, item: club }, p => ({ armL: p.swing ? 2 * Math.PI - 1.1 : p.raise ? Math.PI + 0.5 * p.raise : 0.5, armR: 0.4 + (p.raise || 0) * 0.6 }), [120, 76, 44, 66]),
+  warden: { name: 'The Gatewarden', kind: 'monster', cw: 160, ch: 80, ax: 62, ay: 74, anims: monAnims(), draw: gateDoor,
+    // The door is wider than a body: lying flat it rests 15 px up so it stays on the floor.
+    pose: (anim, f, p) => { makerFall(WARDEN)(anim, f, p); if (anim === 'die' && f >= 4) p.drop = -15; } },
+  drowned: (() => { const b = brute('The Drowned Knight', { ...DROWNED, item: halberd }, p => ({ armL: p.swing ? 2 * Math.PI - 1.2 : p.raise ? Math.PI + 0.4 * p.raise : 0.6, armR: 1.0 + (p.raise || 0) * 0.3 }), [120, 76, 44, 66]);
+    return { ...b, draw: (P: Pix, v: View, p: Pose, f: number) => { b.draw(P, v, p, f); drownedDress(P, p); } }; })(),
+  colossus: (() => { const b = brute('The Bone Colossus', { ...COLOSSUS, item: gavel }, p => ({ armL: p.swing ? 2 * Math.PI - 1.1 : p.raise ? Math.PI + 0.5 * p.raise : 0.5, armR: 0.4 + (p.raise || 0) * 0.6 }), [134, 90, 44, 70]);
+    return { ...b, draw: (P: Pix, v: View, p: Pose, f: number) => { b.draw(P, v, p, f); kingsCrown(P, p); } }; })(),
   spider: { name: 'Web Mother', kind: 'monster', scale: 0.82, cw: 76, ch: 46, ax: 34, ay: 42, anims: monAnims(), pose: lowFall,
     draw(P, v, p) {
       const rise = p.raise || 0, sw = p.swing || 0, up = p.bob || 0;
@@ -354,33 +468,12 @@ export const CAST: Record<string, CastMember> = {
       arm(1, R.stone);
     } },
 
-  matron: { name: 'The Hollow Matron', kind: 'monster', cw: 104, ch: 92, ax: 50, ay: 86, scale: 0.54, anims: monAnims(), pose: floatDie(true),
-    draw(P, v, p) {
-      const r = p.raise || 0, s = p.swing || 0, y0 = -4 - (p.bob ? 2 : 0);
-      const arms = (side: number) => {
-        for (let i = 0; i < 3; i++) {
-          const sx = side * 6, sy = y0 - 46 + i * 7, a = (side < 0 ? Math.PI : 0) + side * (-0.5 + i * 0.5) - (r ? side * 0.8 : 0) + (s && side < 0 ? 0.6 : 0) + (s && side > 0 ? 2.2 : 0);
-          const ex = sx + Math.cos(a) * 14, ey = sy + Math.sin(a) * 14;
-          P.p(R.pale).c(sx, sy, ex, ey, 1.2);
-          for (let k = -1; k <= 1; k++) P.p(R.pale).c(ex, ey, ex + Math.cos(a + k * 0.5) * 4, ey + Math.sin(a + k * 0.5) * 4, 0.5);
-        }
-      };
-      arms(1);
-      P.p(R.robe).poly([-6, y0 - 50, 6, y0 - 50, 20, y0 - 2, 14, y0 - 5, 10, y0 + 1, 4, y0 - 4, -2, y0 + 1, -8, y0 - 4, -13, y0 + 1, -18, y0 - 3]);
-      P.p(R.purple, { soft: true }).poly([-3, y0 - 44, 3, y0 - 44, 8, y0 - 6, -8, y0 - 6]);
-      P.p(R.gold, { soft: true }).r(-7, y0 - 40, 14, 1.6, 0.1);
-      P.p(R.pale).e(-1, y0 - 56, 7.5, 9);
-      if (p.ko) P.dot(-5, y0 - 57, OUTLINE).dot(1, y0 - 57, OUTLINE);
-      else P.dot(-5, y0 - 59, '#c080ff').dot(-5, y0 - 57, '#c080ff').dot(1, y0 - 59, '#c080ff').dot(1, y0 - 57, '#c080ff');
-      P.dot(-2, y0 - 51, '#0a0610').dot(0, y0 - 51, '#0a0610');
-      P.p(R.gold).poly([-8, y0 - 63, -7, y0 - 71, -4, y0 - 66, -1, y0 - 74, 2, y0 - 66, 5, y0 - 71, 6, y0 - 63]);
-      P.dot(-2, y0 - 68, '#d63c44', 2, 2);
-      arms(-1);
-    } },
+  matron: { name: 'The Hollow Matron', kind: 'monster', cw: 104, ch: 92, ax: 50, ay: 86, scale: 0.54, anims: monAnims(), pose: floatDie(true), draw: spiderQueen },
 
   wyrm: { name: 'The Ashen Wyrm', kind: 'monster', cw: 140, ch: 90, ax: 78, ay: 84, scale: 0.66, anims: monAnims(), pose: lowFall,
     draw(P, v, p) {
       const r = p.raise || 0, s = p.swing || 0, up = p.bob || 0, fl = p.flap ? -4 : 0;
+      hoard(P);
       P.p(R.wing).poly([8, -40 + up, 40, -64 + fl, 44, -40, 36, -46, 32, -34, 26, -40, 20, -28]);
       P.p(R.dragon).c(18, -12, 32, -10, 4).c(32, -10, 42, -18, 3).c(42, -18, 46, -28, 2);
       P.p(R.bone).poly([45, -27, 50, -36, 49, -25]);
@@ -407,6 +500,7 @@ export const CAST: Record<string, CastMember> = {
       P.p(R.dragon).c(-6, -14 + up, -9 - s * 3, -1, 3.2); P.p(R.bone).dot(-13 - s * 3, -2, '#fffbea', 2, 1);
       P.p(R.wing).poly([2, -36 + up, 22, -60 + fl, 26, -38, 18, -42, 14, -30, 8, -34]);
       P.p(R.dragon, { soft: true }).c(2, -36 + up, 22, -60 + fl, 0.8);
+      wyrmCrown(P, hx, hy, up);
     } },
 };
 
