@@ -116,10 +116,10 @@ Works with Vanguard, Mimic, Echo Stone and Pell.
 ### Jeweller: card upgrades
 Works with Ember Brand, Midas Hand, Glass Ladder and Odile.
 
-12. **Jeweller's Loupe** (C): +2 Mult for each different upgrade among the scored cards.
+12. **Jeweller's Loupe** (C): +4 Mult (planned +2; raised after the round 33 bot test) for each different upgrade among the scored cards.
 13. **Rune Lantern** (U): scored Runed cards also give $1.
 14. **Crystal Heart** (R): each Crystal card that shatters gives this item +x0.1 Mult for the run.
-15. **Masterwork** (U): upgraded cards score +10 points.
+15. **Masterwork** (U): upgraded cards score +25 points (planned +10).
 16. **Tuning Fork** (R): Resonant cards score 3 times instead of 2.
 17. **Gem Cutter** (C): your first Card Altar upgrade on each map is free.
 
@@ -136,21 +136,21 @@ Works with Broken Crown, Rule Key, Nullstone and Nyx.
 ### High Roller: Four of a Kind, Straight Flush, Five of a Kind
 The hands no family uses today.
 
-23. **Quad Crown** (U): x2 Mult on Four of a Kind.
+23. **Quad Crown** (U): x3 Mult on Four of a Kind (planned x2).
 24. **Royal Road** (R): each Straight Flush you throw levels Straight Flush by 1.
 25. **Loaded Deck** (U): at the start of each map, add a copy of your deck's most common rank.
     This makes Five of a Kind possible.
-26. **Five Fingers** (L): Five of a Kind can be levelled, and scores x3 Mult.
-27. **Kicker** (C): +1 Mult for each thrown card that doesn't score.
-28. **Big Score** (C): +20 points on Four of a Kind or better.
+26. **Five Fingers** (L): Five of a Kind can be levelled, and scores x4 Mult (planned x3).
+27. **Kicker** (C): +2 Mult (planned +1) for each thrown card that doesn't score.
+28. **Big Score** (C): +40 points (planned +20) on Four of a Kind or better.
 
 ### Tempo: discards and hand size
 Works with Pickpocket, Extra Pocket, Morwen and Sable.
 
 29. **Sleight of Hand** (C): your first discard each fight is free.
-30. **Card Counter** (U): +1 Mult for each card discarded this fight.
+30. **Card Counter** (U): +2 Mult (planned +1) for each card discarded this fight.
 31. **Shuffle Up** (C): discarding exactly 5 cards gives $1.
-32. **Burn Pile** (R): x(1 + 0.15 per discard this fight) Mult.
+32. **Burn Pile** (R): x(1 + 0.25 (planned 0.15) per discard this fight) Mult.
 33. **Quick Hands** (U): +1 hand size on your first throw each fight.
 
 ### Bridges: link two existing families
@@ -166,6 +166,31 @@ These are the items most likely to produce builds no one has tried.
 39. **Tidal Ladder** (R): for items, a Straight also counts as a Flush, and a Flush as a
     Straight. *Tide + Ladder*
 40. **Ante Up** (C): pay $2 when a fight starts for +6 Mult that fight. *Hoard + any*
+
+**Built in rounds 32 and 33.** Where the list above left a choice open, the build decided:
+
+- **Counting from when you take the item.** Grave Robber, Crystal Heart and Rule Eater count
+  only what happens after you take them, like Bone Saw. Magpie counts every item bought this run.
+- **Per card.** Bone Tithe heals for each card Sundered, not each Rite.
+- **Ossuary's starting size** is the deck after the charm, so Weighted Deck starts it at 44.
+- **Caps.** Crystal Heart stops at x3 (`it_crystalheartMax`) and Rule Eater at x4 (`it_ruleeaterMax`).
+- **Exhume** never takes the deck below `minDeck`. A destroyed card is not a Sunder.
+- **Echo Chamber** counts only within one fight.
+- **Low Court and Tidal Ladder** change what items see. Rules such as Faceless still use the
+  real card.
+- **Ante Up** charges nothing and gives nothing when you have less than $2.
+- **Loaded Deck** adds a plain card with the suit of a random card of that rank.
+- **The bridge items** join both of their families' key-item lists, so they also count toward
+  putting those builds together.
+- **Families.** Six new build families:
+  - Graveyard: deck of 44 cards or fewer.
+  - Armory.
+  - Jeweller: 6 or more upgraded cards.
+  - Rulebreaker.
+  - High Roller.
+  - Tempo.
+
+  That makes 16 families. The family bots play each one.
 
 ## 6. Ten new charms
 
@@ -183,6 +208,22 @@ Charms set a run's direction before the first shop, so these point at the new fa
 | **Glass Pact** | R | Every starting card is Crystal; -30% max HP | Shatter 25 Crystal cards |
 | **Two-Faced Coin** | R | Each fight, a coin flip: x1.5 Mult or x0.75 Mult for that fight | Win with Lucky Sal |
 | **Old Friend** | L | Also get a second hero's ability (picked at random) at half strength | Unlock all 10 heroes |
+
+**Built in round 33.**
+
+- **Route Compass.** The route screen lists the next depth's two bosses and their rules. Those
+  maps are made in advance, so the preview is exactly what you will get.
+- **Wild Card.** The card shows a four-colour band. It counts as every suit for hands and rings,
+  but Dead Suit still uses its printed suit.
+- **Old Friend.** Its unlock cannot be reached until round 34 adds the five new heroes. Half
+  strength (`ch_friendPct`, 50%) means:
+  - Knight: half the block.
+  - Rogue: an x1.5 Ambush.
+  - Witch: half the Hex.
+  - Brute: half the Rage Mult.
+  - Gambler: half the chance.
+
+  The round 34 heroes will need their own half-strength abilities.
 
 ## 7. Keeping 108 items from flooding the shop
 
@@ -208,6 +249,22 @@ Charms set a run's direction before the first shop, so these point at the new fa
   achievements (scrolling pages).
 - **Hero select:** 10 heroes won't fit as 5 tall cards. It needs a 2-column grid or a carousel
   (a mockup comes with the hero round).
+
+**Changed after round 33, at the user's request (2026-12-07):**
+
+- **Mimic copies any item.** It counts as the item to its right, whatever that item is, except
+  another Mimic. An item in the left-to-right pass acts twice, as before. Any other item counts
+  as held twice: number effects add up per copy (two Big Hands: two more cards; Face Paint: its
+  points twice; a suit ring: its Mult twice; Midas: its xMult twice), and on/off effects (Sleight,
+  Glove, Clover and the like) gain nothing from a second copy. The Echo Stone and the Weapon Rack
+  still repeat only pass items. This replaces "if that item can be copied" in
+  `charms-legendaries-achievements.md`.
+- **A card holds up to two different upgrades** (for example Runed and Gilded), and both score. The
+  first upgrade fills the first slot and a different one fills the second. The Card Altar offers
+  upgrades to cards with a free slot, never one the card already has. A Gild or Rune Rite on a
+  card that is full replaces its second upgrade. A second upgrade draws as an inner frame and a
+  line along the bottom edge in its colour. The Jeweller's Loupe counts each different upgrade
+  on a card. Masterwork still adds its points once per upgraded card.
 
 ## 9. Build order
 

@@ -25,10 +25,11 @@ function fightWith(items: string[], charm?: string, hero: 'brute' | 'knight' = '
 const itemSteps = (s: RunState) => scoreThrow(tune, s, [0], true).steps.filter(x => x.who.t === 'item').map(x => x.text);
 
 describe('round 26 tables', () => {
-  it('has 68 items, 4 rarities, 20 charms, and copyable and lockable items that all exist', () => {
-    expect(ITEM_IDS).toHaveLength(68);
+  // Rounds 32 and 33 added 40 items and 10 charms (content-expansion.md, sections 5 and 6).
+  it('has 108 items, 4 rarities, 30 charms, and copyable and lockable items that all exist', () => {
+    expect(ITEM_IDS).toHaveLength(108);
     expect(new Set(Object.values(ITEM_RARITY))).toEqual(new Set([0, 1, 2, 3]));
-    expect(CHARM_IDS).toHaveLength(20);
+    expect(CHARM_IDS).toHaveLength(30);
     for (const id of COPYABLE.concat(LOCKABLE_ITEMS)) expect(ITEM_IDS).toContain(id);
   });
 
@@ -58,9 +59,8 @@ describe('moving items', () => {
 });
 
 describe('items that care about order', () => {
-  it('Mimic copies the item to its right, and nothing from a card-loop item', () => {
+  it('Mimic copies the item to its right', () => {
     expect(itemSteps(fightWith(['mimic', 'whetstone'])).filter(t => t === `+${tune.it_whetstone} Mult`)).toHaveLength(2);
-    expect(itemSteps(fightWith(['mimic', 'ringH']))).toHaveLength(0);
   });
 
   it('Vanguard gives more xMult the more items sit to its left', () => {

@@ -1,5 +1,20 @@
 // Poker hands: card points, hand names, hand levels and the evaluator. No browser, no randomness.
-import type { Card, Evaluation, HandId } from './types';
+import type { Card, Evaluation, HandId, Upgrade } from './types';
+
+/** A card's upgrades, first then second (round 34: a card holds up to two different ones). */
+export const upsOf = (c: Pick<Card, 'enh' | 'enh2'>): Upgrade[] => [c.enh, c.enh2].filter((u): u is Upgrade => !!u);
+/** True when the card has that upgrade, as its first or second. */
+export const isUp = (c: Pick<Card, 'enh' | 'enh2'>, u: Upgrade): boolean => c.enh === u || c.enh2 === u;
+/** True when the card can take this upgrade: it lacks it and has a free slot. */
+export const canUp = (c: Pick<Card, 'enh' | 'enh2'>, u: Upgrade): boolean => !isUp(c, u) && !c.enh2;
+/**
+ * Gives a card an upgrade: the first slot when it is plain, else the second. A card that already
+ * has the upgrade is unchanged; a card with two upgrades has its second one replaced.
+ */
+export function addUp(c: Card, u: Upgrade): void {
+  if (isUp(c, u)) return;
+  if (!c.enh) c.enh = u; else c.enh2 = u;
+}
 
 /** Every hand, weakest first. */
 export const HAND_IDS: HandId[] = ['high', 'pair', 'twopair', 'three', 'straight', 'flush', 'full', 'four', 'sflush', 'five'];
@@ -42,9 +57,10 @@ export function evaluate(cards: Card[], four: boolean): Evaluation {
   cards.forEach(c => (byRank[c.r] = byRank[c.r] || []).push(c));
   const groups = Object.values(byRank).sort((a, b) => b.length - a.length || b[0].r - a[0].r);
   const bySuit: Record<string, Card[]> = {};
-  cards.forEach(c => (bySuit[c.s] = bySuit[c.s] || []).push(c));
+  // A Wild Card (round 33) sits in every suit.
+  cards.forEach(c => { for (const s of c.wild ? ['S', 'H', 'D', 'C'] : [c.s]) (bySuit[s] = bySuit[s] || []).push(c); });
   let flush: Card[] | null = null;
-  for (const s in bySuit) if (bySuit[s].length >= need) flush = bySuit[s];
+  for (const s in bySuit) if (bySuit[s].length >= need && (!flush || bySuit[s].length > flush.length)) flush = bySuit[s];
   const straightOf = (list: Card[]): Card[] | null => {
     if (list.length < need) return null;
     const m: Record<number, Card> = {};
@@ -58,7 +74,7 @@ export function evaluate(cards: Card[], four: boolean): Evaluation {
   };
   const straight = straightOf(cards), sflush = flush ? straightOf(flush) : null;
   const top = groups[0] || [], second = groups[1] || [];
-  const contains = { pair: top.length >= 2, twopair: top.length >= 2 && second.length >= 2, three: top.length >= 3, straight: !!straight, flush: !!flush };
+  const contains = { pair: top.length >= 2, twopair: top.length >= 2 && second.length >= 2, three: top.length >= 3, straight: !!straight, flush: !!flush, four: top.length >= 4 };
   let type: HandId, scoring: Card[];
   if (top.length >= 5) { type = 'five'; scoring = top.slice(0, 5); }
   else if (sflush) { type = 'sflush'; scoring = sflush; }

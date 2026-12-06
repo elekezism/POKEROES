@@ -12,7 +12,11 @@ export interface Card {
   r: number;
   s: Suit;
   enh: Upgrade | null;
+  /** A second, different upgrade (round 34: a card holds up to two). Filled only after enh. */
+  enh2?: Upgrade | null;
   fog: boolean;
+  /** The Wild Card charm (round 33): the card counts as every suit. */
+  wild?: boolean;
 }
 
 /** The poker hands, weakest first. */
@@ -22,7 +26,7 @@ export type HandId = 'high' | 'pair' | 'twopair' | 'three' | 'straight' | 'flush
 export interface Evaluation {
   type: HandId;
   scoring: Card[];
-  contains: { pair: boolean; twopair: boolean; three: boolean; straight: boolean; flush: boolean };
+  contains: { pair: boolean; twopair: boolean; three: boolean; straight: boolean; flush: boolean; /** Four or more of one rank (round 33). */ four?: boolean };
 }
 
 /** A tuning value: value, range and step, as data/config.json holds them. */

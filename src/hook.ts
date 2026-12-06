@@ -26,6 +26,8 @@ export interface GameHook {
   step(n?: number, draw?: boolean): void;
   /** The core loop's log: the loop() steps (act, result, reward). A check empties it after each step. */
   readonly events?: unknown[];
+  /** Redraws the view from the run after a check changed the run directly (round 32 screenshots). */
+  sync?(): void;
 }
 
 /** A clock in seconds. */

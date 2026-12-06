@@ -132,6 +132,15 @@ export const ITEM_RARITY: Record<string, Rarity> = {
   ember: 1, silvertide: 1, wardrum: 1, pairfang: 1, gravedigger: 1, quill: 1, understudy: 1, overflow: 1, vanguard: 1, clover: 1,
   mimic: 2, prism: 2, headsman: 2, bloodpact: 2, rulekey: 2, trophy: 2, midas: 2,
   martyr: 3, bell: 3, worldeater: 3, brokencrown: 3,
+  // Round 32 (docs/designs/content-expansion.md, section 5): Graveyard, Armory, Jeweller, Rulebreaker.
+  ossuary: 1, tombstone: 0, graverobber: 0, barebones: 2, exhume: 1, bonetithe: 0,
+  toolbelt: 1, weaponrack: 2, collcase: 1, pawnticket: 0, magpie: 0,
+  loupe: 0, runelantern: 1, crystalheart: 2, masterwork: 1, tuningfork: 2, gemcutter: 0,
+  contract: 0, fineprint: 1, echochamber: 1, shackles: 1, ruleeater: 3,
+  // Round 33: High Roller, Tempo and the bridges.
+  quadcrown: 1, royalroad: 2, loadeddeck: 1, fivefingers: 3, kicker: 0, bigscore: 0,
+  sleight: 0, cardcounter: 1, shuffleup: 0, burnpile: 2, quickhands: 1,
+  weddingring: 1, courtladder: 1, gildedfang: 1, thornedheart: 0, lowcourt: 0, tidalladder: 2, anteup: 0,
 };
 
 /**
@@ -144,6 +153,13 @@ export const ACH_ITEMS: Record<string, string> = {
   bloodletter: 'pairfang', thin: 'gravedigger', studied: 'quill', quad: 'understudy', overkill: 'overflow', planner: 'vanguard',
   lucky: 'clover', collector: 'mimic', ringmaster: 'prism', cleancut: 'headsman', berserker: 'bloodpact', rulebender: 'rulekey',
   hattrick: 'trophy', golden: 'midas', unbroken: 'martyr', thunder: 'bell', devourer: 'worldeater', hellwalker: 'brokencrown',
+  // Rounds 32 and 33: one achievement per new item that starts locked (content-expansion.md, section 7).
+  lean: 'ossuary', skeleton: 'barebones', gravework: 'exhume', treasure: 'toolbelt', drill: 'weaponrack', curator: 'collcase',
+  pawnbroker: 'pawnticket', shopaholic: 'magpie', gems: 'loupe', runesmith: 'runelantern', glassbreaker: 'crystalheart',
+  crafter: 'masterwork', resonance: 'tuningfork', altars: 'gemcutter', bountyboard: 'contract', deadweight: 'fineprint',
+  record: 'echochamber', rulecollector: 'shackles', offpath: 'ruleeater', fourscore: 'quadcrown', royalflush: 'royalroad',
+  stacked: 'loadeddeck', highfive: 'fivefingers', kickit: 'kicker', triple: 'bigscore', cardshark: 'cardcounter',
+  burnout: 'burnpile', quickdraw: 'quickhands',
 };
 
 /** Every item a player can have locked: the Codex ten and the thirty achievement items. */
@@ -156,7 +172,10 @@ export const LOCKABLE_ITEMS: string[] = CODEX_LOCKED.concat(Object.values(ACH_IT
 export const COPYABLE: string[] = ['whetstone', 'fangs', 'twin', 'trinity', 'ladder', 'tide', 'hoard', 'lastbreath', 'glasseye',
   'hunter', 'grudge', 'die', 'royalseal', 'spikedpurse', 'glassladder', 'gildedladder', 'bonesaw', 'ritecandle',
   'flint', 'waxseal', 'leftovers', 'tally', 'bonedice', 'fourwinds', 'silvertide', 'wardrum', 'quill', 'vanguard',
-  'headsman', 'bloodpact', 'martyr', 'worldeater', 'brokencrown'];
+  'headsman', 'bloodpact', 'martyr', 'worldeater', 'brokencrown',
+  // Rounds 32 and 33
+  'ossuary', 'graverobber', 'barebones', 'toolbelt', 'collcase', 'magpie', 'loupe', 'crystalheart', 'echochamber', 'ruleeater',
+  'quadcrown', 'fivefingers', 'kicker', 'bigscore', 'cardcounter', 'burnpile', 'courtladder', 'thornedheart', 'anteup'];
 
 /** Rules Broken Crown counts: the ones that weaken a throw. */
 export const CROWN_RULES: RuleId[] = ['deadSuit', 'faceless', 'weary', 'armor', 'noRepeat', 'clumsy', 'fog', 'cramped',
@@ -171,6 +190,9 @@ export const CHARM_RARITY: Record<string, Rarity> = {
   secondwind: 1, gambit: 1, banner: 1, forge: 1, patient: 1, ash: 1,
   pockets: 2, bigfan: 2, lodestone: 2, luckycoin: 2,
   phoenix: 3, crownrules: 3, echostone: 3,
+  // Round 33 (content-expansion.md, section 6)
+  gravelantern: 0, weighteddeck: 0, compass: 0, toolkit: 1, fifthace: 1, wildcard: 1,
+  debtmarker: 2, glasspact: 2, twofaced: 2, oldfriend: 3,
 };
 
 /** Every charm id, in list order. */
@@ -179,5 +201,5 @@ export const CHARM_IDS: string[] = Object.keys(CHARM_RARITY);
 /** Every item id, in catalogue order. */
 export const ITEM_IDS: string[] = Object.keys(ITEM_RARITY);
 
-/** Every hand a reward can offer to level (Five of a Kind needs duplicate cards, so it is left out). */
+/** Every hand a reward can offer to level (Five of a Kind needs duplicate cards, so it is left out; Five Fingers adds it). */
 export const LEVELABLE: HandId[] = ['high', 'pair', 'twopair', 'three', 'straight', 'flush', 'full', 'four', 'sflush'];

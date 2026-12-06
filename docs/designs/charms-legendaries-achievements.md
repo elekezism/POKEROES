@@ -80,7 +80,7 @@ Legendary items show in shops at 1 in 40 offers (`legendChance` 2.5%) and in bos
 | 17 | Overflow Cup | Uncommon | Overkill damage comes off the next non-boss monster's HP before the fight, up to half its HP | — | **Overkill:** deal 3x a monster's max HP in one throw |
 | 18 | Vanguard | Uncommon | x(1 + 0.25 per item to its left) Mult | — | **Planner:** move an item to a new place 10 times |
 | 19 | Clover | Uncommon | Chance effects roll twice and keep the better result (Gambler's Die, the Gambler's Lucky, Bone Dice, Crystal breaks) | Crystal | **Lucky Streak:** get Lucky 3 times in one Gambler run |
-| 20 | Mimic | Rare | Copies the effect of the item to its right, if that item can be copied (section 4) | — | **Collector:** hold 5 items at once |
+| 20 | Mimic | Rare | Copies the effect of the item to its right (round 34: any item but another Mimic; see `content-expansion.md` section 8) | — | **Collector:** hold 5 items at once |
 | 21 | Prism | Rare | For items only, scored cards count as every suit (rings fire on every card). Hands and monster rules still use the real suit | Tide | **Ringmaster:** own 2 rings at once |
 | 22 | Headsman's Axe | Rare | x2 Mult against a monster below half HP | Aces | **Clean Cut:** kill an elite in one throw |
 | 23 | Blood Pact | Rare | x2 Mult; each throw costs 2 HP. It never takes you below 1 HP and is not a hit (it does feed the Brute's Rage) | Thornwall | **Berserker:** win a run with the Brute |

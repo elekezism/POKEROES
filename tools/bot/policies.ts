@@ -146,7 +146,7 @@ export function familyPolicy(f: Family): Policy {
       case 'map': {
         const enters = acts.filter((a): a is Extract<Action, { t: 'enter' }> => a.t === 'enter');
         const hurt = s.hp < s.maxHp * BOT_SETTINGS.restBelowPct / 100;
-        const deckWork = (!!f.deck || f.id === 'tide') && s.gold >= 6;
+        const deckWork = (!!f.deck || f.id === 'tide' || f.id === 'highroller') && s.gold >= 6;
         const score = (a: Extract<Action, { t: 'enter' }>) => {
           const type = s.map.nodes[a.node].type;
           if (hurt && type === 'heal') return 4;
@@ -180,6 +180,20 @@ export function familyPolicy(f: Family): Policy {
             if (out.length) return { t: 'discard', slots: out };
           }
         }
+        // Round 33: High Roller keeps its biggest rank group; Tempo spends every discard before it throws.
+        if (f.id === 'highroller' || f.id === 'tempo') {
+          const F = s.fight!, opts = throwOptions(tune, s);
+          const best = opts.reduce((a, b) => (b.dmg > a.dmg ? b : a), opts[0]);
+          const canDisc = F.disc > 0 || (s.items.includes('sleight') && (F.discs ?? 0) === 0);
+          if (best && best.dmg < F.mon.hp && canDisc && (f.id === 'tempo' || (best.type !== 'four' && best.type !== 'five' && best.dmg < F.mon.maxHp * BOT_SETTINGS.discardIfBelowPct / 100))) {
+            const held = F.slots.map((id, i) => ({ i, c: id === null ? null : s.deck.find(d => d.id === id)! })).filter((x): x is { i: number; c: Card } => !!x.c);
+            const n: Record<number, number> = {}; held.forEach(x => { n[x.c.r] = (n[x.c.r] || 0) + 1; });
+            const keep = f.id === 'highroller' ? new Set(held.filter(x => n[x.c.r] >= 2).map(x => x.i)) : new Set(best.slots.slice(0, best.scoring));
+            const out = held.filter(x => !keep.has(x.i)).sort((a, b) => a.c.r - b.c.r).slice(0, 5).map(x => x.i);
+            if (out.length) return { t: 'discard', slots: out };
+          }
+          return greedyPolicy(tune, s, rand);
+        }
         if (f.id !== 'tide') return greedyPolicy(tune, s, rand);
         const F = s.fight!, opts = throwOptions(tune, s);
         const best = opts.reduce((a, b) => (b.dmg > a.dmg ? b : a), opts[0]);
@@ -191,7 +205,11 @@ export function familyPolicy(f: Family): Policy {
         return greedyPolicy(tune, s, rand);
       }
       case 'reward': {
-        const hands = s.reward!.hands, i = hands.findIndex(h => f.hands.includes(h));
+        // High Roller levels its hands in its own order (three and full house first: they come every fight).
+        const hands = s.reward!.hands, rank = (h: string) => f.hands.indexOf(h as never);
+        const i = f.id === 'highroller'
+          ? hands.map((h, j) => ({ j, r: rank(h) })).filter(x => x.r >= 0).sort((x, y) => x.r - y.r).map(x => x.j)[0] ?? -1
+          : hands.findIndex(h => f.hands.includes(h));
         return i >= 0 ? { t: 'reward', i } : greedyPolicy(tune, s, rand);
       }
       case 'camp': {
@@ -251,6 +269,18 @@ export function familyPolicy(f: Family): Policy {
             if (high) return { t: 'altarRemove', cardId: high.id };
           }
           const add = A.offers.findIndex(o => o.kind === 'add' && !o.done && o.card!.r <= 5 && s.gold >= o.cost);
+          if (add >= 0) return { t: 'altarBuy', i: add };
+        }
+        if (f.id === 'graveyard') {
+          const rm = A.offers.find(o => o.kind === 'remove');
+          if (rm && !rm.done && s.gold >= rm.cost && s.deck.length > tune.minDeck) {
+            const low = s.deck.filter(c => !c.enh).sort((a, b) => a.r - b.r)[0];
+            if (low) return { t: 'altarRemove', cardId: low.id };
+          }
+        }
+        if (f.id === 'highroller') {
+          const n: Record<number, number> = {}; s.deck.forEach(c => { n[c.r] = (n[c.r] || 0) + 1; });
+          const add = A.offers.findIndex(o => o.kind === 'add' && !o.done && (n[o.card!.r] || 0) >= 4 && s.gold >= o.cost);
           if (add >= 0) return { t: 'altarBuy', i: add };
         }
         const enh = acts.find(a => {
