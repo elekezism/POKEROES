@@ -8,6 +8,7 @@
 // rig poses a body for any frame. Original art in a chunky chibi style: big heads, short bodies,
 // three-tone materials and dark outlines.
 import { flat, OUTLINE, Pix, type Frame, type Ramp } from './pixel';
+import { abbess, brassBeetle, cardImp, croupier, jester, maskMoth, pitBoss, rotToad, starWisp, seraph } from './bosses31';
 import { BRUTE, COLOSSUS, DROWNED, GAMBLER, GHOUL, KNIGHT, maker, OGRE, ROGUE, SKELETON, WARDEN, WITCH, type Maker } from './maker';
 
 /** The views a figure is drawn from. bk3 = from behind at 45 degrees; fr3 = from the front at 45 degrees. */
@@ -384,12 +385,12 @@ export const CAST: Record<string, CastMember> = {
   }, [52, 36, 24, 30]),
   ghoul: brute('Ghoul', { ...GHOUL, item: claws }, p => ({ armL: p.swing ? 1.3 : 0.5 + (p.raise || 0) * 2.2, armR: p.swing ? 2 * Math.PI - 1.4 : 0.4 + (p.raise || 0) * 2.6 }), [52, 36, 24, 30]),
   ogre: brute('Crypt Ogre', { ...OGRE, item: club }, p => ({ armL: p.swing ? 2 * Math.PI - 1.1 : p.raise ? Math.PI + 0.5 * p.raise : 0.5, armR: 0.4 + (p.raise || 0) * 0.6 }), [96, 62, 38, 54]),
-  warden: { name: 'The Gatewarden', kind: 'monster', cw: 160, ch: 80, ax: 62, ay: 74, anims: monAnims(), draw: gateDoor,
+  warden: { name: 'Oblivion Sphinx', kind: 'monster', cw: 160, ch: 80, ax: 62, ay: 74, anims: monAnims(), draw: gateDoor,
     // The door is wider than a body: lying flat it rests 15 px up so it stays on the floor.
     pose: (anim, f, p) => { makerFall(WARDEN)(anim, f, p); if (anim === 'die' && f >= 4) p.drop = -15; } },
-  drowned: (() => { const b = brute('The Drowned Knight', { ...DROWNED, item: halberd }, p => ({ armL: p.swing ? 2 * Math.PI - 1.2 : p.raise ? Math.PI + 0.4 * p.raise : 0.6, armR: 1.0 + (p.raise || 0) * 0.3 }), [120, 76, 44, 66]);
+  drowned: (() => { const b = brute('Spinal-Hydra', { ...DROWNED, item: halberd }, p => ({ armL: p.swing ? 2 * Math.PI - 1.2 : p.raise ? Math.PI + 0.4 * p.raise : 0.6, armR: 1.0 + (p.raise || 0) * 0.3 }), [120, 76, 44, 66]);
     return { ...b, draw: (P: Pix, v: View, p: Pose, f: number) => { b.draw(P, v, p, f); drownedDress(P, p); } }; })(),
-  colossus: (() => { const b = brute('The Bone Colossus', { ...COLOSSUS, item: gavel }, p => ({ armL: p.swing ? 2 * Math.PI - 1.1 : p.raise ? Math.PI + 0.5 * p.raise : 0.5, armR: 0.4 + (p.raise || 0) * 0.6 }), [134, 90, 44, 70]);
+  colossus: (() => { const b = brute("Flesh-Weaver's Masterpiece", { ...COLOSSUS, item: gavel }, p => ({ armL: p.swing ? 2 * Math.PI - 1.1 : p.raise ? Math.PI + 0.5 * p.raise : 0.5, armR: 0.4 + (p.raise || 0) * 0.6 }), [134, 90, 44, 70]);
     return { ...b, draw: (P: Pix, v: View, p: Pose, f: number) => { b.draw(P, v, p, f); kingsCrown(P, p); } }; })(),
   spider: { name: 'Web Mother', kind: 'monster', scale: 0.82, cw: 76, ch: 46, ax: 34, ay: 42, anims: monAnims(), pose: lowFall,
     draw(P, v, p) {
@@ -468,9 +469,9 @@ export const CAST: Record<string, CastMember> = {
       arm(1, R.stone);
     } },
 
-  matron: { name: 'The Hollow Matron', kind: 'monster', cw: 104, ch: 92, ax: 50, ay: 86, scale: 0.54, anims: monAnims(), pose: floatDie(true), draw: spiderQueen },
+  matron: { name: 'The Crawling Eye-Stalker', kind: 'monster', cw: 104, ch: 92, ax: 50, ay: 86, scale: 0.54, anims: monAnims(), pose: floatDie(true), draw: spiderQueen },
 
-  wyrm: { name: 'The Ashen Wyrm', kind: 'monster', cw: 140, ch: 90, ax: 78, ay: 84, scale: 0.66, anims: monAnims(), pose: lowFall,
+  wyrm: { name: 'The Flayed Cathedral', kind: 'monster', cw: 140, ch: 90, ax: 78, ay: 84, scale: 0.66, anims: monAnims(), pose: lowFall,
     draw(P, v, p) {
       const r = p.raise || 0, s = p.swing || 0, up = p.bob || 0, fl = p.flap ? -4 : 0;
       hoard(P);
@@ -502,11 +503,28 @@ export const CAST: Record<string, CastMember> = {
       P.p(R.dragon, { soft: true }).c(2, -36 + up, 22, -60 + fl, 0.8);
       wyrmCrown(P, hx, hy, up);
     } },
+
+  // Round 31 (docs/designs/content-expansion.md): the new maps' bosses and monsters, drawn in bosses31.ts.
+  // The Pit Boss is a wide body: lying flat he rests about half his width up, on the floor.
+  pitboss: { name: 'Vox-Eye', kind: 'monster', cw: 130, ch: 96, ax: 46, ay: 88, scale: 0.64, anims: monAnims(), draw: pitBoss,
+    pose: (anim, f, p) => { if (anim !== 'die') return; if (f === 3) { p.lean = 0.9; p.drop = -10; } if (f >= 4) { p.lean = Math.PI / 2; p.drop = -24; p.crouch = 0; } } },
+  // The Jester's strings snap (hurt and ko hide them) and it folds down onto the floor.
+  jester: { name: 'Archon of the Chroma', kind: 'monster', cw: 150, ch: 124, ax: 50, ay: 104, scale: 0.47, anims: monAnims(), draw: jester,
+    pose: (anim, f, p) => { if (anim !== 'die') return; p.lean = Math.min(Math.PI / 2, f * 0.36); p.crouch = 0; p.dy = Math.min(9, f * 3); p.drop = f >= 3 ? -(f - 2) * 6 : 0; } },
+  croupier: { name: 'Chronos-Eye Wraith', kind: 'monster', cw: 170, ch: 108, ax: 50, ay: 100, scale: 0.52, anims: monAnims(), draw: croupier, pose: heavyFall },
+  abbess: { name: 'Sylph of Decay', kind: 'monster', cw: 116, ch: 100, ax: 76, ay: 92, scale: 0.56, anims: monAnims(), draw: abbess, pose: floatDie(true) },
+  voiddealer: { name: 'The Seraph of Eyes', kind: 'monster', cw: 124, ch: 92, ax: 62, ay: 82, scale: 0.6, anims: monAnims(), draw: seraph, pose: floatDie(true) },
+  imp: { name: 'Card Imp', kind: 'monster', cw: 60, ch: 50, ax: 24, ay: 44, scale: 0.72, anims: monAnims(), draw: cardImp },
+  moth: { name: 'Mask Moth', kind: 'monster', cw: 60, ch: 54, ax: 30, ay: 46, scale: 0.72, anims: monAnims(), draw: maskMoth, pose: floatDie(false) },
+  beetle: { name: 'Brass Beetle', kind: 'monster', cw: 62, ch: 42, ax: 32, ay: 36, scale: 0.82, anims: monAnims(), draw: brassBeetle, pose: lowFall },
+  toad: { name: 'Rot Toad', kind: 'monster', cw: 70, ch: 42, ax: 36, ay: 36, scale: 0.82, anims: monAnims(), draw: rotToad, pose: lowFall },
+  wisp: { name: 'Star Wisp', kind: 'monster', cw: 40, ch: 54, ax: 20, ay: 46, scale: 0.72, anims: monAnims(), draw: starWisp, pose: floatDie(true) },
 };
 
 /** The ids of the heroes and of the monsters, in the game's order. */
 export const HERO_IDS = ['knight', 'rogue', 'witch', 'brute', 'gambler'];
-export const MONSTER_IDS = ['gnawer', 'bat', 'slime', 'skeleton', 'spider', 'ghoul', 'wraith', 'hound', 'ogre', 'golem', 'warden', 'matron', 'drowned', 'colossus', 'wyrm'];
+export const MONSTER_IDS = ['gnawer', 'bat', 'slime', 'skeleton', 'spider', 'ghoul', 'wraith', 'hound', 'ogre', 'golem', 'warden', 'matron', 'drowned', 'colossus', 'wyrm',
+  'imp', 'moth', 'beetle', 'toad', 'wisp', 'pitboss', 'jester', 'croupier', 'abbess', 'voiddealer'];
 
 /** Empty space around every frame, so a pose never pushes the figure off its canvas. */
 const MARGIN = 6;

@@ -51,7 +51,9 @@ export const HEROES: HeroData[] = [
 
 /** A monster rule's id. Spite, Leech, Fog and the rest are rules a monster carries against you. */
 export type RuleId = 'deadSuit' | 'thorns' | 'leech' | 'armor' | 'faceless' | 'fog' | 'cramped' | 'clumsy'
-  | 'spite' | 'weary' | 'greedy' | 'noRepeat' | 'chaos';
+  | 'spite' | 'weary' | 'greedy' | 'noRepeat' | 'chaos'
+  // Round 31 (docs/designs/content-expansion.md): the new bosses' rules, and two for their maps' monsters.
+  | 'taxman' | 'inverted' | 'enrage' | 'hollow' | 'silence' | 'shackled' | 'shuffle' | 'thief' | 'brittle';
 
 /**
  * Each boss's three rule sets (round 11). A map draws one when it is made, so the map shows its
@@ -63,6 +65,12 @@ export const BOSS_VARIANTS: Record<string, RuleId[][]> = {
   drowned: [['leech', 'fog', 'clumsy'], ['armor', 'weary', 'spite'], ['thorns', 'noRepeat', 'cramped']],
   colossus: [['greedy', 'armor', 'thorns'], ['faceless', 'leech', 'weary'], ['deadSuit', 'spite', 'fog']],
   wyrm: [['spite', 'weary', 'fog'], ['noRepeat', 'armor', 'cramped'], ['greedy', 'leech', 'faceless']],
+  // Round 31: each new boss always carries its own rule.
+  pitboss: [['taxman', 'armor'], ['taxman', 'thorns'], ['taxman', 'deadSuit']],
+  jester: [['inverted', 'fog'], ['inverted', 'faceless'], ['inverted', 'cramped']],
+  croupier: [['enrage', 'greedy'], ['enrage', 'fog', 'thorns'], ['enrage', 'noRepeat', 'armor']],
+  abbess: [['hollow', 'leech'], ['hollow', 'weary', 'thorns'], ['hollow', 'spite', 'fog']],
+  voiddealer: [['silence', 'shackled', 'shuffle'], ['silence', 'shuffle', 'weary'], ['shackled', 'shuffle', 'greedy']],
 };
 
 /**
@@ -80,20 +88,34 @@ export const POOL_MILD: RuleId[] = ['deadSuit', 'thorns', 'leech', 'armor'];
 export const POOL_MED: RuleId[] = ['faceless', 'fog', 'cramped', 'clumsy', 'spite'];
 export const POOL_HARSH: RuleId[] = ['weary', 'greedy', 'noRepeat'];
 
-/** A map: its monster kinds, its big monsters and its boss. */
-export interface MapData { kinds: string[]; elites: string[]; boss: string }
+/**
+ * A map: the depth it sits at (0 to 4), its monster kinds (the first one is the very first fight on
+ * depth 0), its big monsters and its boss. rules are extra rules its monsters can carry; a hard map
+ * has an Artifact room that offers rarer items (round 31).
+ */
+export interface MapData { depth: number; kinds: string[]; elites: string[]; boss: string; rules?: RuleId[]; hard?: boolean }
 
-/** The five maps, in order (round 25 added the Drowned Vault and the Bone Court before the Ashen Throne). */
+/**
+ * Every map. Indexes 0 to 4 are the five original maps, one per depth (round 25 added the Drowned
+ * Vault and the Bone Court); 5 to 9 are round 31's, one more per depth. After each boss the player
+ * picks the next depth's map from the two (design: docs/designs/content-expansion.md, section 2).
+ */
 export const MAPS: MapData[] = [
-  { kinds: ['gnawer', 'bat', 'slime', 'skeleton'], elites: ['ogre'], boss: 'warden' },
-  { kinds: ['spider', 'ghoul', 'skeleton', 'bat'], elites: ['ogre', 'golem'], boss: 'matron' },
-  { kinds: ['slime', 'wraith', 'spider', 'ghoul'], elites: ['golem', 'ogre'], boss: 'drowned' },
-  { kinds: ['skeleton', 'hound', 'wraith', 'ghoul'], elites: ['ogre', 'golem'], boss: 'colossus' },
-  { kinds: ['wraith', 'hound', 'spider', 'ghoul'], elites: ['golem', 'ogre'], boss: 'wyrm' },
+  { depth: 0, kinds: ['gnawer', 'bat', 'slime', 'skeleton'], elites: ['ogre'], boss: 'warden' },
+  { depth: 1, kinds: ['spider', 'ghoul', 'skeleton', 'bat'], elites: ['ogre', 'golem'], boss: 'matron' },
+  { depth: 2, kinds: ['slime', 'wraith', 'spider', 'ghoul'], elites: ['golem', 'ogre'], boss: 'drowned' },
+  { depth: 3, kinds: ['skeleton', 'hound', 'wraith', 'ghoul'], elites: ['ogre', 'golem'], boss: 'colossus' },
+  { depth: 4, kinds: ['wraith', 'hound', 'spider', 'ghoul'], elites: ['golem', 'ogre'], boss: 'wyrm' },
+  { depth: 0, kinds: ['imp', 'bat', 'slime', 'skeleton'], elites: ['ogre'], boss: 'pitboss', rules: ['thief'], hard: true },
+  { depth: 1, kinds: ['moth', 'ghoul', 'skeleton', 'bat'], elites: ['ogre', 'golem'], boss: 'jester', rules: ['inverted'], hard: true },
+  { depth: 2, kinds: ['beetle', 'wraith', 'spider', 'ghoul'], elites: ['golem', 'ogre'], boss: 'croupier', rules: ['brittle'], hard: true },
+  { depth: 3, kinds: ['toad', 'hound', 'wraith', 'ghoul'], elites: ['ogre', 'golem'], boss: 'abbess', rules: ['hollow'], hard: true },
+  { depth: 4, kinds: ['wisp', 'hound', 'spider', 'ghoul'], elites: ['golem', 'ogre'], boss: 'voiddealer', rules: ['shackled', 'silence'], hard: true },
 ];
 
 /** The rules each boss always carries. */
-export const BOSS_RULES: Record<string, RuleId[]> = { warden: ['armor', 'fog'], matron: ['noRepeat', 'leech'], drowned: ['leech', 'fog', 'clumsy'], colossus: ['greedy', 'armor', 'thorns'], wyrm: ['chaos', 'spite'] };
+export const BOSS_RULES: Record<string, RuleId[]> = { warden: ['armor', 'fog'], matron: ['noRepeat', 'leech'], drowned: ['leech', 'fog', 'clumsy'], colossus: ['greedy', 'armor', 'thorns'], wyrm: ['chaos', 'spite'],
+  pitboss: ['taxman', 'armor'], jester: ['inverted', 'fog'], croupier: ['enrage', 'greedy'], abbess: ['hollow', 'leech'], voiddealer: ['silence', 'shackled', 'shuffle'] };
 
 /** An item's or charm's rarity: 0 Common, 1 Uncommon, 2 Rare, 3 Legendary (round 26). */
 export type Rarity = 0 | 1 | 2 | 3;
@@ -137,7 +159,8 @@ export const COPYABLE: string[] = ['whetstone', 'fangs', 'twin', 'trinity', 'lad
   'headsman', 'bloodpact', 'martyr', 'worldeater', 'brokencrown'];
 
 /** Rules Broken Crown counts: the ones that weaken a throw. */
-export const CROWN_RULES: RuleId[] = ['deadSuit', 'faceless', 'weary', 'armor', 'noRepeat', 'clumsy', 'fog', 'cramped'];
+export const CROWN_RULES: RuleId[] = ['deadSuit', 'faceless', 'weary', 'armor', 'noRepeat', 'clumsy', 'fog', 'cramped',
+  'inverted', 'hollow', 'shackled', 'silence', 'brittle'];
 
 /**
  * Charms (round 26): one is picked before a run and lasts all of it. It takes no item slot.

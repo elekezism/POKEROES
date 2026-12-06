@@ -1,0 +1,242 @@
+# POKEROES content expansion: plan
+
+5 heroes, 5 bosses with their maps, 40 items, 10 charms. Approved plan, 2026-12-06.
+
+## 1. Why, and what the numbers say
+
+The goal is more creative builds, not just more things. The bot reports (round 28, Normal,
+1,000 runs) show where builds are thin today:
+
+- **All 10 build families win, but in their own lane.** Win rates are 2–7% each. Wins that put
+  two families together are rare (0 of 5 for Tide, 1 of 5 for Ladder). Players pick a family and
+  stay in it; few items reward mixing.
+- **Some hands have no build.** Four of a Kind, Straight Flush and Five of a Kind have no family.
+  Five of a Kind can't even be made without duplicate cards.
+- **Some systems have few payoffs.** Sundering cards (deck thinning), card upgrades, monster
+  rules, item order and discards each have 1–3 items. None is a build you can aim for.
+
+**The risk of adding 40 items:** with 108 items instead of 68, any one item shows up in a shop
+about a third less often. Combos you're chasing get harder to find. The plan handles this in
+section 6.
+
+## 2. Where the new maps go (decided: C, 2026-12-06)
+
+Today a run is 5 maps in a fixed order, each ending in its boss. The 5 new maps can fit in three
+ways:
+
+| | How it works | Good | Bad |
+|---|---|---|---|
+| **A. Longer run** | 10 maps in order | Simple; every boss every run | Runs twice as long (~40 min). Depth HP scaling (+15% a map, compounding) makes map 10 about 3.5x map 5's HP, so every number needs retuning |
+| **B. Random pair** | Each depth (1–5) has two maps; the run draws one | Same run length; runs differ | You can't plan for a boss; you meet each boss only half the time |
+| **C. Player chooses** | After each boss, pick the next map from the two at that depth, with each boss's name, rules and look shown | Same run length; a new decision each map; you can steer toward bosses your build beats | Players may always dodge the hard boss (fix: give the harder map a better reward, e.g. a Rare item room) |
+
+**Decided: C.** It adds a real choice, keeps runs at 10–20 minutes, and fits the boss intro
+screens already built. The first map's choice happens on the map screen at run start. The harder
+map of each pair gets a better reward (a Rare item room) so players don't always dodge it.
+Built in round 31: the bot test showed that the reward alone made the hard path the easier one
+(9.0% wins against 5.5% on Normal), so every monster on a hard map has `hardMonHpPct` (115%) of its HP.
+With that, the hard path wins 4.4% against the standard path's 5.5%.
+
+## 3. Five new bosses and maps
+
+Each new map pairs with an existing one at the same depth and difficulty. Each boss brings one
+**new rule** (8 new rules in all, added to the normal monster pools from that depth on), so the
+new bosses play differently, not just look different.
+
+| Depth | Map | Boss | Look | Rules | Line |
+|---|---|---|---|---|---|
+| 1 | The Velvet Pit (casino cellar, red felt) | **Vox-Eye**, Voice of the Velvet Pit (was the Pit Boss) | The user's painting: one great eye in a ring of speakers and sound waves | **Taxman** (each throw costs $2; at $0 it costs 3 HP), Armored | "Hear that? The House takes its cut." |
+| 2 | The Hall of Masks (theatre, velvet curtains) | **Archon of the Chroma**, Lord of the Masks (was the Hanged Jester) | The user's painting: a masked robed mage in stained-glass colours with a galaxy staff | **Inverted** (2s score as Aces and Aces as 2s), Fog | "Every colour you see is a lie." |
+| 3 | The Gearworks (brass clocks, steam) | **Chronos-Eye Wraith**, Keeper of the Hours (was the Clockwork Croupier) | The user's painting: an eye in a gear, wrapped in dark smoke, with orbiting clock parts | **Enrage** (attacks 1 turn sooner after each of its attacks), Greedy | "Your time is up." |
+| 4 | The Rot Chapel (mossy stone, green candles) | **Sylph of Decay**, Mother of Rot (was the Plague Abbess) | The user's painting: a rotting winged fairy covered in eyes | **Hollow** (cards with no upgrade score half points), Leech | "All plain things rot." |
+| 5 | The Empty Table (void, one floating card table) | **The Seraph of Eyes**, Watcher of the Empty Table (was the Void Dealer; changed 2026-12-06 at the user's request) | The user's own painted art: a hooded figure in a red-trimmed robe with a white three-eyed mask, a rainbow halo and three pairs of eye-covered wings. Drawn from `assets/boss-seraph-sheet.png`, the 30 frames of the user's GIF, not pixel art | **Silence** (no Rites this fight), **Shackled** (your leftmost item does nothing), **Shuffle** (your items change order each throw) | "I have seen every hand you will play." |
+
+**Boss art (2026-12-06, at the user's request):** every boss is now the user's own painted art, not
+pixel art. The Seraph is a 30-frame animation; the other nine are stills from the user's sheet, cut by
+`tools/boss-cut.py` into `assets/boss-<id>.png`, that breathe or hover in place. Each boss keeps its id,
+rules and numbers. The five old bosses became: the Gatewarden → **Oblivion Sphinx** (Riddler at the
+Gate), the Hollow Matron → **The Crawling Eye-Stalker** (Mother of a Thousand Eyes), the Drowned
+Knight → **Spinal-Hydra** (Coils of the Drowned Vault), the Bone Colossus → **Flesh-Weaver's
+Masterpiece** (Pride of the Bone Court), the Ashen Wyrm → **The Flayed Cathedral** (The House Itself).
+The old pixel figures stay in the code and show only until a painting has loaded.
+
+Two more new rules for normal monsters: **Pickpocket** (steals $3 when it hits you) and
+**Brittle** (your Crystal cards always shatter).
+
+**New regular monsters:** each new map reuses 3 existing kinds and adds 1 new one (Card Imp,
+Mask Moth, Brass Beetle, Rot Toad, Star Wisp). That's 5 more monster sprites. They could be
+dropped to save art time, but the maps would then look like reskins.
+
+**Boss variants:** like the current bosses, each new boss gets 3 rule sets, and the map draws one.
+
+## 4. Five new heroes
+
+Each new hero is built around one of the thin systems from section 1, so picking that hero
+points you at a new build.
+
+| # | Hero | Title | HP | Discards | Hand bonus | Ability | Look | Line |
+|---|---|---|---|---|---|---|---|---|
+| 6 | **Mother Grim** | The Undertaker | 70 | 3 | Four of a Kind +2 Mult | **Last Rites:** starts each map with a Sunder Rite; each card you Sunder gives +1 Mult for the rest of the run | Black veil, gravedigger's shovel, lantern | "Every card gets buried." |
+| 7 | **Pell** | The Tinker | 55 | 3 | Two Pair +1 Mult | **Gearwork:** +1 item slot; the first item you buy on each map is half price | Goggles, backpack of gears, wrench | "Everything has a use." |
+| 8 | **Odile** | The Jeweller | 60 | 3 | Straight Flush +3, Flush +1 Mult | **Polish:** Card Altar upgrades cost half; each scored upgraded card gives +1 Mult | Loupe over one eye, gem-studded gloves | "Every card can shine." |
+| 9 | **Nyx** | The Rulethief | 65 | 3 | Three of a Kind +1 Mult | **Loophole:** +3 Mult for each rule on the monster | Masked thief draped in broken wax seals | "Rules are for the House." |
+| 10 | **Sable** | The Shuffler | 55 | 5 | Pair +1 Mult | **Riffle:** each discard gives +1 hand size on the next throw (up to +2) | Long coat lined with cards, cards flowing between hands | "Cut, shuffle, deal again." |
+
+All numbers are starting points for the bot to tune.
+
+**Unlocks (decided: ladder only, 2026-12-06).** The ladder continues as today: a Brutal win with
+hero N opens hero N+1 on Normal, so Mother Grim opens after a Brutal win with Lucky Sal, and Sable
+after a Brutal win with Nyx. Reaching Sable takes 9 Brutal wins in all. The new heroes are a
+long-term goal, not something most players see early.
+
+## 5. Forty new items
+
+Five new build families, each with 5–6 items, plus 7 **bridge** items that link existing
+families. Rarity: 15 Common, 16 Uncommon, 7 Rare, 2 Legendary.
+
+### Graveyard: thin the deck (Sunder)
+Works with Bone Saw, Gravedigger and Mother Grim.
+
+1. **Ossuary** (U): +1 Mult for each card your deck is below its starting size.
+2. **Tombstone** (C): every shop offers a Sunder Rite.
+3. **Grave Robber** (C): each card you Sunder gives +3 points on every throw for the rest of the run.
+4. **Bare Bones** (R): x2 Mult while your deck has 30 cards or fewer.
+5. **Exhume** (U): discarded face cards are destroyed and give $2.
+6. **Bone Tithe** (C): each Sunder heals 3 HP.
+
+### Armory: many items, item order
+Works with Vanguard, Mimic, Echo Stone and Pell.
+
+7. **Tool Belt** (U): +2 Mult for each item you hold.
+8. **Weapon Rack** (R): your leftmost item acts twice (Echo Stone does the rightmost).
+9. **Collector's Case** (U): x1.5 Mult if you hold items of 3 or more rarities.
+10. **Pawn Ticket** (C): selling an item gives its full price.
+11. **Magpie** (C): +1 Mult for each item you've bought this run.
+
+### Jeweller: card upgrades
+Works with Ember Brand, Midas Hand, Glass Ladder and Odile.
+
+12. **Jeweller's Loupe** (C): +2 Mult for each different upgrade among the scored cards.
+13. **Rune Lantern** (U): scored Runed cards also give $1.
+14. **Crystal Heart** (R): each Crystal card that shatters gives this item +x0.1 Mult for the run.
+15. **Masterwork** (U): upgraded cards score +10 points.
+16. **Tuning Fork** (R): Resonant cards score 3 times instead of 2.
+17. **Gem Cutter** (C): your first Card Altar upgrade on each map is free.
+
+### Rulebreaker: turn monster rules into power
+Works with Broken Crown, Rule Key, Nullstone and Nyx.
+
+18. **Contract** (C): +$1 for each rule on a monster you kill.
+19. **Fine Print** (U): cards zeroed by Dead Suit or Faceless score 5 points instead of 0.
+20. **Echo Chamber** (U): +4 Mult for each time in a row you've thrown the same hand type (Echo
+    still zeroes the repeat, so this fights the Matron).
+21. **Shackles** (U): the monster's first attack comes 1 throw later for each rule it has.
+22. **Rule Eater** (L): each rule on a monster you kill gives this item +x0.1 Mult for the run.
+
+### High Roller: Four of a Kind, Straight Flush, Five of a Kind
+The hands no family uses today.
+
+23. **Quad Crown** (U): x2 Mult on Four of a Kind.
+24. **Royal Road** (R): each Straight Flush you throw levels Straight Flush by 1.
+25. **Loaded Deck** (U): at the start of each map, add a copy of your deck's most common rank.
+    This makes Five of a Kind possible.
+26. **Five Fingers** (L): Five of a Kind can be levelled, and scores x3 Mult.
+27. **Kicker** (C): +1 Mult for each thrown card that doesn't score.
+28. **Big Score** (C): +20 points on Four of a Kind or better.
+
+### Tempo: discards and hand size
+Works with Pickpocket, Extra Pocket, Morwen and Sable.
+
+29. **Sleight of Hand** (C): your first discard each fight is free.
+30. **Card Counter** (U): +1 Mult for each card discarded this fight.
+31. **Shuffle Up** (C): discarding exactly 5 cards gives $1.
+32. **Burn Pile** (R): x(1 + 0.15 per discard this fight) Mult.
+33. **Quick Hands** (U): +1 hand size on your first throw each fight.
+
+### Bridges: link two existing families
+These are the items most likely to produce builds no one has tried.
+
+34. **Wedding Ring** (U): each suit ring also counts the other suit of its colour (Hearts with
+    Diamonds, Spades with Clubs). *Tide + rings*
+35. **Court Ladder** (U): x2 Mult on a Straight made of 10, J, Q, K, A. *Ladder + Court*
+36. **Gilded Fang** (U): Gilded cards in a Pair give $1 and +3 Mult. *Hoard + Fangs*
+37. **Thorned Heart** (C): when hit, +1 Mult on your next throw for every 5 damage taken.
+    *Thornwall + any*
+38. **Low Court** (C): 2s count as face cards. *Gutter + Court*
+39. **Tidal Ladder** (R): for items, a Straight also counts as a Flush, and a Flush as a
+    Straight. *Tide + Ladder*
+40. **Ante Up** (C): pay $2 when a fight starts for +6 Mult that fight. *Hoard + any*
+
+## 6. Ten new charms
+
+Charms set a run's direction before the first shop, so these point at the new families.
+
+| Charm | Rarity | Effect | Unlock |
+|---|---|---|---|
+| **Gravekeeper's Lantern** | C | Start with 2 Sunder Rites | Sunder 20 cards |
+| **Weighted Deck** | C | Remove every 2 and 3 from your starting deck | Throw 50 Pairs |
+| **Route Compass** | C | Pick the next map from both options plus a preview of the map after it | Reach map 3 |
+| **Tool Kit** | U | Start with a random Common item | Buy 30 items |
+| **Fifth Ace** | U | Add a 5th Ace to your deck | Throw a Four of a Kind |
+| **Wild Card** | U | One random card in your deck counts as every suit | Throw 25 Flushes |
+| **Debt Marker** | R | Start with $25; shop items cost $1 more | Hold $60 at once |
+| **Glass Pact** | R | Every starting card is Crystal; -30% max HP | Shatter 25 Crystal cards |
+| **Two-Faced Coin** | R | Each fight, a coin flip: x1.5 Mult or x0.75 Mult for that fight | Win with Lucky Sal |
+| **Old Friend** | L | Also get a second hero's ability (picked at random) at half strength | Unlock all 10 heroes |
+
+## 7. Keeping 108 items from flooding the shop
+
+1. **Most new items start locked.** The 7 bridges and the Common Graveyard and Tempo items are
+   open from the start. The other 28 unlock through new achievements (one per item, as round 26
+   did) or by unlocking the matching hero. A new player sees the same shop as today.
+2. **Bigger shops (decided, 2026-12-06).** Shops show 4 items instead of 3. Today the 3 is
+   written into the engine (`shopOffers` in `src/game/engine.ts`); it moves to a new
+   `shopItems` setting in `data/config.json`, default 4. Oath 2 still removes one slot (4 becomes
+   3). The steering that already exists stays: at `familyOfferChance` (45%), the first slot
+   offers an item from the family you hold the most of, so with 4 slots the other 3 are random.
+   The shop screen needs a layout that fits 4 items on a phone. More choice per shop makes runs
+   easier, so the round 35 balance pass checks that Normal stays at a 4–8% win rate.
+
+## 8. Things that change outside the content
+
+- **Leaderboard:** the Worker replays runs with the engine's rules. New items and maps change
+  what a seed does, so old scores won't replay. **Plan:** start a new season. Version the boards,
+  keep the old top scores visible as "Season 1", and redeploy the Worker in the same release.
+- **Saved runs:** a run saved mid-way by the old version can't load in the new one. It will end
+  with a message, not crash.
+- **Codex and achievements screens** need room for 15 families, 108 items, 30 charms and the new
+  achievements (scrolling pages).
+- **Hero select:** 10 heroes won't fit as 5 tall cards. It needs a 2-column grid or a carousel
+  (a mockup comes with the hero round).
+
+## 9. Build order
+
+Each round ships on its own, with tests, bot runs and screenshots. Concept sheets come before
+each art round, like round 30.
+
+| Round | What | Why this order |
+|---|---|---|
+| 31 | Map choice (section 2), 8 new rules, 5 bosses and maps, 5 new monsters | Independent of items and heroes; changes run structure, so it goes first |
+| 32 | Items 1–22 (Graveyard, Armory, Jeweller, Rulebreaker), their families in the bot, 4-item shops | The heroes depend on these systems existing |
+| 33 | Items 23–40 (High Roller, Tempo, bridges), 10 charms, new achievements | |
+| 34 | 5 heroes, the select-screen redesign, unlock paths, reveal screens | Last, so each hero lands on top of its build |
+| 35 | Balance pass on held-out seeds, new leaderboard season | |
+
+## 10. How we'll know it worked
+
+Measured with the bot on held-out seeds after round 35, compared with round 28:
+
+- **Mixed builds:** wins that put 2 or more families together rise from roughly 15% to 35% or more.
+- **Every family can win:** all 15 families win between 3% and 10% on Normal.
+- **No must-pick item:** no single item is taken in more than 40% of runs.
+- **Heroes are even:** each hero's Normal win rate is within 3 points of the average.
+- **Runs stay the same length:** median turns per run within 10% of today (about 42–46).
+- **Normal doesn't get easier or harder overall:** win rate stays between 4% and 8%.
+- Plus your own play: you try at least 3 builds you couldn't make before.
+
+## Decisions for you
+
+1. ~~Map structure~~: **C, player chooses** (decided).
+2. ~~New hero unlocks~~: **ladder only** (decided).
+3. ~~Shop~~: **4 random items per shop** (decided).
+4. Anything to cut, swap or rename among the heroes, bosses, items and charms.

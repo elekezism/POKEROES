@@ -9,9 +9,12 @@ const tune: Record<string, number> = Object.fromEntries(
   Object.entries(config).filter(([, v]) => typeof v === 'object').map(([k, v]) => [k, (v as { value: number }).value]),
 );
 
+/** Starts a run and takes the first map on the route screen (round 31), as most tests want a map. */
+const begin = (...a: Parameters<typeof newRun>): RunState => { const s = newRun(...a); return s.screen === 'route' ? step(a[0], s, { t: 'route', i: 0 }).state : s; };
+
 /** Plays a run by always taking the first legal action, up to a step limit. */
 function playFirstChoice(seed: number, limit = 400): RunState {
-  let s = newRun(tune, seed, 'knight');
+  let s = begin(tune, seed, 'knight');
   for (let i = 0; i < limit && !isOver(s); i++) s = step(tune, s, legalActions(tune, s)[0]).state;
   return s;
 }
@@ -27,12 +30,12 @@ describe('random streams', () => {
 
 describe('newRun', () => {
   it('builds the same run from the same seed and a different map from another seed', () => {
-    expect(newRun(tune, 7, 'knight')).toEqual(newRun(tune, 7, 'knight'));
-    expect(newRun(tune, 8, 'knight').map).not.toEqual(newRun(tune, 7, 'knight').map);
+    expect(begin(tune, 7, 'knight')).toEqual(begin(tune, 7, 'knight'));
+    expect(begin(tune, 8, 'knight').map).not.toEqual(begin(tune, 7, 'knight').map);
   });
 
   it('starts with the full deck, the hero HP and the starting gold from the config', () => {
-    const s = newRun(tune, 1, 'brute');
+    const s = begin(tune, 1, 'brute');
     expect(s.deck).toHaveLength(52);
     expect(s.hp).toBe(config.brute_hp.value);
     expect(s.gold).toBe(config.startGold.value);
@@ -51,14 +54,14 @@ describe('step', () => {
   });
 
   it('never changes the state it was given', () => {
-    const s = newRun(tune, 5, 'witch');
+    const s = begin(tune, 5, 'witch');
     const copy = structuredClone(s);
     step(tune, s, legalActions(tune, s)[0]);
     expect(s).toEqual(copy);
   });
 
   it('enters a fight with a full hand and the first monster on its own countdown', () => {
-    const s0 = newRun(tune, 9, 'knight');
+    const s0 = begin(tune, 9, 'knight');
     const { state: s, events } = step(tune, s0, { t: 'enter', node: s0.map.nodes.find(n => n.r === 0)!.id });
     expect(s.screen).toBe('fight');
     expect(s.fight!.slots.every(c => c !== null)).toBe(true);
@@ -68,7 +71,7 @@ describe('step', () => {
   });
 
   it('refuses a throw of no cards with a message and leaves the run as it was', () => {
-    const s0 = newRun(tune, 9, 'knight');
+    const s0 = begin(tune, 9, 'knight');
     const s = step(tune, s0, { t: 'enter', node: s0.map.nodes.find(n => n.r === 0)!.id }).state;
     const res = step(tune, s, { t: 'throw', slots: [] });
     expect(res.events).toEqual([{ t: 'msg', text: 'Raise 1 to 5 cards above your hand first' }]);
@@ -84,7 +87,7 @@ describe('step', () => {
 describe('card pack', () => {
   /** A run standing in a shop with enough gold for one pack. */
   function inShop(seed: number): RunState {
-    const s = newRun(tune, seed, 'knight');
+    const s = begin(tune, seed, 'knight');
     return { ...s, screen: 'shop', gold: tune.packCost + 1,
       shop: { offers: [null, null, null], reroll: tune.rerollCost, heal: tune.healCost, nextMap: false, pack: { cost: tune.packCost, sold: false } } };
   }
@@ -115,7 +118,7 @@ describe('card pack', () => {
 describe('difficulty modes', () => {
   /** The first fight's monster in a mode, from one seed. */
   function firstMonster(mode: 'normal' | 'brutal' | 'hell') {
-    const s = newRun(tune, 11, 'knight', mode);
+    const s = begin(tune, 11, 'knight', mode);
     const enter = legalActions(tune, s).find(a => a.t === 'enter')!;
     return step(tune, s, enter).state.fight!.mon;
   }
@@ -135,7 +138,7 @@ describe('difficulty modes', () => {
   });
 
   it('plays a save without a mode as Normal', () => {
-    const s = newRun(tune, 11, 'knight');
+    const s = begin(tune, 11, 'knight');
     delete (s as { mode?: string }).mode;
     const enter = legalActions(tune, s).find(a => a.t === 'enter')!;
     expect(step(tune, s, enter).state.fight!.mon.maxHp).toBe(firstMonster('normal').maxHp);
@@ -145,7 +148,7 @@ describe('difficulty modes', () => {
 describe('Rites', () => {
   /** A run in its first fight, holding the given Rites. */
   function inFight(rites: string[]): RunState {
-    const s = newRun(tune, 21, 'knight');
+    const s = begin(tune, 21, 'knight');
     const f = step(tune, s, legalActions(tune, s).find(a => a.t === 'enter')!).state;
     return { ...f, rites };
   }
@@ -189,7 +192,7 @@ describe('Rites', () => {
 describe('Codex locks', () => {
   it('never offers a locked item in a shop, however often it rerolls', () => {
     const locked = ['die', 'mirror', 'scatter', 'hourglass', 'bighands', 'nullstone'];
-    let s = newRun(tune, 5, 'knight', 'normal', locked);
+    let s = begin(tune, 5, 'knight', 'normal', locked);
     s = { ...s, screen: 'shop', gold: 10_000,
       shop: { offers: [null, null, null], reroll: 0, heal: tune.healCost, nextMap: false, pack: { cost: tune.packCost, sold: true } } };
     const seen = new Set<string>();
@@ -204,7 +207,7 @@ describe('boss variants', () => {
     const { BOSS_VARIANTS, MAPS } = await import('../../src/game/data');
     const sets = new Set<string>();
     for (let seed = 0; seed < 30; seed++) {
-      const r = newRun(tune, seed, 'knight').map.bossRules!;
+      const r = begin(tune, seed, 'knight').map.bossRules!;
       expect(BOSS_VARIANTS[MAPS[0].boss].map(v => v.join())).toContain(r.join());
       sets.add(r.join());
     }
@@ -214,7 +217,7 @@ describe('boss variants', () => {
 
 describe('Oaths', () => {
   it('Oath 1 adds a boss rule, Oath 2 shows 2 shop items, Oath 3 removes interest, Oath 5 raises prices', () => {
-    const plain = newRun(tune, 9, 'knight'), sworn = newRun(tune, 9, 'knight', 'normal', [], 5);
+    const plain = begin(tune, 9, 'knight'), sworn = begin(tune, 9, 'knight', 'normal', [], 5);
     expect(sworn.map.bossRules!.length).toBe(plain.map.bossRules!.length + 1);
     // Win the first fight's reward screen by hand: give the run a reward and enter the shop.
     const toShop = (s: RunState) => step(tune, { ...s, screen: 'reward', gold: 40,
@@ -230,7 +233,7 @@ describe('Oaths', () => {
 describe('bridge items', () => {
   it('Crowned Ace adds it_crown Mult for a scored Ace', async () => {
     const { scoreThrow } = await import('../../src/game/engine');
-    const s = newRun(tune, 21, 'knight');
+    const s = begin(tune, 21, 'knight');
     const f = step(tune, s, legalActions(tune, s).find(a => a.t === 'enter')!).state;
     const ace = f.deck.find(c => c.id === f.fight!.slots[0])!;
     ace.r = 14; ace.enh = null; f.fight!.mon.rules = [];
@@ -243,7 +246,7 @@ describe('bridge items', () => {
 
 describe('fight bounties', () => {
   it('every fight draws a bounty, and a met no-discard bounty pays bountyGold on the kill', () => {
-    const s = newRun(tune, 21, 'knight');
+    const s = begin(tune, 21, 'knight');
     const f = step(tune, s, legalActions(tune, s).find(a => a.t === 'enter')!).state;
     expect(f.fight!.bounty).toBeDefined();
     const sure = { ...f, fight: { ...f.fight!, bounty: { id: 'nodisc' as const }, mon: { ...f.fight!.mon, hp: 1, rules: [] } } };
@@ -253,7 +256,7 @@ describe('fight bounties', () => {
     expect(b.gold).toBe(tune.bountyGold);
   });
   it('draws fight and elite rules with the map, so the map can show them', () => {
-    const s = newRun(tune, 3, 'knight');
+    const s = begin(tune, 3, 'knight');
     expect(s.map.nodes.filter(n => n.type === 'fight').every(n => n.rules && n.rules.length === 1)).toBe(true);
   });
 });
@@ -262,7 +265,7 @@ describe('boss check', () => {
   it('works out the coming boss from the same numbers makeMonster uses', async () => {
     const { bossCheck } = await import('../../src/game/engine');
     for (const mode of ['normal', 'hell'] as const) {
-      const s = newRun(tune, 4, 'rogue', mode);
+      const s = begin(tune, 4, 'rogue', mode);
       const B = bossCheck(tune, s);
       expect(B.hp).toBe(Math.round(tune[`${B.kind}_hp`] * tune[`${mode}_hp`] / 100));
       expect(B.cd).toBe(mode === 'hell' ? Math.min(B.cdMax, tune.hellFirstCd) : B.cdMax);
@@ -274,7 +277,7 @@ describe('boss check', () => {
 describe('item slots', () => {
   it('starts with itemSlots and gains bossSlotBonus when the first boss dies', async () => {
     const { itemSlots } = await import('../../src/game/engine');
-    const s = newRun(tune, 21, 'knight');
+    const s = begin(tune, 21, 'knight');
     expect(itemSlots(tune, s)).toBe(tune.itemSlots);
     const f = step(tune, s, legalActions(tune, s).find(a => a.t === 'enter')!).state;
     const boss = { ...f, fight: { ...f.fight!, bounty: undefined, mon: { ...f.fight!.mon, boss: true, hp: 1, rules: [] } } };
@@ -284,7 +287,7 @@ describe('item slots', () => {
 });
 
 describe('round 21: sorted hand, discards per fight, run score', () => {
-  const enter = (seed: number) => { const s = newRun(tune, seed, 'knight'); return step(tune, s, legalActions(tune, s).find(a => a.t === 'enter')!).state; };
+  const enter = (seed: number) => { const s = begin(tune, seed, 'knight'); return step(tune, s, legalActions(tune, s).find(a => a.t === 'enter')!).state; };
   const ranks = (s: RunState) => s.fight!.slots.filter((x): x is number => x !== null).map(id => s.deck.find(c => c.id === id)!).filter(c => !c.fog).map(c => c.r);
 
   it('deals the hand sorted from highest rank to lowest, and keeps it sorted after a discard', () => {
@@ -305,7 +308,7 @@ describe('round 21: sorted hand, discards per fight, run score', () => {
 
   it('scores a run from its kills and multiplies it for the mode', async () => {
     const { runScore, rankFor } = await import('../../src/game/engine');
-    const s = newRun(tune, 1, 'knight');
+    const s = begin(tune, 1, 'knight');
     s.stats = { ...s.stats, kills: 5, elites: 1, bosses: 1, best: 400 };
     const n = runScore(tune, s);
     expect(n.total).toBe(3 * tune.score_fight + tune.score_elite + tune.score_boss + 20 * tune.score_throw);
@@ -322,7 +325,7 @@ describe('round 25 rules', () => {
   const fogged = (s: RunState) => s.fight!.slots.filter((id): id is number => id !== null).filter(id => s.deck.find(c => c.id === id)!.fog).length;
 
   it('keeps at most fogCount cards face down in the hand across discards', () => {
-    let s = enterFirst(newRun(tune, 3, 'witch'));
+    let s = enterFirst(begin(tune, 3, 'witch'));
     s.fight!.mon.rules = [{ id: 'fog' }]; s.fight!.disc = 3;
     for (let k = 0; k < 3; k++) {
       s = step(tune, s, { t: 'discard', slots: [0] }).state;
@@ -333,14 +336,14 @@ describe('round 25 rules', () => {
 
   it('lets one big monster hit take the hero from full HP to dead (no hit cap)', async () => {
     const { hitDamage } = await import('../../src/game/engine');
-    const s = newRun(tune, 3, 'rogue');
+    const s = begin(tune, 3, 'rogue');
     expect(hitDamage(tune, s, 10000, false)).toBe(10000);
     expect(hitDamage(tune, s, 10000, true)).toBe(10000);
     expect(hitDamage(tune, s, 3, false)).toBe(3);
   });
 
   it('lets a huge throw kill a boss outright, with no phase line', () => {
-    const s = enterFirst(newRun(tune, 5, 'knight'));
+    const s = enterFirst(begin(tune, 5, 'knight'));
     const m = s.fight!.mon;
     Object.assign(m, { boss: true, hp: 900, maxHp: 900, rules: [{ id: 'thorns' }], cd: 9, cdMax: 9 });
     s.fight!.bounty = undefined;
@@ -353,7 +356,7 @@ describe('round 25 rules', () => {
     const { MAPS } = await import('../../src/game/data');
     const { depthHpMul } = await import('../../src/game/engine');
     for (const mode of ['normal', 'brutal', 'hell'] as const) {
-      const s = newRun(tune, 9, 'knight', mode);
+      const s = begin(tune, 9, 'knight', mode);
       const boss = s.map.nodes.find(n => n.type === 'boss')!;
       s.nodeId = s.map.nodes.find(n => n.next.includes(boss.id))!.id;
       const kind = MAPS[0].boss;
@@ -367,11 +370,11 @@ describe('round 25 rules', () => {
     expect(depthHpMul(tune, 4)).toBeGreaterThan(depthHpMul(tune, 1));
   });
 
-  it('puts no elite before row eliteMinRow1 on map 1 and builds five maps', async () => {
+  it('puts no elite before row eliteMinRow1 on map 1 and has two maps at each of five depths', async () => {
     const { MAPS } = await import('../../src/game/data');
-    expect(MAPS.length).toBe(tune.mapCount);
+    for (let d = 0; d < tune.mapCount; d++) expect(MAPS.filter(m => m.depth === d).length).toBe(2);
     for (let seed = 0; seed < 60; seed++) {
-      const s = newRun(tune, seed, 'knight');
+      const s = begin(tune, seed, 'knight');
       expect(s.map.nodes.filter(n => n.type === 'elite' && n.r < tune.eliteMinRow1)).toEqual([]);
     }
   });

@@ -135,3 +135,53 @@
   model: "claude-opus-5-5"
   date: 2026-12-01
   ships: true
+- path: assets/boss-seraph-sheet.png
+  origin: you
+  tool: "The user's own animated GIF of the boss (30 frames, 640x360). tools/seraph-cut.py cut the figure from its background; the frames are packed 6 x 5 at 403 x 298 each, 256 colours."
+  date: 2026-12-06
+  ships: true
+- path: assets/boss-warden.png
+  origin: you
+  tool: "Cut from the user's own '9 more bosses' sheet (a 3 x 3 grid of painted bosses) by tools/boss-cut.py, 256 colours."
+  date: 2026-12-06
+  ships: true
+- path: assets/boss-matron.png
+  origin: you
+  tool: "Cut from the user's own '9 more bosses' sheet (a 3 x 3 grid of painted bosses) by tools/boss-cut.py, 256 colours."
+  date: 2026-12-06
+  ships: true
+- path: assets/boss-drowned.png
+  origin: you
+  tool: "Cut from the user's own '9 more bosses' sheet (a 3 x 3 grid of painted bosses) by tools/boss-cut.py, 256 colours."
+  date: 2026-12-06
+  ships: true
+- path: assets/boss-colossus.png
+  origin: you
+  tool: "Cut from the user's own '9 more bosses' sheet (a 3 x 3 grid of painted bosses) by tools/boss-cut.py, 256 colours."
+  date: 2026-12-06
+  ships: true
+- path: assets/boss-wyrm.png
+  origin: you
+  tool: "Cut from the user's own '9 more bosses' sheet (a 3 x 3 grid of painted bosses) by tools/boss-cut.py, 256 colours."
+  date: 2026-12-06
+  ships: true
+- path: assets/boss-pitboss.png
+  origin: you
+  tool: "Cut from the user's own '9 more bosses' sheet (a 3 x 3 grid of painted bosses) by tools/boss-cut.py, 256 colours."
+  date: 2026-12-06
+  ships: true
+- path: assets/boss-jester.png
+  origin: you
+  tool: "Cut from the user's own '9 more bosses' sheet (a 3 x 3 grid of painted bosses) by tools/boss-cut.py, 256 colours."
+  date: 2026-12-06
+  ships: true
+- path: assets/boss-croupier.png
+  origin: you
+  tool: "Cut from the user's own '9 more bosses' sheet (a 3 x 3 grid of painted bosses) by tools/boss-cut.py, 256 colours."
+  date: 2026-12-06
+  ships: true
+- path: assets/boss-abbess.png
+  origin: you
+  tool: "Cut from the user's own '9 more bosses' sheet (a 3 x 3 grid of painted bosses) by tools/boss-cut.py, 256 colours."
+  date: 2026-12-06
+  ships: true

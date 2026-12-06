@@ -9,9 +9,12 @@ const tune: Record<string, number> = Object.fromEntries(
   Object.entries(config).filter(([, v]) => typeof v === 'object').map(([k, v]) => [k, (v as { value: number }).value]),
 );
 
+/** Starts a run and takes the first map on the route screen (round 31), as most tests want a map. */
+const begin = (...a: Parameters<typeof newRun>): RunState => { const s = newRun(...a); return s.screen === 'route' ? step(a[0], s, { t: 'route', i: 0 }).state : s; };
+
 /** A run in its first fight, with the monster's rules cleared and the given items and charm. */
 function fightWith(items: string[], charm?: string, hero: 'brute' | 'knight' = 'brute'): RunState {
-  let s = newRun(tune, 4, hero, 'normal', [], 0, charm);
+  let s = begin(tune, 4, hero, 'normal', [], 0, charm);
   s = step(tune, s, legalActions(tune, s).find(a => a.t === 'enter')!).state;
   s.fight!.mon.rules = [];
   s.items = items.slice();
@@ -74,7 +77,7 @@ describe('items that care about order', () => {
 
 describe('charms', () => {
   it('Deep Pockets gives one more item slot and less max HP', () => {
-    const plain = newRun(tune, 2, 'knight'), pockets = newRun(tune, 2, 'knight', 'normal', [], 0, 'pockets');
+    const plain = begin(tune, 2, 'knight'), pockets = begin(tune, 2, 'knight', 'normal', [], 0, 'pockets');
     expect(itemSlots(tune, pockets)).toBe(itemSlots(tune, plain) + 1);
     expect(pockets.maxHp).toBe(plain.maxHp - tune.ch_pocketsHp);
   });
@@ -105,7 +108,7 @@ describe('charms', () => {
   });
 
   it('the Crown of Rules takes the first rule off every boss', () => {
-    const s = newRun(tune, 9, 'knight', 'normal', [], 0, 'crownrules');
+    const s = begin(tune, 9, 'knight', 'normal', [], 0, 'crownrules');
     const boss = s.map.nodes.find(n => n.type === 'boss')!;
     s.nodeId = s.map.nodes.find(n => n.next.includes(boss.id))!.id;
     const f = step(tune, s, { t: 'enter', node: boss.id }).state.fight!;

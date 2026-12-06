@@ -35,7 +35,7 @@ export interface Fight { /** The side goal for this fight, and what it tracks. *
 export interface AltarOffer { kind: 'add' | 'enh' | 'remove'; card?: Card; cardId?: number; enh?: Upgrade; cost: number; done: boolean }
 
 /** Which screen the run is on. */
-export type Screen = 'map' | 'fight' | 'reward' | 'shop' | 'pack' | 'camp' | 'relic' | 'cache' | 'altar' | 'won' | 'lost';
+export type Screen = 'route' | 'map' | 'fight' | 'reward' | 'shop' | 'pack' | 'camp' | 'relic' | 'cache' | 'altar' | 'won' | 'lost';
 
 /** A whole run, as plain data: it saves as JSON and loads back unchanged. */
 export interface RunState {
@@ -66,7 +66,12 @@ export interface RunState {
   rites?: string[];
   counters: Record<string, number>;
   levels: Record<HandId, number>;
+  /** The depth, 0 to 4: how many bosses are behind the run. */
   mapIndex: number;
+  /** Which map in MAPS the run is on (round 31). Saves from before have none: the depth's original map. */
+  mapId?: number;
+  /** The next depth's two maps, made in advance, while the player picks one (round 31). */
+  route?: { opts: number[]; maps: RunState['map'][] } | null;
   map: { rows: number; nodes: MapNode[]; /** The boss's rules on this map, drawn when the map is made. */ bossRules?: RuleId[] };
   nodeId: number | null;
   screen: Screen;
@@ -89,6 +94,7 @@ export interface RunState {
 /** What the player can do. Throw and discard name hand slots, in the order the cards were raised. */
 export type Action =
   | { t: 'enter'; node: number }
+  | { t: 'route'; i: number }
   | { t: 'discard'; slots: number[] }
   | { t: 'throw'; slots: number[] }
   | { t: 'reward'; i: number }
@@ -142,6 +148,7 @@ export type GameEvent =
   | { t: 'rite'; rite: string; slots: number[]; cardIds: number[]; copy: Card | null }
   | { t: 'packPick'; card: Card | null }
   | { t: 'newMap'; mapIndex: number; healed: number }
+  | { t: 'route'; mapId: number }
   | { t: 'screen'; to: Screen }
   | { t: 'move'; from: number; to: number }
   | { t: 'charm'; charm: string; text: string }
@@ -167,6 +174,11 @@ export function heroBonus(tune: Tune, heroId: HeroId, type: HandId): number {
   const k = HEROES.find(h => h.id === heroId)!.bonus[type];
   return k ? tune[k] : 0;
 }
+
+/** The map the run is on (round 31). */
+export const curMap = (s: RunState) => MAPS[s.mapId ?? s.mapIndex];
+/** The maps at a depth, by index in MAPS (round 31: two per depth). */
+export const mapsAtDepth = (d: number): number[] => MAPS.map((m, i) => (m.depth === d ? i : -1)).filter(i => i >= 0);
 
 /** True when the current monster carries the rule. */
 export function hasRule(s: RunState, id: RuleId): boolean {
@@ -235,7 +247,7 @@ export function newRun(tune: Tune, seed: number, heroId: HeroId, mode: Mode = 'n
     stats: { kills: 0, best: 0, score: 0, throws: 0, discards: 0 },
   };
   if (charm) applyCharm(tune, s, charm);
-  s.map = genMap(tune, s);
+  openRoute(tune, s);
   return s;
 }
 
@@ -291,16 +303,33 @@ function genMap(tune: Tune, s: RunState): RunState['map'] {
     });
   }
   byRow[rows - 1].forEach(a => a.next.push(boss.id));
-  const bossRules = pick(s.streams, 'map', BOSS_VARIANTS[MAPS[s.mapIndex].boss]).slice();
-  const mi = s.mapIndex;
+  const M = curMap(s), bossRules = pick(s.streams, 'map', BOSS_VARIANTS[M.boss]).slice();
+  const mi = s.mapIndex, extra = M.rules ?? [];
+  // A hard map (round 31) always has an Artifact room, and it offers rarer items.
+  if (M.hard && !nodes.some(n => n.type === 'artifact')) { const row = byRow[Math.min(rows - 2, 4)] || byRow[2]; const n = row.find(x => x.type !== 'elite') || row[0]; n.type = 'artifact'; }
   nodes.forEach(n => {
     if (n.type === 'elite' && n.r === tune.gateRow) n.rules = [pick(s.streams, 'map', bossRules)];
     else if (n.type === 'elite') n.rules = [pick(s.streams, 'map', POOL_MED.concat(POOL_HARSH)), pick(s.streams, 'map', POOL_MILD)];
-    else if (n.type === 'fight') n.rules = [pick(s.streams, 'map', mi === 0 && n.r < 2 ? POOL_MILD : mi === 0 ? POOL_MILD.concat(POOL_MED) : POOL_MILD.concat(POOL_MED, POOL_HARSH))];
+    else if (n.type === 'fight') n.rules = [pick(s.streams, 'map', mi === 0 && n.r < 2 ? POOL_MILD : mi === 0 ? POOL_MILD.concat(POOL_MED, extra) : POOL_MILD.concat(POOL_MED, POOL_HARSH, extra))];
   });
   // Oath 1: every boss carries one more rule, drawn now so the map shows it.
   if ((s.oath ?? 0) >= 1) bossRules.push(pick(s.streams, 'map', POOL_MED.concat(POOL_MILD).filter(r => !bossRules.includes(r))));
   return { bossRules, rows, nodes };
+}
+
+/**
+ * Makes the current depth's maps and puts the run on the route screen, where the player picks one
+ * (round 31). A depth with one map is entered directly. Both maps are made now, so the screen can
+ * show each boss's rules.
+ */
+function openRoute(tune: Tune, s: RunState): void {
+  const opts = mapsAtDepth(s.mapIndex), keep = s.mapId;
+  const maps = opts.map(id => { s.mapId = id; return genMap(tune, s); });
+  s.mapId = keep;
+  if (opts.length === 1) { s.mapId = opts[0]; s.map = maps[0]; s.route = null; s.nodeId = null; s.screen = 'map'; return; }
+  // Until a map is picked, the run shows the first one (saves and tools that read the map see a real one).
+  s.mapId = opts[0]; s.map = maps[0]; s.nodeId = null;
+  s.route = { opts, maps }; s.screen = 'route';
 }
 
 // ---- Monsters ----------------------------------------------------------------------------
@@ -317,7 +346,7 @@ function makeRule(tune: Tune, s: RunState, id: RuleId): Rule {
  * the damage a throw needs to average to kill it before it kills the hero at their current HP.
  */
 export function bossCheck(tune: Tune, s: RunState): { kind: string; hp: number; atk: number; cd: number; cdMax: number; throws: number; need: number; best: number } {
-  const kind = MAPS[s.mapIndex].boss, mode = s.mode ?? 'normal';
+  const kind = curMap(s).boss, mode = s.mode ?? 'normal';
   const hp = Math.round(tune[`${kind}_hp`] * tune[`${mode}_hp`] / 100);
   const atk = Math.max(1, Math.round(tune[`${kind}_atk`] * tune[`${mode}_atk`] / 100));
   const cdMax = tune[`${kind}_cd`] + (has(s, 'hourglass') ? 1 : 0), cd = mode === 'hell' ? Math.min(cdMax, tune.hellFirstCd) : cdMax;
@@ -348,7 +377,7 @@ export function depthHpMul(tune: Tune, mapIndex: number): number {
 }
 
 function makeMonster(tune: Tune, s: RunState, node: MapNode): Monster {
-  const mi = s.mapIndex, M = MAPS[mi];
+  const mi = s.mapIndex, M = curMap(s);
   let kind: string, rules: Rule[];
   if (node.type === 'boss') {
     kind = M.boss;
@@ -359,8 +388,9 @@ function makeMonster(tune: Tune, s: RunState, node: MapNode): Monster {
     kind = pick(s.streams, 'combat', M.elites);
     rules = node.rules ? node.rules.map(id => makeRule(tune, s, id)) : [makeRule(tune, s, pick(s.streams, 'combat', POOL_MED.concat(POOL_HARSH))), makeRule(tune, s, pick(s.streams, 'combat', POOL_MILD))];
   } else {
-    kind = mi === 0 && node.r === 0 ? 'gnawer' : pick(s.streams, 'combat', M.kinds);
-    const pool = mi === 0 && node.r < 2 ? POOL_MILD : mi === 0 ? POOL_MILD.concat(POOL_MED) : POOL_MILD.concat(POOL_MED, POOL_HARSH);
+    kind = mi === 0 && node.r === 0 ? M.kinds[0] : pick(s.streams, 'combat', M.kinds);
+    const extra = M.rules ?? [];
+    const pool = mi === 0 && node.r < 2 ? POOL_MILD : mi === 0 ? POOL_MILD.concat(POOL_MED, extra) : POOL_MILD.concat(POOL_MED, POOL_HARSH, extra);
     rules = [makeRule(tune, s, pick(s.streams, 'combat', pool))];
   }
   const boss = node.type === 'boss';
@@ -369,7 +399,9 @@ function makeMonster(tune: Tune, s: RunState, node: MapNode): Monster {
   const atkMul = boss ? 1 : mapMul(tune, mi, 'Atk') * (1 + node.r * tune.rowAtkGrowth / 100);
   const mode = s.mode ?? 'normal';
   const oathHp = node.type === 'elite' && (s.oath ?? 0) >= 4 ? tune.oathEliteHp / 100 : 1;
-  const hp = Math.round(tune[`${kind}_hp`] * hpMul * oathHp * tune[`${mode}_hp`] / 100), atk = Math.max(1, Math.round(tune[`${kind}_atk`] * atkMul * tune[`${mode}_atk`] / 100));
+  // Every monster on a hard map (round 31) has hardMonHpPct of its HP, to pay for the Artifact room.
+  const hardHp = M.hard ? tune.hardMonHpPct / 100 : 1;
+  const hp = Math.round(tune[`${kind}_hp`] * hpMul * oathHp * hardHp * tune[`${mode}_hp`] / 100), atk = Math.max(1, Math.round(tune[`${kind}_atk`] * atkMul * tune[`${mode}_atk`] / 100));
   // The Hourglass slows the reset only; in Hell the first countdown is always hellFirstCd.
   const cdMax = tune[`${kind}_cd`] + (has(s, 'hourglass') ? 1 : 0);
   const cd = mode === 'hell' ? Math.min(cdMax, tune.hellFirstCd) : cdMax;
@@ -472,7 +504,9 @@ export function scoreThrow(tune: Tune, s: RunState, slots: number[], preview: bo
       const who: StepWho = { t: 'card', i }, pre = t ? 'Again ' : '';
       const dead = (rule('deadSuit') && c.s === ruleObj('deadSuit').suit) || (rule('faceless') && isFace(c));
       if (dead) { push(who, pre + '0', 'bad'); continue; }
-      let p = cardPts(c.r);
+      // Inverted (round 31): 2s score as Aces and Aces as 2s. Hollow: cards with no upgrade score half.
+      let p = cardPts(rule('inverted') && (c.r === 2 || c.r === 14) ? 16 - c.r : c.r);
+      if (rule('hollow') && !c.enh) p = Math.floor(p / 2);
       if (c.enh === 'serrated') p += tune.enh_serrated;
       if (has(s, 'facepaint') && isFace(c)) p += tune.it_face;
       if (has(s, 'ace') && c.r === 14) p += tune.it_acePts;
@@ -492,7 +526,8 @@ export function scoreThrow(tune: Tune, s: RunState, slots: number[], preview: bo
         mult *= tune.enh_crystal; push(who, `x${tune.enh_crystal} Mult`, 'xmult');
         const safe = has(s, 'glassladder') && ev.contains.straight;
         // A Crystal card breaks at enh_crystalBreak %; with the Clover both rolls must break it.
-        if (!preview && !safe && t === last && roll() < tune.enh_crystalBreak && (!has(s, 'clover') || roll() < tune.enh_crystalBreak)) shatter.push(c);
+        // Brittle (round 31): every Crystal card breaks, unless the Glass Ladder keeps it.
+        if (!preview && !safe && t === last && (rule('brittle') || (roll() < tune.enh_crystalBreak && (!has(s, 'clover') || roll() < tune.enh_crystalBreak)))) shatter.push(c);
       }
       if (c.enh === 'gilded') { gold += tune.enh_gilded; push(who, `+$${tune.enh_gilded}`, 'gold');
         if (has(s, 'midas')) { mult *= tune.it_midas; push(who, `x${f1(tune.it_midas)} Mult`, 'xmult'); } }
@@ -555,6 +590,8 @@ export function scoreThrow(tune: Tune, s: RunState, slots: number[], preview: bo
     }
   };
   s.items.forEach((id, slot) => {
+    // Shackled (round 31): the leftmost item does nothing.
+    if (slot === 0 && rule('shackled')) { push({ t: 'rule' }, 'Shackled: leftmost item does nothing', 'bad'); return; }
     itemAct(id, slot, 0);
     // The Echo Stone charm: the rightmost item acts twice (never a Mimic).
     if (slot === rightmost && charmIs(s, 'echostone') && COPYABLE.includes(id)) itemAct(id, slot, 1);
@@ -620,7 +657,13 @@ function hitMonster(_tune: Tune, s: RunState, amount: number, _ev: GameEvent[]):
 function doThrow(tune: Tune, s: RunState, slots: number[], ev: GameEvent[]): void {
   const F = s.fight!, m = F.mon;
   const cdBefore = m.cd, hpBefore = m.hp;
+  const firstFree = has(s, 'nullstone') && F.throws === 0;
   const res = scoreThrow(tune, s, slots, false);
+  // Taxman (round 31): each throw costs gold, or HP (never below 1) when the gold runs out.
+  if (hasRule(s, 'taxman') && !firstFree) {
+    if (s.gold >= tune.taxGold) { s.gold -= tune.taxGold; ev.push({ t: 'msg', text: `Taxman: -$${tune.taxGold}` }); }
+    else { s.hp = Math.max(1, s.hp - tune.taxHp); ev.push({ t: 'msg', text: `Taxman: no gold, -${tune.taxHp} HP` }); }
+  }
   res.cards.forEach(c => { c.fog = false; });
   slots.forEach(i => { F.slots[i] = null; });
   F.throws++; F.lastType = res.ev.type; F.hex = 0; F.surge = 0; s.stats.throws++;
@@ -654,6 +697,8 @@ function doThrow(tune: Tune, s: RunState, slots: number[], ev: GameEvent[]): voi
     const gone = m.rules.shift()!; ev.push({ t: 'msg', text: 'Rule Key: a rule is broken' });
     if (gone.id === 'cramped') refill(tune, s);
   }
+  // Shuffle (round 31): the items change places after every throw.
+  if (hasRule(s, 'shuffle') && s.items.length > 1) { s.items = shuffle(s.streams, 'combat', s.items); ev.push({ t: 'msg', text: 'Shuffle: your items change places' }); }
   monsterTurn(tune, s, ev);
 }
 
@@ -672,6 +717,10 @@ function monsterTurn(tune: Tune, s: RunState, ev: GameEvent[]): void {
     if (hasRule(s, 'leech')) { const before = m.hp; m.hp = Math.max(m.hp, Math.min(top, m.hp + Math.round(m.atk * tune.leechPct / 100))); leech = m.hp - before; }
     const after: GameEvent[] = [];
     if (has(s, 'thornmail')) { thorns = tune.it_thorn * (s.mapIndex + 1); hitMonster(tune, s, thorns, after); }
+    // Enrage (round 31): after each attack the next comes 1 throw sooner, down to every throw.
+    if (hasRule(s, 'enrage') && m.cdMax > 1) { m.cdMax--; after.push({ t: 'msg', text: 'Enrage: it attacks sooner' }); }
+    // Light Fingers (round 31): a hit steals gold.
+    if (hasRule(s, 'thief') && s.gold > 0) { const g = Math.min(s.gold, tune.thiefGold); s.gold -= g; after.push({ t: 'msg', text: `Light Fingers: -$${g}` }); }
     m.cd = m.cdMax;
     const hpHit = s.hp, saved: GameEvent[] = [];
     survive(s, saved);
@@ -871,7 +920,7 @@ export function step(tune: Tune, state: RunState, action: Action, inPlace = fals
       node.visited = true; s.nodeId = node.id;
       if (node.type === 'fight' || node.type === 'elite' || node.type === 'boss') startFight(tune, s, node, ev);
       else if (node.type === 'heal') { s.screen = 'camp'; s.camp = { choices: null }; ev.push({ t: 'room', type: 'heal' }); }
-      else if (node.type === 'artifact') { s.screen = 'relic'; s.relic = { offers: rollItems(s, 3, 1, 'loot') }; ev.push({ t: 'room', type: 'artifact' }); }
+      else if (node.type === 'artifact') { s.screen = 'relic'; s.relic = { offers: rollItems(s, 3, curMap(s).hard ? tune.hardRelicBoost : 1, 'loot') }; ev.push({ t: 'room', type: 'artifact' }); }
       else if (node.type === 'gold') { const g = intIn(s.streams, 'loot', tune.goldRoomMin, tune.goldRoomMax); s.gold += g; s.screen = 'cache'; s.cache = { g }; ev.push({ t: 'room', type: 'gold', gold: g }); }
       else if (node.type === 'altar') { s.screen = 'altar'; s.altar = { offers: genAltar(tune, s) }; ev.push({ t: 'room', type: 'altar' }); }
       ev.push({ t: 'screen', to: s.screen });
@@ -901,6 +950,7 @@ export function step(tune: Tune, state: RunState, action: Action, inPlace = fals
       if (s.screen !== 'fight') bad();
       const F = s.fight!, rites = s.rites ?? [], id = rites[action.i], R = id ? RITES[id] : null;
       if (!R) bad();
+      if (hasRule(s, 'silence')) return msg('Silence: no Rites this fight');
       if (action.slots.some(i => F.slots[i] == null) || new Set(action.slots).size !== action.slots.length) bad();
       const n = action.slots.length;
       if (n < R!.min || n > R!.max) return msg(R!.max === 0 ? 'Lower your cards to cast this Rite' : R!.min === R!.max ? `Raise exactly ${R!.min} card${R!.min > 1 ? 's' : ''}` : `Raise ${R!.min} to ${R!.max} cards`);
@@ -1070,15 +1120,28 @@ export function step(tune: Tune, state: RunState, action: Action, inPlace = fals
     case 'leave': {
       if (s.screen === 'shop') {
         if (s.shop!.nextMap) {
-          s.mapIndex++; s.map = genMap(tune, s); s.nodeId = null;
+          s.mapIndex++;
           const healed = heal(s, Math.round(s.maxHp * tune.mapHealPct / 100));
-          ev.push({ t: 'newMap', mapIndex: s.mapIndex, healed });
           // Ritual Ash: each map starts with a random Rite, if there is room.
           if (charmIs(s, 'ash') && (s.rites ?? []).length < riteSlots(tune, s)) s.rites = (s.rites ?? []).concat(pick(s.streams, 'loot', COMMON_RITES));
+          s.camp = null; s.relic = null; s.cache = null; s.altar = null; s.shop = null; s.reward = null; s.pack = null;
+          openRoute(tune, s);
+          ev.push({ t: 'newMap', mapIndex: s.mapIndex, healed }, { t: 'screen', to: s.screen });
+          break;
         }
         toMap(s, ev);
       } else if (s.screen === 'relic' || s.screen === 'cache' || s.screen === 'altar') toMap(s, ev);
       else bad();
+      break;
+    }
+    case 'route': {
+      // Picking the next map (round 31).
+      if (s.screen !== 'route' || !s.route) bad();
+      const R = s.route!, id = R.opts[action.i];
+      if (id === undefined) bad();
+      s.mapId = id; s.map = R.maps[action.i]; s.nodeId = null; s.route = null;
+      ev.push({ t: 'route', mapId: id });
+      toMap(s, ev);
       break;
     }
     case 'moveItem': {
@@ -1114,6 +1177,7 @@ export function subsets(slots: number[], max: number): number[][] {
 export function legalActions(tune: Tune, s: RunState): Action[] {
   const out: Action[] = [];
   switch (s.screen) {
+    case 'route': s.route!.opts.forEach((_, i) => out.push({ t: 'route', i })); break;
     case 'map': reachable(s).forEach(n => out.push({ t: 'enter', node: n.id })); break;
     case 'fight': {
       const F = s.fight!;
@@ -1122,7 +1186,7 @@ export function legalActions(tune: Tune, s: RunState): Action[] {
         if (!throwBlocked(s, sub)) out.push({ t: 'throw', slots: sub });
         if (F.disc > 0) out.push({ t: 'discard', slots: sub });
       }
-      (s.rites ?? []).forEach((id, i) => {
+      if (!hasRule(s, 'silence')) (s.rites ?? []).forEach((id, i) => {
         const R = RITES[id];
         for (const sub of R.max === 0 ? [[]] : subsets(held, R.max)) if (sub.length >= R.min) out.push({ t: 'rite', i, slots: sub });
       });

@@ -38,7 +38,7 @@ export const BOT_SETTINGS = { discardIfBelowPct: 35, restBelowPct: 60, healBelow
  */
 export function riteAction(tune: Tune, s: RunState, plan: { value: (c: Card) => number; suit?: Suit; low?: boolean }): Action | null {
   const F = s.fight!, rites = s.rites ?? [];
-  if (!rites.length) return null;
+  if (!rites.length || F.mon.rules?.some(r => r.id === 'silence')) return null; // Silence (round 31) refuses Rites.
   const held = F.slots.map((id, i) => ({ i, c: id === null ? null : s.deck.find(d => d.id === id)! })).filter((x): x is { i: number; c: Card } => !!x.c && !x.c.fog);
   if (!held.length) return null;
   const byValue = held.slice().sort((a, b) => plan.value(a.c) - plan.value(b.c));
@@ -125,6 +125,8 @@ export const greedyPolicy: Policy = (tune, s, rand) => {
       const buy = acts.find(a => a.t === 'altarBuy');
       return buy ?? pickT('leave')!;
     }
+    // Round 31: a random path, so the bot plays the standard and the hard maps about equally.
+    case 'route': return acts[Math.floor(rand() * acts.length)];
     default: return acts[0];
   }
 };

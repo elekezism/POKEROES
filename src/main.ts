@@ -10,6 +10,16 @@ import { bossCheck, runScore, itemSlots as engineItemSlots, newRun as engineNewR
 import { hashSeed } from './game/rng';
 import { CAST, frameCount, renderFrame } from './art/cast';
 import { LEADERBOARD_URL, POST_WHY } from './online';
+import seraphSheetUrl from '../assets/boss-seraph-sheet.png';
+import wardenArt from '../assets/boss-warden.png';
+import matronArt from '../assets/boss-matron.png';
+import drownedArt from '../assets/boss-drowned.png';
+import colossusArt from '../assets/boss-colossus.png';
+import wyrmArt from '../assets/boss-wyrm.png';
+import pitbossArt from '../assets/boss-pitboss.png';
+import jesterArt from '../assets/boss-jester.png';
+import croupierArt from '../assets/boss-croupier.png';
+import abbessArt from '../assets/boss-abbess.png';
 // The game: the one-shot's script, carried over as it was. The grow step splits it
 // by what the code does and moves it to TypeScript.
 
@@ -209,8 +219,52 @@ function castFrame(id, anim, f) {
   for (let i = 3; i < fr.data.length; i += 4) if (fr.data[i]) { top = Math.floor((i >> 2) / fr.w); break; }
   return CAST_ART[key] = { img: c, white: silhouette(c, '#ffffff'), red: silhouette(c, '#ff3030'), w: fr.w, h: fr.h, ax: fr.ax, ay: fr.ay, top };
 }
+/** Painted, animated sprite sheets that take the place of a figure's drawn frames once loaded.
+ *  The Seraph of Eyes is the user's own art (assets/provenance.yaml): 30 frames looping at fps,
+ *  packed cols across; unit is the size of one sheet pixel in drawn-art pixels; ax, ay is its feet.
+ *  The drawn figure in src/art/bosses31.ts stays as its stand-in until the sheet has loaded. */
+const SHEETS = { voiddealer: { url: seraphSheetUrl, n: 30, cols: 6, fw: 403, fh: 298, ax: 201, ay: 302, unit: 0.115, fps: 10, introK: 7.3 } };
+/** The other nine bosses are the user's painted stills (assets/provenance.yaml, tools/boss-cut.py):
+ *  [url, width, height, floats]. Each is fitted to 48 x 36 drawn-art pixels in a fight and to
+ *  340 x 260 logical pixels on its intro; a floating one hovers, a standing one breathes. */
+const PAINTED = {
+  warden: [wardenArt, 317, 295], matron: [matronArt, 377, 242], drowned: [drownedArt, 267, 287],
+  colossus: [colossusArt, 280, 262], wyrm: [wyrmArt, 275, 289], pitboss: [pitbossArt, 354, 251, true],
+  jester: [jesterArt, 279, 274], croupier: [croupierArt, 214, 264, true], abbess: [abbessArt, 269, 263, true],
+};
+for (const [id, [url, fw, fh, float]] of Object.entries(PAINTED)) {
+  const unit = Math.min(48 / fw, 36 / fh);
+  SHEETS[id] = { url, n: 1, cols: 1, fw, fh, ax: fw / 2, ay: fh * (float ? 1.12 : 1.01), unit, fps: 1, float, introK: Math.min(340 / fw, 260 / fh) / unit };
+}
+/** The pixel size a boss is drawn at on its intro: its painted art's own, or the drawn figure's. */
+const introK = id => (SHEETS[id] && SHEETS[id].img && SHEETS[id].introK) || BOSS_INTRO_K[id] || 5;
+for (const S of Object.values(SHEETS)) {
+  const img = new Image();
+  img.onload = () => { const c = mk(img.width, img.height); c.getContext('2d').drawImage(img, 0, 0); S.img = c; S.white = silhouette(c, '#ffffff'); S.red = silhouette(c, '#ff3030'); };
+  img.src = S.url;
+}
+// Attack and death moves for a sheet figure, frame by frame: the same beats as the drawn monsters'.
+const SHEET_ATTACK = [[0, 0, 1], [1, 0.05, 1.03], [2, 0.09, 1.06], [-5, -0.11, 1.04], [-4, -0.08, 1.02], [-1, -0.03, 1]];
+/** Draws a sheet figure's frame with its feet at (x, y); the same opts as drawCast. */
+function drawSheet(S, anim, f, x, y, opts) {
+  const k = opts.k || CAST_K, u = k * S.unit, g = Math.floor(state.t * S.fps) % S.n;
+  const [dx, lean, sc] = anim === 'attack' ? SHEET_ATTACK[Math.min(f, SHEET_ATTACK.length - 1)] : [0, 0, 1];
+  // A still breathes (or hovers, if it floats) so it never stands frozen.
+  const br = S.n === 1 && anim !== 'die' ? Math.sin(state.t * 2.2) : 0;
+  const dy = (anim === 'die' ? -f * 2 * k : 0) + br * k * (S.float ? 1.6 : 0.3), fade = anim === 'die' ? Math.max(0.1, 1 - f * 0.16) : 1;
+  const sx = (g % S.cols) * S.fw, sy = Math.floor(g / S.cols) * S.fh, w = S.fw * u, h = S.fh * u;
+  ctx.save(); ctx.translate(x + dx * k, y + dy); ctx.rotate(lean); ctx.scale(sc, sc * (1 + (S.float ? 0 : br * 0.012)));
+  ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+  ctx.globalAlpha = (opts.alpha ?? 1) * fade;
+  const draw = src => ctx.drawImage(src, sx, sy, S.fw, S.fh, -S.ax * u, -S.ay * u, w, h);
+  if (opts.glow) { ctx.save(); ctx.shadowColor = opts.glow; ctx.shadowBlur = (10 + 6 * Math.sin(state.t * 3)) * SCALE; draw(S.img); ctx.restore(); }
+  draw(S.img);
+  if (opts.flash) { ctx.globalAlpha = Math.min(1, opts.flash) * (opts.alpha ?? 1) * fade; draw(opts.red ? S.red : S.white); }
+  ctx.restore();
+}
 /** Draws a frame of a character with its feet at (x, y). opts: k (pixel size), flash (0-1), red, alpha. */
 function drawCast(id, anim, f, x, y, opts = {}) {
+  const S = SHEETS[id]; if (S && S.img) { drawSheet(S, anim, f, x, y, opts); return; }
   const s = castFrame(id, anim, Math.max(0, Math.min(f, frameCount(id, anim) - 1))), k = opts.k || CAST_K;
   const X = Math.round(x - s.ax * k), Y = Math.round(y - s.ay * k);
   if (opts.alpha !== undefined) ctx.globalAlpha = opts.alpha;
@@ -225,7 +279,7 @@ function drawCast(id, anim, f, x, y, opts = {}) {
 /** How tall a character stands, in screen pixels at pixel size k. */
 const castHeight = (id, k = CAST_K) => { const s = castFrame(id, CAST[id].kind === 'hero' ? 'front' : 'idle', 0); return (s.ay - s.top) * k; };
 const HERO_KEYS = ['knight', 'rogue', 'witch', 'brute', 'gambler'];
-const MONSTER_KEYS = ['gnawer', 'bat', 'slime', 'skeleton', 'spider', 'ghoul', 'wraith', 'hound', 'ogre', 'golem', 'warden', 'matron', 'drowned', 'colossus', 'wyrm'];
+const MONSTER_KEYS = ['gnawer', 'bat', 'slime', 'skeleton', 'spider', 'ghoul', 'wraith', 'hound', 'ogre', 'golem', 'warden', 'matron', 'drowned', 'colossus', 'wyrm', 'imp', 'moth', 'beetle', 'toad', 'wisp', 'pitboss', 'jester', 'croupier', 'abbess', 'voiddealer'];
 
 // Masks: '#' first colour, '+' second, 'o' highlight. Drawn at 2 logical px per art pixel.
 const MASK = {
@@ -397,8 +451,25 @@ const RULES = {
   greedy: { name: 'Greedy', desc: () => 'You must throw exactly 5 cards' },
   noRepeat: { name: 'Echo', desc: () => 'Repeating your last hand type deals 0' },
   chaos: { name: 'Rulebreaker', desc: () => 'Takes a new rule every turn' },
+  taxman: { name: 'Taxman', desc: () => `Each throw costs $${tune.taxGold}, or ${tune.taxHp} HP when you have no gold` },
+  inverted: { name: 'Inverted', desc: () => '2s score as Aces and Aces as 2s' },
+  enrage: { name: 'Enrage', desc: () => 'Attacks 1 turn sooner after each attack' },
+  hollow: { name: 'Hollow', desc: () => 'Cards with no upgrade score half points' },
+  silence: { name: 'Silence', desc: () => 'No Rites this fight' },
+  shackled: { name: 'Shackled', desc: () => 'Your leftmost item does nothing' },
+  shuffle: { name: 'Shuffle', desc: () => 'Your items change order after each throw' },
+  thief: { name: 'Light Fingers', desc: () => `Steals $${tune.thiefGold} with each hit` },
+  brittle: { name: 'Brittle', desc: () => 'Crystal cards always shatter' },
 };
-const MAPS = [{ name: 'The Gnawing Crypt' }, { name: 'The Webbed Deep' }, { name: 'The Drowned Vault' }, { name: 'The Bone Court' }, { name: 'The Ashen Throne' }];
+/** What a rule does, for help text. */
+const ruleDesc = (id, v = 0) => (typeof RULES[id].desc === 'function' ? RULES[id].desc({ v, suit: 'S' }) : RULES[id].desc || '');
+/** A rule's name and what it does, for help text. */
+const ruleText = (id, v = 0) => `${RULES[id].name} (${ruleDesc(id, v)})`;
+/** Map names by map id (data MAPS). The hard maps of round 31 tint the hall in their own colour. */
+const MAPS = [{ name: 'The Gnawing Crypt' }, { name: 'The Webbed Deep' }, { name: 'The Drowned Vault' }, { name: 'The Bone Court' }, { name: 'The Ashen Throne' },
+  { name: 'The Velvet Pit', tint: '#c01838' }, { name: 'The Hall of Masks', tint: '#8a3ac0' }, { name: 'The Gearworks', tint: '#d09020' }, { name: 'The Rot Chapel', tint: '#5a9a2a' }, { name: 'The Empty Table', tint: '#3030b0' }];
+/** The map the run is on, by id. */
+const curMapView = () => MAPS[state.mapId ?? state.mapIndex] || MAPS[0];
 
 const RAR = ['Common', 'Uncommon', 'Rare', 'Legendary'];
 const RAR_COL = ['#a8a090', '#5ab0e0', '#e0a030', '#ff5ad0'];
@@ -813,7 +884,8 @@ function beginRun(go, charm) {
   runOrigin = { seed, hero: h.id, mode: run.mode, locked: locked.slice(), oath, ...(daily ? { daily: todayKey() } : {}), ...(charm ? { charm } : {}) }; runLog = [];
   state.mode = 'map'; state.fight = null; state.tut = true; state.itemSel = null;
   sync();
-  banner(MAPS[0].name, (daily ? 'Daily run · ' : '') + (run.mode !== 'normal' ? MODE_NAME[run.mode] + ' · ' : '') + (run.oath ? `Oath ${run.oath} · ` : '') + 'Map 1 of ' + tune.mapCount + ': choose a room');
+  state.routePrefix = (daily ? 'Daily run · ' : '') + (run.mode !== 'normal' ? MODE_NAME[run.mode] + ' · ' : '') + (run.oath ? `Oath ${run.oath} · ` : '');
+  if (run.screen !== 'route') { banner(MAPS[run.mapId ?? 0].name, state.routePrefix + 'Map 1 of ' + tune.mapCount + ': choose a room'); state.routePrefix = ''; }
   scene = 'play'; transition(); saveRun();
 }
 function pickCharm(i) { const P = state.charmPick; if (!P || !P.offer[i]) return; sfx.level(); beginRun(P.go, P.offer[i]); }
@@ -832,7 +904,7 @@ function sync() {
   state.hp = r.hp; state.maxHp = r.maxHp; state.gold = r.gold;
   state.rites = (r.rites || []).slice();
   state.items = r.items.map(id => ({ id })); state.counters = { ...r.counters }; state.levels = { ...r.levels }; state.charm = r.charm || null;
-  state.deck = r.deck.map(vcard); state.mapIndex = r.mapIndex;
+  state.deck = r.deck.map(vcard); state.mapIndex = r.mapIndex; state.mapId = r.mapId ?? r.mapIndex; state.route = r.route ? { opts: r.route.opts.slice(), maps: r.route.maps } : null;
   state.kills = r.stats.kills; state.best = r.stats.best; state.score = r.stats.score;
   const nodes = r.map.nodes.map(nodeView); state.map = { nodes, rows: r.map.rows };
   state.node = r.nodeId === null ? null : nodes[r.nodeId];
@@ -1053,7 +1125,8 @@ function play(evs) {
         break;
       case 'packPick': after(T, () => { if (e.card) { sfx.level(); popup(W / 2, 330, 'Added to your deck', '#ffe070', 13, 1.2); } else sfx.click(); }); break;
       case 'altar': if (e.kind === 'remove') sfx.burn(); else sfx.level(); break;
-      case 'newMap': after(T, () => banner(MAPS[e.mapIndex].name, `Map ${e.mapIndex + 1} of ${tune.mapCount}: monsters grow stronger`)); break;
+      case 'newMap': if (run.screen !== 'route') after(T, () => banner(MAPS[run.mapId ?? e.mapIndex].name, `Map ${e.mapIndex + 1} of ${tune.mapCount}: monsters grow stronger`)); break;
+      case 'route': after(T, () => { sfx.level(); banner(MAPS[e.mapId].name, (state.routePrefix || '') + `Map ${run.mapIndex + 1} of ${tune.mapCount}: ` + (run.mapIndex ? 'monsters grow stronger' : 'choose a room')); state.routePrefix = ''; }); break;
       case 'screen': if (e.to === 'map') sfx.click(); break;
       case 'won': end = 'won'; break;
       case 'lost': end = 'lost'; break;
@@ -1108,7 +1181,7 @@ function altarBuy(i) {
   act({ t: 'altarBuy', i });
 }
 function altarRemove(c) { if (state.altar) state.altar.picking = false; act({ t: 'altarRemove', cardId: c.id }); }
-function die() { recordLife(run, false); recordScore(); state.lastOath = (run && run.oath) || 0; if (run) recordBest(run.heroId, run.mode || 'normal', run.mapIndex, false); state.recap = deathRecap(); state.lastRunMode = (run && run.mode) || 'normal'; state.gained = `${HEROES_NAME()} fell in ${MAPS[state.mapIndex].name}`; scene = 'over'; sfx.lose(); events.push({ type: 'over' }); }
+function die() { recordLife(run, false); recordScore(); state.lastOath = (run && run.oath) || 0; if (run) recordBest(run.heroId, run.mode || 'normal', run.mapIndex, false); state.recap = deathRecap(); state.lastRunMode = (run && run.mode) || 'normal'; state.gained = `${HEROES_NAME()} fell in ${curMapView().name}`; scene = 'over'; sfx.lose(); events.push({ type: 'over' }); }
 function win() {
   recordLife(run, true);
   recordScore();
@@ -1131,13 +1204,18 @@ const HERO_CALL = {
   gambler: { epithet: 'The Lucky', line: 'Double or nothing.', story: 'He bet his luck itself and lost it. Now it only comes back sometimes.', col: '#ffd050' },
 };
 /** How big each boss is drawn on its intro, so the widest (the Wyrm) still fits. */
-const BOSS_INTRO_K = { warden: 6, matron: 6, drowned: 6, colossus: 6, wyrm: 4 };
+const BOSS_INTRO_K = { warden: 6, matron: 6, drowned: 6, colossus: 6, wyrm: 4, pitboss: 5.5, jester: 6, croupier: 6, abbess: 6, voiddealer: 7.3 };
 const BOSS_CALL = {
-  warden: { epithet: 'Keeper of the Ante', line: 'None enter without paying.' },
-  matron: { epithet: 'Weaver of Stolen Cards', line: 'Play it twice, and you are mine.' },
-  drowned: { epithet: 'First to Lose, Last to Leave', line: 'Sit. This table never closes.' },
-  colossus: { epithet: 'Judge of the Bone Court', line: 'All five cards. Or nothing.' },
+  warden: { epithet: 'Riddler at the Gate', line: 'None enter without paying.' },
+  matron: { epithet: 'Mother of a Thousand Eyes', line: 'Play it twice, and you are mine.' },
+  drowned: { epithet: 'Coils of the Drowned Vault', line: 'Cut one head, and two more deal in.' },
+  colossus: { epithet: 'Pride of the Bone Court', line: 'All five cards. Or nothing.' },
   wyrm: { epithet: 'The House Itself', line: 'The House always wins.' },
+  pitboss: { epithet: 'Voice of the Velvet Pit', line: 'Hear that? The House takes its cut.' },
+  jester: { epithet: 'Lord of the Masks', line: 'Every colour you see is a lie.' },
+  croupier: { epithet: 'Keeper of the Hours', line: 'Your time is up.' },
+  abbess: { epithet: 'Mother of Rot', line: 'All plain things rot.' },
+  voiddealer: { epithet: 'Watcher of the Empty Table', line: 'I have seen every hand you will play.' },
 };
 /** Letters of a line shown t seconds into a typewriter that types `cps` letters a second. */
 const typed = (s, t, cps = 30) => s.slice(0, Math.max(0, Math.floor(t * cps)));
@@ -1177,7 +1255,7 @@ function drawBossIntro() {
   text(B.first ? 'A NEW BOSS' : 'BOSS', W / 2, 112, 11, col, 'center', true, false);
   const rise = Math.max(0, 0.6 - t) * 140, shake = t > 0.6 && t < 0.8 ? Math.round((vr() - 0.5) * 6) : 0;
   ctx.save(); ctx.beginPath(); ctx.rect(0, 131, W, 339); ctx.clip();
-  drawCast(B.kind, 'idle', Math.floor(t * 3) % 2, W / 2 + shake, 450 + rise, { k: BOSS_INTRO_K[B.kind] || 5, glow: col });
+  drawCast(B.kind, 'idle', Math.floor(t * 3) % 2, W / 2 + shake, 450 + rise, { k: introK(B.kind), glow: col });
   ctx.restore();
   if (t > 0.6) {
     const sc = Math.max(1, 2 - (t - 0.6) * 7);
@@ -1381,6 +1459,9 @@ const SCENE_DX = -280, SCENE_DY = 30;
 function backdrop(t, dim = 0) {
   bg('fight');
   ctx.save(); ctx.translate(SCENE_DX, SCENE_DY); ctx.drawImage(BG.fight, 0, 0, 640, 360); drawTorches(t); ctx.restore();
+  // A hard map washes the hall in its own colour (round 31).
+  const tint = scene === 'play' && run && state.mode !== 'route' && curMapView().tint;
+  if (tint) { ctx.save(); ctx.globalCompositeOperation = 'color'; ctx.globalAlpha = 0.45; rect(0, SCENE_DY, W, 330, tint); ctx.restore(); }
   rect(0, 0, W, SCENE_DY, '#0d0a12');
   const g = ctx.createLinearGradient(0, SCENE_DY + 330, 0, H); g.addColorStop(0, 'rgba(13,10,18,0)'); g.addColorStop(0.15, '#0d0a12'); g.addColorStop(1, '#07050a');
   ctx.fillStyle = g; ctx.fillRect(0, SCENE_DY + 330, W, H - SCENE_DY - 330);
@@ -1418,7 +1499,7 @@ function continueRun() {
   const saved = loadRun(); if (!saved) return;
   run = saved; state.mode = null; state.fight = null; state.tut = false; state.heroAnim = null;
   sync(); scene = 'play'; transition();
-  banner('Welcome back', `${MAPS[run.mapIndex].name}, map ${run.mapIndex + 1} of ${tune.mapCount}`);
+  banner('Welcome back', `${MAPS[run.mapId ?? run.mapIndex].name}, map ${run.mapIndex + 1} of ${tune.mapCount}`);
 }
 const standalone = () => matchMedia('(display-mode: fullscreen)').matches || matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 
@@ -1478,7 +1559,7 @@ const scenes = {
     update(dt) { state.t += dt; },
     draw() {
       backdrop(0, 0.3);
-      const all = HERO_KEYS.concat(MONSTER_KEYS), page = Math.max(0, Math.min(3, (+params.get('figpage') || 1) - 1)), per = 5, ids = all.slice(page * per, page * per + per);
+      const all = HERO_KEYS.concat(MONSTER_KEYS), page = Math.max(0, Math.min(Math.ceil(all.length / 5) - 1, (+params.get('figpage') || 1) - 1)), per = 5, ids = all.slice(page * per, page * per + per);
       ids.forEach((id, i) => { const anims = Object.keys(CAST[id].anims), y = 16 + i * 122, big = ['ogre', 'golem', 'warden', 'matron', 'drowned', 'colossus', 'wyrm'].includes(id);
         text(FIG[id].name, 6, y, 8, '#f0e2c8', 'left', true, false);
         anims.forEach((an, j) => { const n = frameCount(id, an), f = Math.floor(state.t * 6) % (n + 3); drawCast(id, an, Math.min(f, n - 1), 30 + j * 58, y + 104, { k: big ? 2 : 3 }); text(an, 30 + j * 58, y + 114, 7, '#a89880', 'center', false, false); }); });
@@ -1717,6 +1798,7 @@ const scenes = {
       const md = state.mode;
       if (state.bossIntro) { const B = state.bossIntro; B.t += dt; if (!B.first && B.t > 2.6) state.bossIntro = null; else if (pressed('Enter') || pressed('Space')) endBossIntro(); return; }
       if (md === 'fight') fightUpdate(dt);
+      else if (md === 'route') { navKeys(2); if (pressed('Digit1')) pickRoute(0); if (pressed('Digit2')) pickRoute(1); if (pressed('Enter') || pressed('Space')) pickRoute(state.sel % 2); }
       else if (md === 'map') { const R = reachable(); navKeys(R.length); if (pressed('Enter') || pressed('Space')) enterNode(R[state.sel] || R[0]); }
       else if (md === 'reward') { for (let i = 0; i < 3; i++) if (pressed('Digit' + (i + 1))) chooseReward(i); navKeys(3); if (pressed('Enter') || pressed('Space')) chooseReward(state.sel); }
       else if (md === 'shop') { for (let i = 0; i < 3; i++) if (pressed('Digit' + (i + 1))) buyItem(i); if (pressed('KeyR')) reroll(); if (pressed('KeyH')) buyHeal(); if (pressed('KeyP')) buyPack(); if (pressed('KeyI')) buyRite(); if (pressed('Enter') || pressed('Space')) leaveShop(); }
@@ -1730,7 +1812,7 @@ const scenes = {
       const md = state.mode;
       ctx.save();
       if (state.shake > 0) ctx.translate(Math.round((vr() - 0.5) * state.shake), Math.round((vr() - 0.5) * state.shake));
-      if (md === 'fight') drawFight(); else if (md === 'map') drawMap(); else drawRoom();
+      if (md === 'fight') drawFight(); else if (md === 'map') drawMap(); else if (md === 'route') drawRoute(); else drawRoom();
       state.parts.forEach(p => rect(Math.round(p.x / 2) * 2, Math.round(p.y / 2) * 2, p.s, p.s, p.c));
       ctx.restore();
       state.popups.forEach(p => { const k = p.t / p.life; ctx.globalAlpha = k > 0.7 ? (1 - k) / 0.3 : 1; text(p.s, p.x, p.y - k * 26 - (p.t < 0.1 ? (0.1 - p.t) * 40 : 0), p.size, p.col); ctx.globalAlpha = 1; });
@@ -1816,7 +1898,7 @@ function drawHeroFigure(x, y) {
   drawCast(state.hero.id, anim, f, x, y, { flash: state.hurt ? state.hurt * 3 : 0, red: true });
 }
 /** Each boss's glow colour. */
-const BOSS_GLOW = { warden: '#ff7a20', matron: '#b060ff', drowned: '#30e0d0', colossus: '#c070ff', wyrm: '#ff4a20' };
+const BOSS_GLOW = { warden: '#9a70ff', matron: '#d050a0', drowned: '#a070c0', colossus: '#ff50b0', wyrm: '#ff7020', pitboss: '#ff40c0', jester: '#40e0ff', croupier: '#40d0ff', abbess: '#90c040', voiddealer: '#7070ff' };
 /** A boss's aura: a pulsing light on the floor and embers rising around it, in its glow colour. */
 function bossGlow(m, x, y, hgt) {
   const col = BOSS_GLOW[m.kind] || '#ff6030', pulse = 0.5 + 0.5 * Math.sin(state.t * 3);
@@ -1880,7 +1962,7 @@ function drawFight() {
   panel(6, 6, 348, 62 + rh);
   dtext(m.name, 16, 20, 15, m.boss ? '#ff8a6a' : m.elite ? '#ffb070' : T.bone, 'left');
   if (m.boss || m.elite) { const tag = m.boss ? 'Boss' : 'Big monster'; setFont(9, true); const tw = ctx.measureText(tag).width + 12; pill(344 - tw, 13, tw, 14, m.boss ? '#8a1f2a' : '#6a3a1e', tag, '#ffe0d0', 9); }
-  else text(`${MAPS[state.mapIndex].name}, room ${state.node.r + 1}`, 344, 20, 8, '#a89880', 'right', true, false);
+  else text(`${curMapView().name}, room ${state.node.r + 1}`, 344, 20, 8, '#a89880', 'right', true, false);
   bar(16, 32, 328, 12, m.hp / m.maxHp, '#d0303e', m.shownHp / m.maxHp);
   // The ghost bar: how much HP the raised cards would take, shown instead of the exact number (round 25).
   if (F.phase === 'choose' && F.sel.length && m.hp > 0) {
@@ -1967,6 +2049,39 @@ function drawLevels() {
 }
 
 // ---- Drawing: map ----------------------------------------------------------------------
+function pickRoute(i) { if (state.route && state.route.opts[i] !== undefined) act({ t: 'route', i }); }
+/** The route screen (round 31): at the start and after each boss, pick the next map of two. */
+function drawRoute() {
+  const R = state.route; backdrop(state.t, 0.7); if (!R) return;
+  dtext('Choose your path', W / 2, 34, 20, '#ffe0a0');
+  text(`Map ${state.mapIndex + 1} of ${tune.mapCount}`, W / 2, 54, 9, '#c8b498', 'center', true, false);
+  R.opts.forEach((id, i) => {
+    const D = ENGINE_MAPS[id], V = MAPS[id], y = 70 + i * 252, sel = state.sel % 2 === i, bk = D.boss, C = BOSS_CALL[bk] || { epithet: '' };
+    const col = D.hard ? (V.tint || '#c04060') : '#a07a50', glow = BOSS_GLOW[bk] || '#ff6030', v = tune.armorBase + tune.armorPerMap * state.mapIndex;
+    panel(8, y, 344, 240, sel ? 'rgba(40,28,44,0.94)' : 'rgba(22,18,28,0.9)', sel ? '#ffcf70' : col);
+    dtext(V.name, 20, y + 20, 15, '#ffe0a0', 'left');
+    text(D.hard ? 'Hard' : 'Standard', 340, y + 18, 9, D.hard ? '#ff9a80' : '#c8b498', 'right', true, false);
+    // The boss, small, in its own glow.
+    ctx.save(); ctx.beginPath(); ctx.rect(14, y + 32, 118, 150); ctx.clip();
+    ctx.globalAlpha = 0.25; rect(14, y + 32, 118, 150, glow); ctx.globalAlpha = 1;
+    drawCast(bk, 'idle', Math.floor(state.t * 3) % 2, 73, y + 172, { k: introK(bk) * 0.4 });
+    ctx.restore();
+    text(`Boss: ${FIG[bk].name}`, 142, y + 42, 10, '#ff9a80', 'left', true, false);
+    text(C.epithet, 142, y + 56, 8, glow, 'left', true, false);
+    let ly = y + 76;
+    for (const rid of R.maps[i].bossRules || []) {
+      text(RULES[rid].name, 142, ly, 9, '#ffcf70', 'left', true, false);
+      ly += 12 + para(ruleDesc(rid, v), 142, ly + 12, 200, 8, '#d8c8b0', 11, 'left') + 2;
+    }
+    const extra = D.rules || [];
+    let by = y + 192;
+    if (extra.length) { text('Monsters here may have: ' + extra.map(r => RULES[r].name).join(', '), 20, by, 8, '#e0c0ff', 'left', true, false); by += 14; }
+    text(D.hard ? 'Reward: an Artifact room with rarer items' : 'Reward: the usual rooms', 20, by, 8, D.hard ? '#ffd050' : '#a89880', 'left', true, false);
+    button(240, y + 206, 104, 26, `Take path ${i + 1}`, () => pickRoute(i), { size: 10, key: String(i + 1), col: sel ? '#c4562a' : '#4a3038' });
+    reg(8, y, 230, 240, () => { if (state.sel % 2 === i) pickRoute(i); else { state.sel = i; sfx.click(); } },
+      `${V.name}. Boss ${FIG[bk].name}: ` + (R.maps[i].bossRules || []).map(r => ruleText(r, v)).join('; ') + (extra.length ? `. Fights here may have ${extra.map(r => ruleText(r)).join('; ')}` : '') + (D.hard ? '. It has an Artifact room with rarer items.' : '.'));
+  });
+}
 function drawMap() {
   const M = state.map; backdrop(state.t, 0.6);
   // top: hero, name, map
@@ -1974,16 +2089,16 @@ function drawMap() {
   ctx.save(); ctx.beginPath(); ctx.rect(8, 8, 60, 54); ctx.clip(); drawCast(state.hero.id, 'back', 0, 38, 92, { k: 3 }); ctx.restore();
   dtext(HEROES_NAME(), 76, 20, 13, '#ffe0a0', 'left');
   text(`${state.hero.ability}: ${state.hero.desc()}`, 76, 36, 8, '#d8c0e8', 'left', true, false);
-  dtext(MAPS[state.mapIndex].name, 344, 52, 11, '#ffcf70', 'right'); text(`Map ${state.mapIndex + 1} of ${tune.mapCount}`, 76, 52, 9, '#c8b498', 'left', true, false);
+  dtext(curMapView().name, 344, 52, 11, '#ffcf70', 'right'); text(`Map ${state.mapIndex + 1} of ${tune.mapCount}`, 76, 52, 9, '#c8b498', 'left', true, false);
   panel(6, 70, 348, 490, 'rgba(26,24,32,0.82)', '#3a3440');
-  { const bk = ENGINE_MAPS[state.mapIndex].boss, bRules = (run && run.map.bossRules) || BOSS_RULES[bk], rules = bRules.map(id => RULES[id].name).join(', ');
+  { const bk = ENGINE_MAPS[state.mapId].boss, bRules = (run && run.map.bossRules) || BOSS_RULES[bk], rules = bRules.map(id => RULES[id].name).join(', ');
     text(`Boss: ${FIG[bk].name} · ${rules}`, W / 2, 84, 9, '#ff9a80', 'center', true, false);
     if (run) { const B = bossCheck(tune, run), ok = B.best >= B.need, close = B.best >= B.need / 2;
       const col = ok ? '#5ac85a' : close ? '#e0b030' : '#e04030';
       text(`${fmt(B.hp)} HP · needs about ${fmt(B.need)} a throw · your best ${fmt(B.best)}`, W / 2, 97, 8, col, 'center', true, false);
       rect(70, 103, 220, 4, '#1a1220'); rect(70, 103, Math.round(220 * Math.min(1, B.best / B.need)), 4, col);
       reg(70, 90, 220, 18, null, `Boss check: the boss has ${fmt(B.hp)} HP, hits for ${B.atk}${B.cd < B.cdMax ? ' at once and then' : ''} every ${B.cdMax} throws, and you survive about ${B.throws} throws at ${state.hp} HP, so a throw needs about ${fmt(B.need)}. Your best throw so far is ${fmt(B.best)}. Green: ready. Amber: halfway. Red: build more.`); }
-    reg(6, 74, 348, 20, null, `The boss of this map, ${FIG[bk].name}, has: ` + bRules.map(id => `${RULES[id].name} (${typeof RULES[id].desc === 'function' ? RULES[id].desc({ v: tune.armorBase + tune.armorPerMap * state.mapIndex, suit: 'S' }) : RULES[id].desc || ''})`).join('; ')); }
+    reg(6, 74, 348, 20, null, `The boss of this map, ${FIG[bk].name}, has: ` + bRules.map(id => ruleText(id, tune.armorBase + tune.armorPerMap * state.mapIndex)).join('; ')); }
   const R = reachable(); const pulse = (Math.sin(state.t * 5) + 1) / 2;
   ctx.save(); ctx.setLineDash([2, 4]); ctx.lineWidth = 2;
   M.nodes.forEach(n => n.next.forEach(id => { const b = M.nodes[id]; const lit = n.visited && (b.visited || (state.node === n));
