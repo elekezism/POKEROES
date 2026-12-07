@@ -37,6 +37,9 @@ Built in round 31: the bot test showed that the reward alone made the hard path 
 (9.0% wins against 5.5% on Normal), so every monster on a hard map has `hardMonHpPct` (115%) of its HP.
 With that, the hard path wins 4.4% against the standard path's 5.5%.
 
+**Replaced in round 36 (2026-12-07)** by the world tree of section 11, at the user's request: the
+maps are areas on one linked map, entered in any order the links allow, not a pick of 1 of 2.
+
 ## 3. Five new bosses and maps
 
 Each new map pairs with an existing one at the same depth and difficulty. Each boss brings one
@@ -333,9 +336,41 @@ Measured with the bot on held-out seeds after round 35, compared with round 28:
 - **Normal doesn't get easier or harder overall:** win rate stays between 4% and 8%.
 - Plus your own play: you try at least 3 builds you couldn't make before.
 
+## 11. The world tree (round 36, 2026-12-07)
+
+The user asked for a dungeon map like Doomfields': areas linked in a tree, not a pick of 1 of 2
+after each boss. Decided with the user: each area is a whole map (its rooms, then its boss), and
+the player may go to any linked area, sideways and back down too.
+
+- **Shape** (`WORLD` in `src/game/data.ts`): the ten maps on a grid of 3 columns and 5 rows, row =
+  the map's depth. The original maps run up the middle; each hard map sits beside its row, left and
+  right in turn. Each hard map links to the middle area of its row and of the next row up (the
+  depth-4 hard map: of its row and the row below). The middle areas link up the column.
+- **Moving.** A run starts on either bottom area. After each boss the dungeon screen opens: every
+  area not yet cleared that is linked to a cleared one can be entered. Beating a top-row boss (the
+  Ashen Throne or the Empty Table) wins.
+- **Detours cost.** An area's monsters are as strong as the greater of its row and the number of
+  areas cleared, at most the top depth. A detour gives one more map of rooms, shops and rewards,
+  fought at the run's current strength, so going back down to an easy area is never free.
+  Past the top depth, each extra area cleared gives every later monster `detourHpPct` (25 %) more
+  HP. Without it the bot's detours tripled the Normal win rate (3.7 % with no detours, 10.3 % with
+  them, seeds 5000-5099); at 25 % it is 5.9 %, at 50 % detours became a trap (2.4 %).
+  Held-out bots with it (seeds 5000-5399, 16 policies): Normal 5.0 % (round 35: 3.5 %), Brutal
+  2.7 %, Hell 0.2 %, no run left unfinished. Mother Grim is the outlier at 10.6 % on Normal and Sable
+  the lowest at 2.0 %; every other hero is between 2.7 % and 6.7 %.
+- **Once-per-map effects** (Pell's discount, the Gemcutter, the Lodestone) count areas entered, so
+  two areas at the same depth each get their own.
+- **The Route Compass** now shows the bosses one passage beyond the areas you can enter.
+- **The screen** shows every area as a box with its boss (a question mark until it can be entered
+  or the compass shows it), the passages between them, *You are here* on the last cleared area,
+  and the chosen area in full below: its boss, the boss's rules, the depth it would be fought at.
+- **The bot** climbs toward the top row; while above 80 % HP and under 7 areas it detours first.
+- **Saves from before** have no list of cleared areas; they count the middle path below their depth
+  as cleared.
+
 ## Decisions for you
 
-1. ~~Map structure~~: **C, player chooses** (decided).
+1. ~~Map structure~~: **C, player chooses** (decided); since round 36, **the world tree** (section 11).
 2. ~~New hero unlocks~~: **ladder only** (decided).
 3. ~~Shop~~: **4 random items per shop** (decided).
 4. Anything to cut, swap or rename among the heroes, bosses, items and charms.

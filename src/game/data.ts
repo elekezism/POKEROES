@@ -119,6 +119,25 @@ export const MAPS: MapData[] = [
   { depth: 4, kinds: ['wisp', 'hound', 'spider', 'ghoul'], elites: ['golem', 'ogre'], boss: 'voiddealer', rules: ['shackled', 'silence'], hard: true },
 ];
 
+/**
+ * The world tree (round 36): every map is an area on a grid of 3 columns and 5 rows (row = depth,
+ * row 0 at the bottom). The original maps run up the middle; each hard map sits beside its row,
+ * left and right in turn. A run starts on any row-0 area, may then enter any area not yet cleared
+ * that is linked to a cleared one, and is won by beating the boss of a top-row area.
+ * Design: docs/designs/content-expansion.md, section 11.
+ */
+export const WORLD: { areas: { map: number; col: number; row: number }[]; links: [number, number][] } = {
+  areas: [
+    { map: 0, col: 1, row: 0 }, { map: 1, col: 1, row: 1 }, { map: 2, col: 1, row: 2 }, { map: 3, col: 1, row: 3 }, { map: 4, col: 1, row: 4 },
+    { map: 5, col: 0, row: 0 }, { map: 6, col: 2, row: 1 }, { map: 7, col: 0, row: 2 }, { map: 8, col: 2, row: 3 }, { map: 9, col: 0, row: 4 },
+  ],
+  links: [[0, 1], [1, 2], [2, 3], [3, 4], [5, 0], [5, 1], [6, 1], [6, 2], [7, 2], [7, 3], [8, 3], [8, 4], [9, 3], [9, 4]],
+};
+/** The areas linked to this one. */
+export const worldLinks = (map: number): number[] => WORLD.links.flatMap(([a, b]) => (a === map ? [b] : b === map ? [a] : []));
+/** The top row: beating one of these bosses wins the run. */
+export const worldTop = (): number[] => WORLD.areas.filter(a => a.row === Math.max(...WORLD.areas.map(x => x.row))).map(a => a.map);
+
 /** The rules each boss always carries. */
 export const BOSS_RULES: Record<string, RuleId[]> = { warden: ['armor', 'fog'], matron: ['noRepeat', 'leech'], drowned: ['leech', 'fog', 'clumsy'], colossus: ['greedy', 'armor', 'thorns'], wyrm: ['chaos', 'spite'],
   pitboss: ['taxman', 'armor'], jester: ['inverted', 'fog'], croupier: ['enrage', 'greedy'], abbess: ['hollow', 'leech'], voiddealer: ['silence', 'shackled', 'shuffle'] };

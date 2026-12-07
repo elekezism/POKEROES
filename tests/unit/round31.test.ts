@@ -45,15 +45,18 @@ describe('maps and routes', () => {
     expect(s.route).toBeNull();
   });
 
-  it('opens the route screen for the next depth when the shop after a boss is left', () => {
+  it('opens the world tree when the shop after a boss is left, with the areas linked to the cleared one', () => {
+    // Round 36: the route screen became the world tree; area 0 links to area 1 above and area 5 beside it.
     const s = fightWith([]);
     s.shop = { offers: [null, null, null], reroll: 5, heal: 5, nextMap: true, pack: { cost: 5, sold: true } };
     s.fight = null; s.screen = 'shop';
-    const t = step(tune, s, { t: 'leave' }).state;
-    expect(t.mapIndex).toBe(1);
+    let t = step(tune, s, { t: 'leave' }).state;
     expect(t.screen).toBe('route');
-    expect(t.route!.opts).toEqual([1, 6]);
+    expect(t.cleared).toEqual([0]);
+    expect(t.route!.opts).toEqual([1, 5]);
     expect(legalActions(tune, t).map(a => a.t)).toEqual(['route', 'route']);
+    t = step(tune, t, { t: 'route', i: 0 }).state;
+    expect([t.mapId, t.mapIndex]).toEqual([1, 1]);
   });
 
   it('gives every hard map an Artifact room', () => {

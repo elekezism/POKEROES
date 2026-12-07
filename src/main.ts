@@ -4,7 +4,7 @@ import '../assets/backdrop.js';
 import { CONFIG, tune } from './config';
 import { params, manual, clock, seedFrom, audioContext, install } from './hook';
 import { HAND_IDS, HAND_NAME, rankLabel, cardPts, isFace, fmt, handMult as handMultOf, handPts as handPtsOf, upsOf, isUp } from './game/hands';
-import { HEROES as ENGINE_HEROES, ITEM_IDS as ENGINE_ITEM_IDS, ITEM_RARITY as ENGINE_ITEM_RARITY, SUITS as ENGINE_SUITS, MAPS as ENGINE_MAPS, BOSS_RULES, CODEX_LOCKED, CHARM_IDS, CHARM_RARITY, ACH_ITEMS, COPYABLE } from './game/data';
+import { HEROES as ENGINE_HEROES, ITEM_IDS as ENGINE_ITEM_IDS, ITEM_RARITY as ENGINE_ITEM_RARITY, SUITS as ENGINE_SUITS, MAPS as ENGINE_MAPS, WORLD, worldLinks, worldTop, BOSS_RULES, CODEX_LOCKED, CHARM_IDS, CHARM_RARITY, ACH_ITEMS, COPYABLE } from './game/data';
 import { FAMILIES, assembled } from './game/families';
 import { bossCheck, runScore, itemSlots as engineItemSlots, newRun as engineNewRun, step as engineStep, reachable as engineReachable, scoreThrow as engineScoreThrow, heroBonus as engineHeroBonus, itemCost as engineItemCost, shopPrice as engineShopPrice, riteSlots as engineRiteSlots, sellValue as engineSellValue, altarPrice as engineAltarPrice, freeDiscard as engineFreeDiscard, forgePrice as engineForgePrice, fuseProblem as engineFuseProblem } from './game/engine';
 import { hashSeed } from './game/rng';
@@ -618,7 +618,7 @@ const CHARM_LOOK = {
   // Round 33 (docs/designs/content-expansion.md, section 6)
   gravelantern: ["Gravekeeper's Lantern", 'drop', ['#5a5a6a', '#ffd070'], () => `Start with ${tune.ch_gravelantern} Sunder Rites`, 'Sunder 20 cards', (p, L) => L.sundered >= 20],
   weighteddeck: ['Weighted Deck', 'die', ['#5a3a2a', '#e8e0c8'], () => 'Remove every 2 and 3 from your starting deck', 'Throw 50 Pairs', (p, L) => L.pairs >= 50],
-  compass: ['Route Compass', 'arrow', ['#c8a040', '#3a8ad0'], () => 'The route screen also shows the two maps after the next', 'Reach map 3', (p, L) => L.maxMap >= 3],
+  compass: ['Route Compass', 'arrow', ['#c8a040', '#3a8ad0'], () => 'The dungeon map also shows the bosses one passage further on', 'Reach map 3', (p, L) => L.maxMap >= 3],
   toolkit: ['Tool Kit', 'bag', ['#8a5a2a', '#c8ccd4'], () => 'Start with a random Common item', 'Buy 30 items', (p, L) => L.bought >= 30],
   fifthace: ['Fifth Ace', 'pendant', ['#e8e0c8', '#a02030'], () => 'Add a fifth Ace to your deck', 'Throw a Four of a Kind', (p, L) => !!L.did.four],
   wildcard: ['Wild Card', 'prism', ['#ff70d0', '#8ae8ff'], () => 'One random card in your deck counts as every suit', 'Throw 25 Flushes', (p, L) => L.flushes >= 25],
@@ -975,7 +975,7 @@ function beginRun(go, charm) {
   state.mode = 'map'; state.fight = null; state.tut = true; state.itemSel = null;
   sync();
   state.routePrefix = (daily ? 'Daily run · ' : '') + (run.mode !== 'normal' ? MODE_NAME[run.mode] + ' · ' : '') + (run.oath ? `Oath ${run.oath} · ` : '');
-  if (run.screen !== 'route') { banner(MAPS[run.mapId ?? 0].name, state.routePrefix + 'Map 1 of ' + tune.mapCount + ': choose a room'); state.routePrefix = ''; }
+  if (run.screen !== 'route') { banner(MAPS[run.mapId ?? 0].name, state.routePrefix + 'Depth 1 of ' + tune.mapCount + ': choose a room'); state.routePrefix = ''; }
   scene = 'play'; transition(); saveRun();
 }
 function pickCharm(i) { const P = state.charmPick; if (!P || !P.offer[i]) return; sfx.level(); beginRun(P.go, P.offer[i]); }
@@ -994,7 +994,8 @@ function sync() {
   state.hp = r.hp; state.maxHp = r.maxHp; state.gold = r.gold;
   state.rites = (r.rites || []).slice();
   state.items = r.items.map(id => ({ id })); state.counters = { ...r.counters }; state.levels = { ...r.levels }; state.charm = r.charm || null; state.friend = r.friend || null;
-  state.deck = r.deck.map(vcard); state.mapIndex = r.mapIndex; state.mapId = r.mapId ?? r.mapIndex; state.route = r.route ? { opts: r.route.opts.slice(), maps: r.route.maps } : null; state.ahead = r.ahead || null;
+  state.deck = r.deck.map(vcard); state.mapIndex = r.mapIndex; state.mapId = r.mapId ?? r.mapIndex; state.route = r.route ? { opts: r.route.opts.slice(), maps: r.route.maps, peek: r.route.peek || null } : null; state.ahead = null;
+  state.cleared = (r.cleared || WORLD.areas.filter(a => a.col === 1 && a.row < r.mapIndex).map(a => a.map)).slice();
   state.kills = r.stats.kills; state.best = r.stats.best; state.score = r.stats.score;
   const nodes = r.map.nodes.map(nodeView); state.map = { nodes, rows: r.map.rows };
   state.node = r.nodeId === null ? null : nodes[r.nodeId];
@@ -1220,8 +1221,8 @@ function play(evs) {
       case 'packPick': after(T, () => { if (e.card) { sfx.level(); popup(W / 2, 330, 'Added to your deck', '#ffe070', 13, 1.2); } else sfx.click(); }); break;
       case 'altar': if (e.kind === 'remove') sfx.burn(); else sfx.level(); break;
       case 'fuse': sfx.burn(); sfx.level(); shake(4); burst(W / 2, 300, 24, ['#ff7a30', '#ffd050', '#fff4c0'], 160); break;
-      case 'newMap': if (run.screen !== 'route') after(T, () => banner(MAPS[run.mapId ?? e.mapIndex].name, `Map ${e.mapIndex + 1} of ${tune.mapCount}: monsters grow stronger`)); break;
-      case 'route': after(T, () => { sfx.level(); banner(MAPS[e.mapId].name, (state.routePrefix || '') + `Map ${run.mapIndex + 1} of ${tune.mapCount}: ` + (run.mapIndex ? 'monsters grow stronger' : 'choose a room')); state.routePrefix = ''; }); break;
+      case 'newMap': if (run.screen !== 'route') after(T, () => banner(MAPS[run.mapId ?? e.mapIndex].name, `Depth ${e.mapIndex + 1} of ${tune.mapCount}: monsters grow stronger`)); break;
+      case 'route': after(T, () => { sfx.level(); banner(MAPS[e.mapId].name, (state.routePrefix || '') + `Depth ${run.mapIndex + 1} of ${tune.mapCount}: ` + (run.mapIndex ? 'monsters grow stronger' : 'choose a room')); state.routePrefix = ''; }); break;
       case 'screen': if (e.to === 'map') sfx.click(); break;
       case 'won': end = 'won'; break;
       case 'lost': end = 'lost'; break;
@@ -1284,9 +1285,9 @@ function forgePick(c) {
   const why = engineFuseProblem(tune, run, F.src, c.id); if (why) return shopMsg(why);
   const from = F.src; F.src = null; act({ t: 'fuse', from, to: c.id });
 }
-function die() { recordLife(run, false); recordScore(); state.lastOath = (run && run.oath) || 0; if (run) recordBest(run.heroId, run.mode || 'normal', run.mapIndex, false); state.recap = deathRecap(); state.lastRunMode = (run && run.mode) || 'normal'; state.gained = `${HEROES_NAME()} fell in ${curMapView().name}`; scene = 'over'; sfx.lose(); events.push({ type: 'over' }); }
+function die() { state.lastWon = false; recordLife(run, false); recordScore(); state.lastOath = (run && run.oath) || 0; if (run) recordBest(run.heroId, run.mode || 'normal', run.mapIndex, false); state.recap = deathRecap(); state.lastRunMode = (run && run.mode) || 'normal'; state.gained = `${HEROES_NAME()} fell in ${curMapView().name}`; scene = 'over'; sfx.lose(); events.push({ type: 'over' }); }
 function win() {
-  recordLife(run, true);
+  state.lastWon = true; recordLife(run, true);
   recordScore();
   state.lastOath = (run && run.oath) || 0;
   state.lastRunMode = (run && run.mode) || 'normal'; state.recap = null;
@@ -1612,7 +1613,7 @@ function continueRun() {
   const saved = loadRun(); if (!saved) return;
   run = saved; state.mode = null; state.fight = null; state.tut = false; state.heroAnim = null;
   sync(); scene = 'play'; transition();
-  banner('Welcome back', `${MAPS[run.mapId ?? run.mapIndex].name}, map ${run.mapIndex + 1} of ${tune.mapCount}`);
+  banner('Welcome back', `${MAPS[run.mapId ?? run.mapIndex].name}, depth ${run.mapIndex + 1} of ${tune.mapCount}`);
 }
 const standalone = () => matchMedia('(display-mode: fullscreen)').matches || matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 
@@ -1937,7 +1938,7 @@ const scenes = {
       const md = state.mode;
       if (state.bossIntro) { const B = state.bossIntro; B.t += dt; if (!B.first && B.t > 2.6) state.bossIntro = null; else if (pressed('Enter') || pressed('Space')) endBossIntro(); return; }
       if (md === 'fight') fightUpdate(dt);
-      else if (md === 'route') { navKeys(2); if (pressed('Digit1')) pickRoute(0); if (pressed('Digit2')) pickRoute(1); if (pressed('Enter') || pressed('Space')) pickRoute(state.sel % 2); }
+      else if (md === 'route') { const n = state.route ? state.route.opts.length : 1; navKeys(n); for (let i = 0; i < n; i++) if (pressed('Digit' + (i + 1))) pickRoute(i); if (pressed('Enter') || pressed('Space')) pickRoute(state.sel % n); }
       else if (md === 'map') { const R = reachable(); navKeys(R.length); if (pressed('Enter') || pressed('Space')) enterNode(R[state.sel] || R[0]); }
       else if (md === 'reward') { for (let i = 0; i < 3; i++) if (pressed('Digit' + (i + 1))) chooseReward(i); navKeys(3); if (pressed('Enter') || pressed('Space')) chooseReward(state.sel); }
       else if (md === 'shop') { for (let i = 0; i < (state.shop ? state.shop.offers.length : 3); i++) if (pressed('Digit' + (i + 1))) buyItem(i); if (pressed('KeyR')) reroll(); if (pressed('KeyH')) buyHeal(); if (pressed('KeyP')) buyPack(); if (pressed('KeyI')) buyRite(); if (pressed('Enter') || pressed('Space')) leaveShop(); }
@@ -1999,7 +2000,7 @@ function endPanel(title, col) {
     if (R.missing) { text(`Missing for your build: ${R.missing}`, W / 2, y + 50, 9, '#8ae8ff'); y += 16; }
     y += 50;
   }
-  const rows = [['Hero', `${HEROES_NAME()} · ${MODE_NAME[state.lastRunMode || 'normal']}`], ['Maps cleared', String(state.mapIndex + (scene === 'results' ? 1 : 0)) + ' of ' + tune.mapCount], ['Monsters slain', String(state.kills)], ['Best throw', fmt(state.best)]];
+  const rows = [['Hero', `${HEROES_NAME()} · ${MODE_NAME[state.lastRunMode || 'normal']}`], ['Areas cleared', String((state.cleared || []).length + (scene === 'results' && state.lastWon ? 1 : 0))], ['Monsters slain', String(state.kills)], ['Best throw', fmt(state.best)]];
   if (R) rows.push(['Build', R.family]);
   rows.forEach(([a, b], i) => { text(a, 32, y + i * 20, 10, '#c8b498', 'left', true, false); text(b, 328, y + i * 20, 10, '#ffe0a0', 'right'); });
   y += rows.length * 20 + 6;
@@ -2190,44 +2191,73 @@ function drawLevels() {
 
 // ---- Drawing: map ----------------------------------------------------------------------
 function pickRoute(i) { if (state.route && state.route.opts[i] !== undefined) act({ t: 'route', i }); }
-/** The route screen (round 31): at the start and after each boss, pick the next map of two. */
+/** Where an area's box sits on the world tree (round 36): its centre. */
+const TREE = { top: 74, rowH: 74, colX: [62, 180, 298], bw: 104, bh: 60 };
+function treeXY(map) { const a = WORLD.areas.find(x => x.map === map), rows = Math.max(...WORLD.areas.map(x => x.row)); return { x: TREE.colX[a.col], y: TREE.top + (rows - a.row) * TREE.rowH + TREE.bh / 2 }; }
+/**
+ * The world tree (round 36; it replaced round 31's route screen): every area of the run as a box,
+ * linked like the dungeon's passages. Lit boxes can be entered now; the selected one is described
+ * below, with its boss and the boss's rules.
+ */
 function drawRoute() {
   const R = state.route; backdrop(state.t, 0.7); if (!R) return;
-  dtext('Choose your path', W / 2, 34, 20, '#ffe0a0');
-  text(`Map ${state.mapIndex + 1} of ${tune.mapCount}`, W / 2, 54, 9, '#c8b498', 'center', true, false);
-  R.opts.forEach((id, i) => {
-    const D = ENGINE_MAPS[id], V = MAPS[id], y = 70 + i * 252, sel = state.sel % 2 === i, bk = D.boss, C = BOSS_CALL[bk] || { epithet: '' };
-    const col = D.hard ? (V.tint || '#c04060') : '#a07a50', glow = BOSS_GLOW[bk] || '#ff6030', v = tune.armorBase + tune.armorPerMap * state.mapIndex;
-    panel(8, y, 344, 240, sel ? 'rgba(40,28,44,0.94)' : 'rgba(22,18,28,0.9)', sel ? '#ffcf70' : col);
-    dtext(V.name, 20, y + 20, 15, '#ffe0a0', 'left');
-    text(D.hard ? 'Hard' : 'Standard', 340, y + 18, 9, D.hard ? '#ff9a80' : '#c8b498', 'right', true, false);
-    // The boss, small, in its own glow.
-    ctx.save(); ctx.beginPath(); ctx.rect(14, y + 32, 118, 150); ctx.clip();
-    ctx.globalAlpha = 0.25; rect(14, y + 32, 118, 150, glow); ctx.globalAlpha = 1;
-    drawCast(bk, 'idle', Math.floor(state.t * 3) % 2, 73, y + 172, { k: introK(bk) * 0.4 });
+  const n = R.opts.length, sel = R.opts[state.sel % n], done = state.cleared || [], peek = R.peek ? R.peek.opts : [];
+  const here = done.length ? done[done.length - 1] : null, top = worldTop();
+  dtext('The Dungeon', W / 2, 28, 20, '#ffe0a0');
+  text(done.length ? `${done.length} areas cleared. Choose where to go next` : 'Choose where to begin', W / 2, 48, 9, '#c8b498', 'center', true, false);
+  // Passages between areas: bright when they lead somewhere you can go.
+  for (const [a, b] of WORLD.links) {
+    const A = treeXY(a), B = treeXY(b), open = (done.includes(a) && R.opts.includes(b)) || (done.includes(b) && R.opts.includes(a)), walked = done.includes(a) && done.includes(b);
+    ctx.save(); ctx.strokeStyle = open ? '#ffe0a0' : walked ? '#8a7a68' : '#3e3848'; ctx.lineWidth = open ? 4 : 3;
+    if (!open && !walked) ctx.setLineDash([4, 4]);
+    ctx.beginPath(); ctx.moveTo(A.x, A.y); ctx.lineTo(B.x, B.y); ctx.stroke(); ctx.restore();
+  }
+  for (const area of WORLD.areas) {
+    const id = area.map, P = treeXY(id), x = P.x - TREE.bw / 2, y = P.y - TREE.bh / 2, D = ENGINE_MAPS[id], V = MAPS[id], bk = D.boss;
+    const can = R.opts.includes(id), isSel = id === sel, cleared = done.includes(id), seen = can || cleared || peek.includes(id);
+    const pulse = can ? 0.5 + 0.5 * Math.sin(state.t * 5) : 0;
+    const edge = isSel ? '#ffcf70' : can ? `rgba(255,207,112,${0.45 + 0.4 * pulse})` : cleared ? '#5a5048' : D.hard ? (V.tint || '#c04060') : '#4a4250';
+    rect(x, y, TREE.bw, TREE.bh, '#100c14'); panel(x, y, TREE.bw, TREE.bh, isSel ? 'rgb(60,40,44)' : can ? 'rgb(40,30,38)' : 'rgb(20,17,24)', edge);
+    // The boss in a small window, or a question mark for an area still unknown.
+    ctx.save(); ctx.beginPath(); ctx.rect(x + 4, y + 4, 40, 40); ctx.clip();
+    ctx.globalAlpha = 0.3; rect(x + 4, y + 4, 40, 40, BOSS_GLOW[bk] || '#ff6030'); ctx.globalAlpha = cleared ? 0.45 : 1;
+    if (seen) drawCast(bk, 'idle', can ? Math.floor(state.t * 3) % 2 : 0, x + 24, y + 46, { k: introK(bk) * 0.16 });
+    else text('?', x + 24, y + 30, 18, '#6a6070', 'center', true, true);
     ctx.restore();
-    text(`Boss: ${FIG[bk].name}`, 142, y + 42, 10, '#ff9a80', 'left', true, false);
-    text(C.epithet, 142, y + 56, 8, glow, 'left', true, false);
-    let ly = y + 76;
-    for (const rid of R.maps[i].bossRules || []) {
-      text(RULES[rid].name, 142, ly, 9, '#ffcf70', 'left', true, false);
-      ly += 12 + para(ruleDesc(rid, v), 142, ly + 12, 200, 8, '#d8c8b0', 11, 'left') + 2;
-    }
-    const extra = D.rules || [];
-    let by = y + 192;
-    if (extra.length) { text('Monsters here may have: ' + extra.map(r => RULES[r].name).join(', '), 20, by, 8, '#e0c0ff', 'left', true, false); by += 14; }
-    text(D.hard ? 'Reward: an Artifact room with rarer items' : 'Reward: the usual rooms', 20, by, 8, D.hard ? '#ffd050' : '#a89880', 'left', true, false);
-    button(240, y + 206, 104, 26, `Take path ${i + 1}`, () => pickRoute(i), { size: 10, key: String(i + 1), col: sel ? '#c4562a' : '#4a3038' });
-    reg(8, y, 230, 240, () => { if (state.sel % 2 === i) pickRoute(i); else { state.sel = i; sfx.click(); } },
-      `${V.name}. Boss ${FIG[bk].name}: ` + (R.maps[i].bossRules || []).map(r => ruleText(r, v)).join('; ') + (extra.length ? `. Fights here may have ${extra.map(r => ruleText(r)).join('; ')}` : '') + (D.hard ? '. It has an Artifact room with rarer items.' : '.'));
-  });
-  // The Route Compass (round 33): the two maps after the next, with their bosses and rules.
-  const A = state.ahead;
-  if (A) {
-    text(`Then, map ${A.depth + 1}:`, 12, 580, 9, '#ffcf70', 'left', true, false);
-    A.opts.forEach((id, k) => { const bk = ENGINE_MAPS[id].boss, y = 594 + k * 16, rules = (A.maps[k].bossRules || []).map(r => RULES[r].name).join(', ');
-      text(`${FIG[bk].name}: ${rules}`, 20, y, 8, ENGINE_MAPS[id].hard ? '#ff9a80' : '#d8c8b0', 'left', true, false);
-      reg(12, y - 7, 336, 15, null, `Route Compass: ${MAPS[id].name}, boss ${FIG[bk].name}, with ${(A.maps[k].bossRules || []).map(r => ruleText(r)).join('; ')}`); });
+    para(V.name, x + 48, y + 14, TREE.bw - 52, 8, cleared ? '#8a8078' : '#ffe0a0', 10, 'left');
+    text(id === here ? 'You are here' : cleared ? 'Cleared' : top.includes(id) ? 'Final boss' : D.hard ? 'Hard' : '', x + 48, y + 52, 7, id === here ? '#ffe0a0' : cleared ? '#7ac87a' : '#ff9a80', 'left', true, false);
+    if (can) {
+      const k = R.opts.indexOf(id);
+      text(String(k + 1), x + TREE.bw - 8, y + 52, 8, '#ffcf70', 'center', true, true);
+      reg(x, y, TREE.bw, TREE.bh, () => { if (state.sel % n === k) pickRoute(k); else { state.sel = k; sfx.click(); } },
+        `${V.name}${D.hard ? ', hard' : ''}${top.includes(id) ? ', final boss' : ''}. Boss ${FIG[bk].name}. Tap again to enter.`);
+    } else reg(x, y, TREE.bw, TREE.bh, null, `${V.name}: ${cleared ? 'cleared' : 'not reachable yet'}${seen ? `, boss ${FIG[bk].name}` : ''}`);
+  }
+  // The selected area, in full.
+  const k = state.sel % n, D = ENGINE_MAPS[sel], V = MAPS[sel], bk = D.boss, C = BOSS_CALL[bk] || { epithet: '' }, glow = BOSS_GLOW[bk] || '#ff6030';
+  const depth = Math.min(tune.mapCount - 1, Math.max(WORLD.areas.find(a => a.map === sel).row, done.length)), v = tune.armorBase + tune.armorPerMap * depth;
+  const y = 448;
+  panel(8, y, 344, 184, 'rgba(26,20,30,0.95)', '#ffcf70');
+  ctx.save(); ctx.beginPath(); ctx.rect(14, y + 8, 96, 132); ctx.clip();
+  ctx.globalAlpha = 0.25; rect(14, y + 8, 96, 132, glow); ctx.globalAlpha = 1;
+  drawCast(bk, 'idle', Math.floor(state.t * 3) % 2, 62, y + 136, { k: introK(bk) * 0.34 });
+  ctx.restore();
+  dtext(V.name, 120, y + 18, 13, '#ffe0a0', 'left');
+  text(`Boss: ${FIG[bk].name}${C.epithet ? ', ' + C.epithet : ''}`, 120, y + 36, 8, glow, 'left', true, false);
+  let ly = y + 52;
+  for (const rid of R.maps[k].bossRules || []) {
+    text(RULES[rid].name, 120, ly, 9, '#ffcf70', 'left', true, false);
+    ly += 11 + para(ruleDesc(rid, v), 120, ly + 11, 226, 8, '#d8c8b0', 10, 'left') + 2;
+  }
+  const extra = D.rules || [];
+  let by = y + 148;
+  text(`Depth ${depth + 1}${worldTop().includes(sel) ? ': beat its boss to win' : ''}${D.hard ? ' · Artifact room with rarer items' : ''}`, 14, by, 8, D.hard ? '#ffd050' : '#a89880', 'left', true, false);
+  if (extra.length) text('Monsters here may have: ' + extra.map(r => RULES[r].name).join(', '), 14, by + 14, 8, '#e0c0ff', 'left', true, false);
+  button(254, y + 150, 92, 26, 'Enter', () => pickRoute(k), { size: 10, key: String(k + 1), col: '#c4562a' });
+  // The Route Compass (round 33): the bosses one passage further on.
+  if (peek.length) {
+    const s2 = peek.map((id, j) => `${FIG[ENGINE_MAPS[id].boss].name}: ${(R.peek.maps[j].bossRules || []).map(r => RULES[r].name).join(', ')}`).join('  ·  ');
+    text('Compass: ' + s2, W / 2, 438, 7, '#ffcf70', 'center', true, false);
   }
 }
 function drawMap() {
@@ -2237,7 +2267,7 @@ function drawMap() {
   ctx.save(); ctx.beginPath(); ctx.rect(8, 8, 60, 54); ctx.clip(); drawCast(state.hero.id, 'back', 0, 38, 92, { k: 3 }); ctx.restore();
   dtext(HEROES_NAME(), 76, 20, 13, '#ffe0a0', 'left');
   text(`${state.hero.ability}: ${state.hero.desc()}`, 76, 36, 8, '#d8c0e8', 'left', true, false);
-  dtext(curMapView().name, 344, 52, 11, '#ffcf70', 'right'); text(`Map ${state.mapIndex + 1} of ${tune.mapCount}`, 76, 52, 9, '#c8b498', 'left', true, false);
+  dtext(curMapView().name, 344, 52, 11, '#ffcf70', 'right'); text(`Depth ${state.mapIndex + 1} of ${tune.mapCount} · ${(state.cleared || []).length} areas cleared`, 76, 52, 9, '#c8b498', 'left', true, false);
   panel(6, 70, 348, 490, 'rgba(26,24,32,0.82)', '#3a3440');
   { const bk = ENGINE_MAPS[state.mapId].boss, bRules = (run && run.map.bossRules) || BOSS_RULES[bk], rules = bRules.map(id => RULES[id].name).join(', ');
     text(`Boss: ${FIG[bk].name} · ${rules}`, W / 2, 84, 9, '#ff9a80', 'center', true, false);

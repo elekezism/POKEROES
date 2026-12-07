@@ -79,6 +79,7 @@
   "eliteMinRow1": { "value": 3, "min": 0, "max": 8, "step": 1 },
   "bossHpPct": { "value": 140, "min": 50, "max": 400, "step": 5 },
   "depthHpPct": { "value": 15, "min": 0, "max": 100, "step": 5 },
+  "detourHpPct": { "value": 25, "min": 0, "max": 100, "step": 5 },
   "gateRow": { "value": 5, "min": 0, "max": 8, "step": 1 },
   "pElite": { "value": 15, "min": 0, "max": 60, "step": 1 },
   "pHeal": { "value": 11, "min": 0, "max": 60, "step": 1 },

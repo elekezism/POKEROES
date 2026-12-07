@@ -335,16 +335,18 @@ describe('round 33 charms', () => {
     expect([tune.ch_twofacedHi, tune.ch_twofacedLo]).toContain(s.fight!.coin);
   });
 
-  it('the Debt Marker raises shop prices; the Route Compass shows the next depth', () => {
+  it('the Route Compass shows the areas one link past the ones you can enter', () => {
+    // Round 36: on the world tree the compass shows the areas linked to the frontier.
     const s = newRun(tune, 2, 'knight', 'normal', [], 0, 'compass');
-    expect(s.ahead!.depth).toBe(1);
-    expect(s.ahead!.maps).toHaveLength(2);
-    // The maps the compass showed are the ones the next route screen offers.
-    const shown = s.ahead!.maps.map(m => m.bossRules);
+    expect(s.route!.opts).toEqual([0, 5]);
+    expect(s.route!.peek!.opts).toEqual([1]);
+    // The map the compass showed is the one the next world tree offers.
+    const shown = s.route!.peek!.maps[0].bossRules;
     let t = step(tune, s, { t: 'route', i: 0 }).state;
     t = shop(t); t.shop!.nextMap = true;
     t = step(tune, t, { t: 'leave' }).state;
-    expect(t.route!.maps.map(m => m.bossRules)).toEqual(shown);
+    expect(t.route!.opts[0]).toBe(1);
+    expect(t.route!.maps[0].bossRules).toEqual(shown);
   });
 
   it('Old Friend gives a second hero ability at ch_friendPct strength', () => {

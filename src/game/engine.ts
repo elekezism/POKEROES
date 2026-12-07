@@ -2,7 +2,7 @@
 // The view sends an Action; step() returns the new state and the events that happened, and the
 // view plays those events as effects. The bot calls the same step() with no view at all.
 // Design: docs/designs/rulebreaker-phone-overhaul.md (round 1, the split).
-import { BOSS_RULES, BOSS_VARIANTS, BOUNTIES, BOUNTY_HANDS, type BountyId, HEROES, ITEM_IDS, ITEM_RARITY, LEVELABLE, MAPS, PACK_UPGRADES, POOL_HARSH, POOL_MED, POOL_MILD, SUITS, UPGRADES, RITES, COMMON_RITES, COPYABLE, CROWN_RULES } from './data';
+import { BOSS_RULES, BOSS_VARIANTS, BOUNTIES, BOUNTY_HANDS, type BountyId, HEROES, ITEM_IDS, ITEM_RARITY, LEVELABLE, MAPS, PACK_UPGRADES, POOL_HARSH, POOL_MED, POOL_MILD, SUITS, UPGRADES, RITES, COMMON_RITES, COPYABLE, CROWN_RULES, WORLD, worldLinks, worldTop } from './data';
 import { FAMILIES, assembled } from './families';
 import type { HeroId, RuleId } from './data';
 import { addUp, canUp, cardPts, evaluate, handMult, handPts, HAND_IDS, isFace, isUp, upsOf } from './hands';
@@ -74,12 +74,24 @@ export interface RunState {
   rites?: string[];
   counters: Record<string, number>;
   levels: Record<HandId, number>;
-  /** The depth, 0 to 4: how many bosses are behind the run. */
+  /**
+   * The depth, 0 to 4: how strong the current area's monsters are. Since round 36, the greater of
+   * the area's row and the number of areas cleared, at most the top row.
+   */
   mapIndex: number;
   /** Which map in MAPS the run is on (round 31). Saves from before have none: the depth's original map. */
   mapId?: number;
-  /** The next depth's two maps, made in advance, while the player picks one (round 31). */
-  route?: { opts: number[]; maps: RunState['map'][] } | null;
+  /**
+   * The world tree screen (round 36): the areas the player may enter next (opts, by index in MAPS)
+   * and their maps. peek is what the Route Compass shows besides: the areas linked to those.
+   */
+  route?: { opts: number[]; maps: RunState['map'][]; peek?: { opts: number[]; maps: RunState['map'][] } } | null;
+  /** The areas of the world tree whose boss is beaten (round 36), by index in MAPS. */
+  cleared?: number[];
+  /** Each area's map, made the first time the world tree shows it (round 36), by index in MAPS. */
+  areas?: Record<number, RunState['map']>;
+  /** How many areas the run has entered (round 36): keys the once-per-map effects. */
+  visit?: number;
   map: { rows: number; nodes: MapNode[]; /** The boss's rules on this map, drawn when the map is made. */ bossRules?: RuleId[] };
   nodeId: number | null;
   screen: Screen;
@@ -200,6 +212,26 @@ export function heroBonus(tune: Tune, heroId: HeroId, type: HandId): number {
 export const curMap = (s: RunState) => MAPS[s.mapId ?? s.mapIndex];
 /** The maps at a depth, by index in MAPS (round 31: two per depth). */
 export const mapsAtDepth = (d: number): number[] => MAPS.map((m, i) => (m.depth === d ? i : -1)).filter(i => i >= 0);
+/** Which map this is, counting every area entered (round 36); keys once-per-map effects. */
+export const mapNo = (s: RunState): number => s.visit ?? s.mapIndex + 1;
+/** The areas cleared so far (round 36). A save from before round 36 has cleared the middle path below its depth. */
+export const clearedAreas = (s: RunState): number[] => s.cleared ?? WORLD.areas.filter(a => a.col === 1 && a.row < s.mapIndex).map(a => a.map);
+/**
+ * The areas the run may enter next (round 36): at the start every row-0 area, then every area not
+ * yet cleared that is linked to a cleared one.
+ */
+export function worldFrontier(s: RunState): number[] {
+  const done = clearedAreas(s);
+  if (!done.length) return WORLD.areas.filter(a => a.row === 0).map(a => a.map).sort((a, b) => a - b);
+  const out = new Set<number>();
+  done.forEach(d => worldLinks(d).forEach(n => { if (!done.includes(n)) out.add(n); }));
+  return [...out].sort((a, b) => a - b);
+}
+/** How strong an area's monsters are if it is entered now (round 36): its row, or the areas cleared, whichever is more. */
+export function areaDepth(s: RunState, map: number): number {
+  const top = Math.max(...WORLD.areas.map(a => a.row)), row = WORLD.areas.find(a => a.map === map)?.row ?? MAPS[map].depth;
+  return Math.min(top, Math.max(row, clearedAreas(s).length));
+}
 
 /** True when the current monster carries the rule. */
 export function hasRule(s: RunState, id: RuleId): boolean {
@@ -242,7 +274,7 @@ export function shopPrice(tune: Tune, s: RunState, id: string): number {
   const p = Math.max(1, itemCost(tune, id) - (charmIs(s, 'haggler') ? tune.ch_haggler : 0) + (charmIs(s, 'debtmarker') ? tune.ch_debtCost : 0));
   // Pell's Gearwork (round 35): the first item bought on each map is cheaper.
   const pp = heroPow(tune, s, 'pell');
-  return pp && counter(s, 'pellMap') !== s.mapIndex + 1 ? Math.max(1, Math.ceil(p * (1 - pp * tune.pell_discountPct / 100))) : p;
+  return pp && counter(s, 'pellMap') !== mapNo(s) ? Math.max(1, Math.ceil(p * (1 - pp * tune.pell_discountPct / 100))) : p;
 }
 
 /** What an item sells for: sellPct % of its price, or the full price with the Pawn Ticket (round 32). */
@@ -252,7 +284,7 @@ export function sellValue(tune: Tune, id: string, s?: RunState): number {
 
 /** What a Card Altar offer costs now: the Gem Cutter (round 32) makes the first upgrade on each map free. */
 export function altarPrice(s: RunState, o: AltarOffer, tune?: Tune): number {
-  if (o.kind === 'enh' && has(s, 'gemcutter') && counter(s, 'gem') !== s.mapIndex + 1) return 0;
+  if (o.kind === 'enh' && has(s, 'gemcutter') && counter(s, 'gem') !== mapNo(s)) return 0;
   // Odile's Polish (round 35): Card Altar upgrades cost less.
   const op = tune ? heroPow(tune, s, 'odile') : 0;
   return o.kind === 'enh' && op ? Math.floor(o.cost * (1 - op * tune!.odile_altarPct / 100)) : o.cost;
@@ -380,28 +412,34 @@ function genMap(tune: Tune, s: RunState): RunState['map'] {
   return { bossRules, rows, nodes };
 }
 
+/** An area's map, made the first time it is needed and kept (round 36), at the depth it would be entered now. */
+function areaMap(tune: Tune, s: RunState, id: number): RunState['map'] {
+  s.areas = s.areas ?? {};
+  if (s.areas[id]) return s.areas[id];
+  const keepId = s.mapId, keepD = s.mapIndex;
+  s.mapId = id; s.mapIndex = areaDepth(s, id);
+  const m = genMap(tune, s);
+  s.mapId = keepId; s.mapIndex = keepD;
+  return (s.areas[id] = m);
+}
+
 /**
- * Makes the current depth's maps and puts the run on the route screen, where the player picks one
- * (round 31). A depth with one map is entered directly. Both maps are made now, so the screen can
- * show each boss's rules.
+ * Puts the run on the world tree (round 36; the route screen of round 31), where the player picks
+ * the next area from the frontier. The frontier's maps are made now, so the screen can show each
+ * boss's rules; with the Route Compass, so are the maps of the areas linked to them.
  */
 function openRoute(tune: Tune, s: RunState): void {
-  const opts = mapsAtDepth(s.mapIndex), keep = s.mapId;
-  // The Route Compass made this depth's maps last time; otherwise they are made now.
-  const made = s.ahead && s.ahead.depth === s.mapIndex ? s.ahead.maps : null;
-  const maps = made ?? opts.map(id => { s.mapId = id; return genMap(tune, s); });
-  s.ahead = null;
-  // The Route Compass (round 33): the next depth's maps are made now too, so the route screen can show them.
-  if (charmIs(s, 'compass') && s.mapIndex + 1 < tune.mapCount) {
-    const d = s.mapIndex + 1, o2 = mapsAtDepth(d);
-    s.mapIndex = d; const m2 = o2.map(id => { s.mapId = id; return genMap(tune, s); }); s.mapIndex = d - 1;
-    s.ahead = { depth: d, opts: o2, maps: m2 };
+  const opts = worldFrontier(s);
+  const maps = opts.map(id => areaMap(tune, s, id));
+  let peek: { opts: number[]; maps: RunState['map'][] } | undefined;
+  if (charmIs(s, 'compass')) {
+    const done = clearedAreas(s), more = [...new Set(opts.flatMap(o => worldLinks(o)))].filter(n => !opts.includes(n) && !done.includes(n)).sort((a, b) => a - b);
+    peek = { opts: more, maps: more.map(id => areaMap(tune, s, id)) };
   }
-  s.mapId = keep;
-  if (opts.length === 1) { s.mapId = opts[0]; s.map = maps[0]; s.route = null; s.nodeId = null; s.screen = 'map'; return; }
-  // Until a map is picked, the run shows the first one (saves and tools that read the map see a real one).
+  s.ahead = null;
+  // Until an area is picked, the run shows the first one (saves and tools that read the map see a real one).
   s.mapId = opts[0]; s.map = maps[0]; s.nodeId = null;
-  s.route = { opts, maps }; s.screen = 'route';
+  s.route = { opts, maps, ...(peek ? { peek } : {}) }; s.screen = 'route';
 }
 
 // ---- Monsters ----------------------------------------------------------------------------
@@ -474,7 +512,10 @@ function makeMonster(tune: Tune, s: RunState, node: MapNode): Monster {
   const oathHp = node.type === 'elite' && (s.oath ?? 0) >= 4 ? tune.oathEliteHp / 100 : 1;
   // Every monster on a hard map (round 31) has hardMonHpPct of its HP, to pay for the Artifact room.
   const hardHp = M.hard ? tune.hardMonHpPct / 100 : 1;
-  const hp = Math.round(tune[`${kind}_hp`] * hpMul * oathHp * hardHp * tune[`${mode}_hp`] / 100), atk = Math.max(1, Math.round(tune[`${kind}_atk`] * atkMul * tune[`${mode}_atk`] / 100));
+  // The world tree (round 36, content-expansion.md section 11): each area cleared past the top depth
+  // makes every later monster detourHpPct tougher, so a detour buys rewards at a cost.
+  const detourHp = Math.pow(1 + (tune.detourHpPct ?? 0) / 100, Math.max(0, clearedAreas(s).length - mi));
+  const hp = Math.round(tune[`${kind}_hp`] * hpMul * oathHp * hardHp * detourHp * tune[`${mode}_hp`] / 100), atk = Math.max(1, Math.round(tune[`${kind}_atk`] * atkMul * tune[`${mode}_atk`] / 100));
   // The Hourglass slows the reset only; in Hell the first countdown is always hellFirstCd.
   const cdMax = tune[`${kind}_cd`] + count(s, 'hourglass');
   const cd = mode === 'hell' ? Math.min(cdMax, tune.hellFirstCd) : cdMax;
@@ -912,8 +953,8 @@ function kill(tune: Tune, s: RunState, ev: GameEvent[]): void {
   ev.push({ t: 'kill', kind: m.kind, boss: m.boss });
   // The Boss Trophy: every boss kill levels every hand.
   if (m.boss) for (let k = count(s, 'trophy'); k > 0; k--) LEVELABLE.forEach(h => levelHand(s, h, ev, false));
-  if (m.boss && s.mapIndex === 0 && tune.bossSlotBonus > 0) { s.extraSlots = (s.extraSlots ?? 0) + tune.bossSlotBonus; ev.push({ t: 'slot', slots: itemSlots(tune, s) }); }
-  if (m.boss && s.mapIndex >= tune.mapCount - 1) { s.screen = 'won'; s.fight = null; ev.push({ t: 'won' }, { t: 'screen', to: 'won' }); return; }
+  if (m.boss && clearedAreas(s).length === 0 && tune.bossSlotBonus > 0) { s.extraSlots = (s.extraSlots ?? 0) + tune.bossSlotBonus; ev.push({ t: 'slot', slots: itemSlots(tune, s) }); }
+  if (m.boss && worldTop().includes(s.mapId ?? s.mapIndex)) { s.screen = 'won'; s.fight = null; ev.push({ t: 'won' }, { t: 'screen', to: 'won' }); return; }
   // The Gate pays a free hand level.
   const here = s.nodeId !== null ? s.map.nodes[s.nodeId] : null;
   if (here && here.type === 'elite' && here.r === tune.gateRow) levelHand(s, pick(s.streams, 'loot', LEVELABLE), ev);
@@ -998,7 +1039,7 @@ function heal(s: RunState, amount: number): number { return healHero(s, amount);
 /** Levels a hand. The Lodestone charm doubles the first level on each map (round 26). */
 function levelHand(s: RunState, id: HandId, ev: GameEvent[], lode = true): void {
   let n = 1;
-  if (lode && charmIs(s, 'lodestone') && counter(s, 'lode') !== s.mapIndex + 1) { n = 2; s.counters.lode = s.mapIndex + 1; }
+  if (lode && charmIs(s, 'lodestone') && counter(s, 'lode') !== mapNo(s)) { n = 2; s.counters.lode = mapNo(s); }
   s.levels[id] += n; s.stats.levels = (s.stats.levels ?? 0) + n;
   ev.push({ t: 'level', hand: id, lv: s.levels[id] });
 }
@@ -1197,7 +1238,7 @@ export function step(tune: Tune, state: RunState, action: Action, inPlace = fals
       if (s.items.length >= itemSlots(tune, s)) return msg('Item slots full: tap one of your items, then Sell');
       spend(cost); gainItem(s, id!); S.offers[action.i] = null;
       s.counters.bought = counter(s, 'bought') + 1;
-      if (heroPow(tune, s, 'pell')) s.counters.pellMap = s.mapIndex + 1;
+      if (heroPow(tune, s, 'pell')) s.counters.pellMap = mapNo(s);
       ev.push({ t: 'buy', item: id! });
       break;
     }
@@ -1270,7 +1311,7 @@ export function step(tune: Tune, state: RunState, action: Action, inPlace = fals
       if (o.kind === 'enh' && !target) return msg('That card is no longer in your deck');
       if (o.kind === 'enh' && !canUp(target!, o.enh!)) return msg('That card has no room for this upgrade');
       spend(price); o.done = true;
-      if (o.kind === 'enh' && has(s, 'gemcutter') && price === 0) s.counters.gem = s.mapIndex + 1;
+      if (o.kind === 'enh' && has(s, 'gemcutter') && price === 0) s.counters.gem = mapNo(s);
       if (o.kind === 'add') s.deck.push(o.card!);
       else { addUp(target!, o.enh!); s.stats.upgrades = (s.stats.upgrades ?? 0) + 1; }
       ev.push({ t: 'altar', kind: o.kind });
@@ -1324,7 +1365,8 @@ export function step(tune: Tune, state: RunState, action: Action, inPlace = fals
     case 'leave': {
       if (s.screen === 'shop') {
         if (s.shop!.nextMap) {
-          s.mapIndex++;
+          // The area is cleared (round 36); its neighbours open on the world tree.
+          s.cleared = clearedAreas(s).concat(s.mapId ?? s.mapIndex);
           const healed = heal(s, Math.round(s.maxHp * tune.mapHealPct / 100));
           // Ritual Ash: each map starts with a random Rite, if there is room.
           if (charmIs(s, 'ash') && (s.rites ?? []).length < riteSlots(tune, s)) s.rites = (s.rites ?? []).concat(pick(s.streams, 'loot', COMMON_RITES));
@@ -1352,6 +1394,7 @@ export function step(tune: Tune, state: RunState, action: Action, inPlace = fals
       if (s.screen !== 'route' || !s.route) bad();
       const R = s.route!, id = R.opts[action.i];
       if (id === undefined) bad();
+      s.mapIndex = areaDepth(s, id); s.visit = (s.visit ?? 0) + 1;
       s.mapId = id; s.map = R.maps[action.i]; s.nodeId = null; s.route = null;
       ev.push({ t: 'route', mapId: id });
       toMap(s, ev);

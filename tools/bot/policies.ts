@@ -4,7 +4,7 @@ import type { Card, Suit } from '../../src/game/types';
 import { forgePrice, itemCost, itemSlots, legalActions, scoreThrow, subsets, throwBlocked, type Action, type RunState, type Tune } from '../../src/game/engine';
 import { cardPts } from '../../src/game/hands';
 import { FAMILIES, targetSuit, type Family } from '../../src/game/families';
-import { ITEM_RARITY } from '../../src/game/data';
+import { ITEM_RARITY, WORLD } from '../../src/game/data';
 
 /** A bot policy: given the run, the next action. rand is the bot's own random source. */
 export type Policy = (tune: Tune, s: RunState, rand: () => number) => Action;
@@ -29,7 +29,7 @@ function throwOptions(tune: Tune, s: RunState): { slots: number[]; dmg: number; 
  * hands when it can't kill, buys what it can afford, rests when hurt. Its thresholds are bot
  * settings, listed in BOT_SETTINGS, not game tuning.
  */
-export const BOT_SETTINGS = { discardIfBelowPct: 35, restBelowPct: 60, healBelowPct: 50, keepGold: 0 };
+export const BOT_SETTINGS = { discardIfBelowPct: 35, restBelowPct: 60, healBelowPct: 50, keepGold: 0, detourAbovePct: 80, maxAreas: 7 };
 
 /**
  * Whether to cast a Rite now, and on which cards. value(c) says how much a card is worth to the
@@ -133,8 +133,14 @@ export const greedyPolicy: Policy = (tune, s, rand) => {
       fuses.sort((a, b) => r(a.from) - r(b.from) || r(b.to) - r(a.to));
       return fuses[0] ?? pickT('leave')!;
     }
-    // Round 31: a random path, so the bot plays the standard and the hard maps about equally.
-    case 'route': return acts[Math.floor(rand() * acts.length)];
+    // Round 36, the world tree: climb toward the top row, but while healthy (and the run is not long
+    // yet) take a detour to another area first, for its rewards. Ties are broken at random.
+    case 'route': {
+      const rows = s.route!.opts.map(id => WORLD.areas.find(a => a.map === id)!.row), hi = Math.max(...rows);
+      const detour = s.hp >= s.maxHp * BOT_SETTINGS.detourAbovePct / 100 && (s.cleared?.length ?? 0) + 1 < BOT_SETTINGS.maxAreas && rows.some(r => r < hi);
+      const want = acts.filter((a, i) => a.t === 'route' && (detour ? rows[i] < hi : rows[i] === hi));
+      return want[Math.floor(rand() * want.length)];
+    }
     default: return acts[0];
   }
 };
