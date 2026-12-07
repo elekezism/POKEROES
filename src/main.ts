@@ -201,6 +201,8 @@ const sfx = {
 
 // ---- Pixel art helpers ----
 function mk(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
+/** A figure's art filled with one colour (made once per colour and kept), for locked heroes. Canvas filters are not used: Safari ignores them. */
+function shadeOf(o, col) { const m = o.shades || (o.shades = {}); return m[col] || (m[col] = silhouette(o.img, col)); }
 function silhouette(c, col) { const s = mk(c.width, c.height); const g = s.getContext('2d'); g.drawImage(c, 0, 0); g.globalCompositeOperation = 'source-in'; g.fillStyle = col; g.fillRect(0, 0, s.width, s.height); return s; }
 const SK = '#e0b088';
 
@@ -257,12 +259,13 @@ function drawSheet(S, anim, f, x, y, opts) {
   ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
   ctx.globalAlpha = (opts.alpha ?? 1) * fade;
   const draw = src => ctx.drawImage(src, sx, sy, S.fw, S.fh, -S.ax * u, -S.ay * u, w, h);
-  if (opts.glow) { ctx.save(); ctx.shadowColor = opts.glow; ctx.shadowBlur = (10 + 6 * Math.sin(state.t * 3)) * SCALE; draw(S.img); ctx.restore(); }
-  draw(S.img);
+  const base = opts.shade ? shadeOf(S, opts.shade) : S.img;
+  if (opts.glow) { ctx.save(); ctx.shadowColor = opts.glow; ctx.shadowBlur = (10 + 6 * Math.sin(state.t * 3)) * SCALE; draw(base); ctx.restore(); }
+  draw(base);
   if (opts.flash) { ctx.globalAlpha = Math.min(1, opts.flash) * (opts.alpha ?? 1) * fade; draw(opts.red ? S.red : S.white); }
   ctx.restore();
 }
-/** Draws a frame of a character with its feet at (x, y). opts: k (pixel size), flash (0-1), red, alpha. */
+/** Draws a frame of a character with its feet at (x, y). opts: k (pixel size), flash (0-1), red, alpha, shade (a colour: the figure as a flat silhouette). */
 function drawCast(id, anim, f, x, y, opts = {}) {
   const S = SHEETS[id]; if (S && S.img) { drawSheet(S, anim, f, x, y, opts); return; }
   const s = castFrame(id, anim, Math.max(0, Math.min(f, frameCount(id, anim) - 1))), k = opts.k || CAST_K;
@@ -272,7 +275,7 @@ function drawCast(id, anim, f, x, y, opts = {}) {
     ctx.save(); ctx.shadowColor = opts.glow; ctx.shadowBlur = (10 + 6 * Math.sin(state.t * 3)) * SCALE;
     ctx.drawImage(s.img, X, Y, s.w * k, s.h * k); ctx.drawImage(s.img, X, Y, s.w * k, s.h * k); ctx.restore();
   }
-  ctx.drawImage(s.img, X, Y, s.w * k, s.h * k);
+  ctx.drawImage(opts.shade ? shadeOf(s, opts.shade) : s.img, X, Y, s.w * k, s.h * k);
   if (opts.flash) { ctx.globalAlpha = Math.min(1, opts.flash) * (opts.alpha ?? 1); ctx.drawImage(opts.red ? s.red : s.white, X, Y, s.w * k, s.h * k); }
   ctx.globalAlpha = 1;
 }
@@ -1338,9 +1341,7 @@ function drawHeroReveal() {
   text('NEW HERO', W / 2, 60, 12, C.col, 'center', true, false);
   // A black silhouette first, then the hero in colour after a white flash.
   const lit = t > 0.7, k = 8, f = Math.floor(t * 2.5) % 2;
-  ctx.save(); if (!lit) ctx.filter = 'brightness(0)';
-  drawCast(id, 'front', lit ? f : 0, W / 2, 330 + (lit ? 0 : Math.max(0, 0.7 - t) * 60), { k });
-  ctx.restore();
+  drawCast(id, 'front', lit ? f : 0, W / 2, 330 + (lit ? 0 : Math.max(0, 0.7 - t) * 60), lit ? { k } : { k, shade: '#000000' });
   if (t > 0.7 && t < 0.85) { ctx.globalAlpha = (0.85 - t) / 0.15; rect(0, 0, W, H, '#ffffff'); ctx.globalAlpha = 1; }
   if (lit) {
     const sc = Math.max(1, 2.2 - (t - 0.7) * 8);
@@ -1880,9 +1881,8 @@ const scenes = {
       const prof = loadProfile();
       // Round 35: ten heroes, so a grid of 2 rows of 5, and the chosen hero in full below.
       const silhouette = (id, x, y, k) => {
-        ctx.filter = 'brightness(0) invert(0.4)';
-        for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) drawCast(id, 'front', 0, x + dx, y + dy, { k });
-        ctx.filter = 'brightness(0)'; drawCast(id, 'front', 0, x, y, { k }); ctx.filter = 'none';
+        for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) drawCast(id, 'front', 0, x + dx, y + dy, { k, shade: '#666666' });
+        drawCast(id, 'front', 0, x, y, { k, shade: '#000000' });
       };
       HEROES.forEach((h, i) => {
         const x = 8 + (i % 5) * 69, y = 30 + Math.floor(i / 5) * 70, w = 66, hh = 66, sel = state.sel === i, open = heroUnlocked(prof, i);
