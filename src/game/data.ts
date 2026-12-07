@@ -37,8 +37,8 @@ export const COMMON_RITES = ['sunder', 'echo', 'shift', 'raise', 'gild', 'rune']
 /** A hero: its id, and which hands get a Mult bonus from which config key. */
 export interface HeroData { id: HeroId; bonus: Partial<Record<HandId, string>> }
 
-/** The five heroes, in unlock order. */
-export type HeroId = 'knight' | 'rogue' | 'witch' | 'brute' | 'gambler';
+/** The heroes, in unlock order (round 35 adds five: docs/designs/content-expansion.md section 4). */
+export type HeroId = 'knight' | 'rogue' | 'witch' | 'brute' | 'gambler' | 'grim' | 'pell' | 'odile' | 'nyx' | 'sable';
 
 /** Hero data in unlock order. */
 export const HEROES: HeroData[] = [
@@ -47,6 +47,12 @@ export const HEROES: HeroData[] = [
   { id: 'witch', bonus: { flush: 'witch_flush' } },
   { id: 'brute', bonus: { three: 'brute_three', four: 'brute_four' } },
   { id: 'gambler', bonus: { high: 'gambler_high', full: 'gambler_full' } },
+  // Round 35
+  { id: 'grim', bonus: { four: 'grim_four' } },
+  { id: 'pell', bonus: { twopair: 'pell_twopair' } },
+  { id: 'odile', bonus: { sflush: 'odile_sflush', flush: 'odile_flush' } },
+  { id: 'nyx', bonus: { three: 'nyx_three' } },
+  { id: 'sable', bonus: { pair: 'sable_pair' } },
 ];
 
 /** A monster rule's id. Spite, Leech, Fog and the rest are rules a monster carries against you. */

@@ -266,6 +266,48 @@ Charms set a run's direction before the first shop, so these point at the new fa
   line along the bottom edge in its colour. The Jeweller's Loupe counts each different upgrade
   on a card. Masterwork still adds its points once per upgraded card.
 
+**Built in round 35 (2026-12-07): the five heroes and the Forge.**
+
+- **Heroes.** The five heroes of section 4 are in the game with the abilities, HP, discards and
+  hand bonuses above; every number is in `data/config.json` (`grim_*`, `pell_*`, `odile_*`,
+  `nyx_*`, `sable_*`). Details the table left open:
+  - Mother Grim's Rite is added at the start of each map only when a Rite slot is free. Her
+    Mult counts every card Sundered this run, by any means.
+  - Pell's lower price applies to the first item bought on each map, in any shop.
+  - Odile's Polish gives its Mult once per scored upgraded card, not once per upgrade.
+  - Nyx counts the monster's rules when the throw is scored, so a rule gone (Rule Key) no
+    longer counts.
+  - Sable's extra cards are drawn at once and leave the hand after the next throw.
+  - With the Old Friend charm each new hero's ability works at `ch_friendPct` %; Pell's extra
+    slot needs the full ability, so a friend Pell gives none.
+- **Looks** follow the concept sheet `design/concepts/round35-heroes.png`
+  (`src/art/heroes35.ts`). The hero select shows the ten heroes as a grid of 2 rows of 5, with
+  the chosen hero in full below it.
+- **Unlocks** follow the ladder decided above. A profile from before round 29 keeps only what it
+  had among the first five heroes.
+- **The Forge**, a new map room (`pForge`), added at the user's request. It does not replace the
+  Card Altar. You pick an upgraded card to melt down, then a card to take its upgrades. Each
+  upgrade the second card can take moves onto it (the two-upgrade limit of section 8 applies), and
+  the melted card leaves the deck. A visit allows `forgeFuses` fuses: the first is free, each
+  later one costs `forgeCost`. A fuse is refused when the second card can take none of the
+  upgrades, or when the deck is at `minDeck`. The family and greedy bots take the free fuse only,
+  from their lowest upgraded card into their highest card.
+- **Tuning.** The first numbers gave Grim 8.4 % on Normal and Odile 0.6 %, Sable 1.1 %, Pell
+  1.4 %. Changed: Grim HP 60 and Four of a Kind +1; Pell HP 65 and Two Pair +2; Odile HP 70,
+  +1 discard, Flush +2 and Polish 3; Sable HP 65, Pair +2 and a Riffle cap of 3. Held-out bot
+  runs (seeds 5000-5399, `production/qa/bot/round-35-heldout-*.md`), no run left unfinished:
+
+  | Mode | All | Knight | Rogue | Witch | Brute | Gambler | Grim | Pell | Odile | Nyx | Sable |
+  |---|---|---|---|---|---|---|---|---|---|---|---|
+  | Normal | 3.5 % | 1.9 | 3.3 | 5.5 | 3.0 | 2.7 | 5.9 | 3.6 | 2.8 | 3.6 | 2.7 |
+  | Brutal | 1.7 % | 1.4 | 2.3 | 3.6 | 1.1 | 1.4 | 1.6 | 2.2 | 0.6 | 0.9 | 1.4 |
+  | Hell | 0.4 % | 0.5 | 0.3 | 0.9 | 0.5 | 0.3 | 0.5 | 0.5 | 0.2 | 0.2 | 0.2 |
+
+  Every hero is within 3 points of the Normal average. Normal as a whole stays below the 4-8 %
+  target, as in round 34 (3.8 %); the new heroes did not cause it.
+- **No new items.** The heroes lean on items that already exist (Graveyard for Grim, Armory for
+  Pell, Jeweller for Odile, Rulebreaker for Nyx, Tempo for Sable).
+
 ## 9. Build order
 
 Each round ships on its own, with tests, bot runs and screenshots. Concept sheets come before

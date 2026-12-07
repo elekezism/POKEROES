@@ -23,7 +23,7 @@ export interface Monster {
 }
 
 /** The kinds of room on the map. */
-export type RoomType = 'fight' | 'elite' | 'heal' | 'artifact' | 'gold' | 'altar' | 'boss';
+export type RoomType = 'fight' | 'elite' | 'heal' | 'artifact' | 'gold' | 'altar' | 'forge' | 'boss';
 
 /** A room on the map: its row and column, a small sideways offset for drawing, and the rooms it leads to. */
 export interface MapNode { id: number; r: number; c: number; jx: number; type: RoomType; next: number[]; visited: boolean; /** A fight or elite room's rules, drawn with the map so the map can show them. */ rules?: RuleId[] }
@@ -31,13 +31,15 @@ export interface MapNode { id: number; r: number; c: number; jx: number; type: R
 /** A fight in progress. Cards are referred to by id; slots are the hand, null where a card has gone. */
 export interface Fight { /** The side goal for this fight, and what it tracks. */ bounty?: { id: BountyId; hand?: HandId }; hits?: number; discs?: number; mon: Monster; draw: number[]; pile: number[]; slots: (number | null)[]; throws: number; lastType: HandId | null; hex: number; disc: number; /** xMult a Surge Rite gives the next throw; 0 when none. */ surge?: number; /** Gold Pickpocket paid this fight. */ picked?: number;
   /** Round 32 and 33: same-hand streak (Echo Chamber), cards discarded (Card Counter), Mult banked by the Thorned Heart, Ante Up paid, the Two-Faced Coin's xMult. */
-  streak?: number; discarded?: number; thorned?: number; ante?: boolean; coin?: number }
+  streak?: number; discarded?: number; thorned?: number; ante?: boolean; coin?: number;
+  /** Round 35: Sable's Riffle, extra cards in hand on the next throw. */
+  riffle?: number }
 
 /** An offer at the Card Altar. */
 export interface AltarOffer { kind: 'add' | 'enh' | 'remove'; card?: Card; cardId?: number; enh?: Upgrade; cost: number; done: boolean }
 
 /** Which screen the run is on. */
-export type Screen = 'route' | 'map' | 'fight' | 'reward' | 'shop' | 'pack' | 'camp' | 'relic' | 'cache' | 'altar' | 'won' | 'lost';
+export type Screen = 'route' | 'map' | 'fight' | 'reward' | 'shop' | 'pack' | 'camp' | 'relic' | 'cache' | 'altar' | 'forge' | 'won' | 'lost';
 
 /** A whole run, as plain data: it saves as JSON and loads back unchanged. */
 export interface RunState {
@@ -90,6 +92,8 @@ export interface RunState {
   relic: { offers: string[] } | null;
   cache: { g: number } | null;
   altar: { offers: AltarOffer[] } | null;
+  /** The Forge (round 35): how many fuses were made on this visit. */
+  forge?: { fuses: number } | null;
   stats: { kills: number; best: number; score: number; throws: number; discards: number; /** Rites cast this run. */ rites?: number; /** Elites and bosses slain (round 21, for the run score). */ elites?: number; bosses?: number;
     /** Round 26, for achievements and charm unlocks: gold held at most, gold spent, rerolls, hand levels, upgrades bought, HP healed. */
     maxGold?: number; spent?: number; rerolls?: number; levels?: number; upgrades?: number; healed?: number;
@@ -114,6 +118,8 @@ export type Action =
   | { t: 'relicPick'; i: number }
   | { t: 'altarBuy'; i: number }
   | { t: 'altarRemove'; cardId: number }
+  /** The Forge (round 35): destroy card `from` and move its upgrades onto card `to`. */
+  | { t: 'fuse'; from: number; to: number }
   | { t: 'buyPack' }
   | { t: 'buyRite' }
   | { t: 'rite'; i: number; slots: number[] }
@@ -149,6 +155,7 @@ export type GameEvent =
   | { t: 'sell'; item: string; value: number }
   | { t: 'reroll' }
   | { t: 'altar'; kind: 'add' | 'enh' | 'remove' }
+  | { t: 'fuse'; from: number; to: number }
   | { t: 'packOpen'; rarity: 0 | 1 | 2; cards: Card[] }
   | { t: 'buyRite'; rite: string }
   | { t: 'rite'; rite: string; slots: number[]; cardIds: number[]; copy: Card | null }
@@ -210,11 +217,11 @@ export function heroPow(tune: Tune, s: RunState, id: HeroId): number {
 /** How many cards the hand holds now. Quick Hands (round 33) adds one before the first throw of a fight. */
 export function handSize(tune: Tune, s: RunState): number {
   const quick = !!s.fight && s.fight.throws === 0 ? count(s, 'quickhands') * tune.it_quickhands : 0;
-  return tune.handSize + count(s, 'bighands') + (charmIs(s, 'bigfan') ? 1 : 0) - (hasRule(s, 'cramped') ? 1 : 0) + quick;
+  return tune.handSize + count(s, 'bighands') + (charmIs(s, 'bigfan') ? 1 : 0) - (hasRule(s, 'cramped') ? 1 : 0) + quick + (s.fight?.riffle ?? 0);
 }
 
 /** How many items the run can hold: the base slots plus any won this run. */
-export function itemSlots(tune: Tune, s: RunState): number { return tune.itemSlots + (s.extraSlots ?? 0); }
+export function itemSlots(tune: Tune, s: RunState): number { return tune.itemSlots + (s.extraSlots ?? 0) + Math.floor(heroPow(tune, s, 'pell') * tune.pell_slots); }
 
 /** How many Rites the run can hold: the Bandolier charm holds one more (round 26). */
 export function riteSlots(tune: Tune, s: RunState): number { return tune.riteSlots + (charmIs(s, 'bandolier') ? 1 : 0); }
@@ -232,7 +239,10 @@ export function itemCost(tune: Tune, id: string): number {
 
 /** What an item costs this run in a shop: the Haggler's Tongue charm takes a little off (round 26). */
 export function shopPrice(tune: Tune, s: RunState, id: string): number {
-  return Math.max(1, itemCost(tune, id) - (charmIs(s, 'haggler') ? tune.ch_haggler : 0) + (charmIs(s, 'debtmarker') ? tune.ch_debtCost : 0));
+  const p = Math.max(1, itemCost(tune, id) - (charmIs(s, 'haggler') ? tune.ch_haggler : 0) + (charmIs(s, 'debtmarker') ? tune.ch_debtCost : 0));
+  // Pell's Gearwork (round 35): the first item bought on each map is cheaper.
+  const pp = heroPow(tune, s, 'pell');
+  return pp && counter(s, 'pellMap') !== s.mapIndex + 1 ? Math.max(1, Math.ceil(p * (1 - pp * tune.pell_discountPct / 100))) : p;
 }
 
 /** What an item sells for: sellPct % of its price, or the full price with the Pawn Ticket (round 32). */
@@ -241,8 +251,11 @@ export function sellValue(tune: Tune, id: string, s?: RunState): number {
 }
 
 /** What a Card Altar offer costs now: the Gem Cutter (round 32) makes the first upgrade on each map free. */
-export function altarPrice(s: RunState, o: AltarOffer): number {
-  return o.kind === 'enh' && has(s, 'gemcutter') && counter(s, 'gem') !== s.mapIndex + 1 ? 0 : o.cost;
+export function altarPrice(s: RunState, o: AltarOffer, tune?: Tune): number {
+  if (o.kind === 'enh' && has(s, 'gemcutter') && counter(s, 'gem') !== s.mapIndex + 1) return 0;
+  // Odile's Polish (round 35): Card Altar upgrades cost less.
+  const op = tune ? heroPow(tune, s, 'odile') : 0;
+  return o.kind === 'enh' && op ? Math.floor(o.cost * (1 - op * tune!.odile_altarPct / 100)) : o.cost;
 }
 
 /** True when the next discard costs nothing: Sleight of Hand (round 33) pays the first one each fight. */
@@ -282,8 +295,14 @@ export function newRun(tune: Tune, seed: number, heroId: HeroId, mode: Mode = 'n
   if (charm) applyCharm(tune, s, charm);
   // The deck's starting size, for the Ossuary (round 32).
   s.counters.deck0 = s.deck.length;
+  lastRites(tune, s);
   openRoute(tune, s);
   return s;
+}
+
+/** Mother Grim's Last Rites (round 35): each map starts with a Sunder Rite, if there is room. */
+function lastRites(tune: Tune, s: RunState): void {
+  if (heroPow(tune, s, 'grim') && (s.rites ?? []).length < riteSlots(tune, s)) s.rites = (s.rites ?? []).concat('sunder');
 }
 
 /** Sets a run's charm and does what it does at the start (round 26). Charms that act later are read where they act. */
@@ -313,7 +332,7 @@ function roomType(tune: Tune, s: RunState, r: number, rows: number): RoomType {
   if (r === rows - 1) return next(s.streams, 'map') < 0.6 ? 'heal' : 'altar';
   const roll = next(s.streams, 'map') * 100;
   let acc = 0;
-  const weights: [RoomType, number][] = [['elite', tune.pElite], ['heal', tune.pHeal], ['artifact', tune.pArtifact], ['gold', tune.pGold], ['altar', tune.pAltar]];
+  const weights: [RoomType, number][] = [['elite', tune.pElite], ['heal', tune.pHeal], ['artifact', tune.pArtifact], ['gold', tune.pGold], ['altar', tune.pAltar], ['forge', tune.pForge]];
   for (const [t, p] of weights) { acc += p; if (roll < acc) return t === 'elite' && s.mapIndex === 0 && r < tune.eliteMinRow1 ? 'fight' : t; }
   return 'fight';
 }
@@ -587,6 +606,7 @@ export function scoreThrow(tune: Tune, s: RunState, slots: number[], preview: bo
       let m = 0;
       if (isUp(c, 'runed')) m += tune.enh_runed;
       if (c.r === 14) m += count(s, 'ace') * tune.it_aceMult;
+      if (c.enh) m += Math.round(heroPow(tune, s, 'odile') * tune.odile_polish);
       if (prism) m += tune.it_ring * rings; else m += tune.it_ring * ringsFor(c);
       if (c.r >= 6 && c.r <= 10) m += count(s, 'journeyman') * tune.it_journey;
       if (isUp(c, 'serrated')) m += count(s, 'ember') * tune.it_ember;
@@ -612,6 +632,11 @@ export function scoreThrow(tune: Tune, s: RunState, slots: number[], preview: bo
   if (F.hex > 0) { pts += F.hex; push(H, `Hex +${F.hex}`, 'pts'); const hm = Math.floor(F.hex * tune.witch_hexMult / tune.witch_hex); if (hm) { mult += hm; push(H, `Hex +${hm} Mult`, 'mult'); } }
   const bp = heroPow(tune, s, 'brute');
   if (bp) { const m = Math.floor((s.maxHp - s.hp) / tune.brute_rage * bp); if (m > 0) { mult += m; push(H, `Rage +${m} Mult`, 'mult'); } }
+  // Round 35: Mother Grim's Last Rites (Mult for every card Sundered this run) and Nyx's Loophole (Mult per rule).
+  const gp = heroPow(tune, s, 'grim');
+  if (gp) { const m = Math.round(counter(s, 'sundered') * tune.grim_rite * gp); if (m > 0) { mult += m; push(H, `Last Rites +${m} Mult`, 'mult'); } }
+  const np = heroPow(tune, s, 'nyx');
+  if (np && F.mon.rules.length) { const m = Math.round(F.mon.rules.length * tune.nyx_rule * np); mult += m; push(H, `Loophole +${m} Mult`, 'mult'); }
   if (charmIs(s, 'banner') && s.hp < s.maxHp / 2) { mult += tune.ch_banner; push(H, `Banner +${tune.ch_banner} Mult`, 'mult'); }
   if (charmIs(s, 'gambit') && F.throws === 0) { mult += tune.ch_gambit; push(H, `Opening Gambit +${tune.ch_gambit} Mult`, 'mult'); }
   const suits = new Set(scoring.map(c => c.s)).size;
@@ -856,6 +881,7 @@ function monsterTurn(tune: Tune, s: RunState, ev: GameEvent[]): void {
   }
   if (s.hp <= 0) return lose(s, ev);
   if (m.hp <= 0) return kill(tune, s, ev);
+  F.riffle = 0;
   refill(tune, s);
   ev.push({ t: 'turn' });
 }
@@ -963,7 +989,7 @@ function genAltar(tune: Tune, s: RunState): AltarOffer[] {
 
 function toMap(s: RunState, ev: GameEvent[]): void {
   s.screen = 'map';
-  s.camp = null; s.relic = null; s.cache = null; s.altar = null; s.shop = null; s.reward = null; s.pack = null;
+  s.camp = null; s.relic = null; s.cache = null; s.altar = null; s.forge = null; s.shop = null; s.reward = null; s.pack = null;
   ev.push({ t: 'screen', to: 'map' });
 }
 
@@ -1060,6 +1086,7 @@ export function step(tune: Tune, state: RunState, action: Action, inPlace = fals
       else if (node.type === 'artifact') { s.screen = 'relic'; s.relic = { offers: rollItems(s, 3, curMap(s).hard ? tune.hardRelicBoost : 1, 'loot') }; ev.push({ t: 'room', type: 'artifact' }); }
       else if (node.type === 'gold') { const g = intIn(s.streams, 'loot', tune.goldRoomMin, tune.goldRoomMax); s.gold += g; s.screen = 'cache'; s.cache = { g }; ev.push({ t: 'room', type: 'gold', gold: g }); }
       else if (node.type === 'altar') { s.screen = 'altar'; s.altar = { offers: genAltar(tune, s) }; s.counters.altars = counter(s, 'altars') + 1; ev.push({ t: 'room', type: 'altar' }); }
+      else if (node.type === 'forge') { s.screen = 'forge'; s.forge = { fuses: 0 }; ev.push({ t: 'room', type: 'forge' }); }
       ev.push({ t: 'screen', to: s.screen });
       break;
     }
@@ -1091,6 +1118,9 @@ export function step(tune: Tune, state: RunState, action: Action, inPlace = fals
       let hex = 0, thorns = 0;
       const wp = heroPow(tune, s, 'witch');
       if (wp) { hex = Math.round(tune.witch_hex * wp); F.hex += hex; }
+      // Sable's Riffle (round 35): each discard holds one more card for the next throw.
+      const sp = heroPow(tune, s, 'sable');
+      if (sp) F.riffle = Math.min(tune.sable_riffleMax, (F.riffle ?? 0) + Math.max(1, Math.round(tune.sable_riffle * sp)));
       if (hasRule(s, 'thorns')) { thorns = tune.thornsCost; hurt(s, thorns); }
       ev.push({ t: 'discard', slots: action.slots, cardIds: ids, hex, thorns, hpAfter: s.hp });
       if (!survive(s, ev)) { lose(s, ev); break; }
@@ -1167,6 +1197,7 @@ export function step(tune: Tune, state: RunState, action: Action, inPlace = fals
       if (s.items.length >= itemSlots(tune, s)) return msg('Item slots full: tap one of your items, then Sell');
       spend(cost); gainItem(s, id!); S.offers[action.i] = null;
       s.counters.bought = counter(s, 'bought') + 1;
+      if (heroPow(tune, s, 'pell')) s.counters.pellMap = s.mapIndex + 1;
       ev.push({ t: 'buy', item: id! });
       break;
     }
@@ -1233,7 +1264,7 @@ export function step(tune: Tune, state: RunState, action: Action, inPlace = fals
       if (s.screen !== 'altar') bad();
       const o = s.altar!.offers[action.i];
       if (!o || o.done || o.kind === 'remove') bad();
-      const price = altarPrice(s, o);
+      const price = altarPrice(s, o, tune);
       if (s.gold < price) return msg('Not enough gold');
       const target = o.kind === 'enh' ? s.deck.find(c => c.id === o.cardId) ?? null : null;
       if (o.kind === 'enh' && !target) return msg('That card is no longer in your deck');
@@ -1243,6 +1274,20 @@ export function step(tune: Tune, state: RunState, action: Action, inPlace = fals
       if (o.kind === 'add') s.deck.push(o.card!);
       else { addUp(target!, o.enh!); s.stats.upgrades = (s.stats.upgrades ?? 0) + 1; }
       ev.push({ t: 'altar', kind: o.kind });
+      break;
+    }
+    case 'fuse': {
+      // The Forge (round 35): the first fuse of a visit is free, the next ones cost forgeCost each.
+      if (s.screen !== 'forge' || !s.forge) bad();
+      const why = fuseProblem(tune, s, action.from, action.to);
+      if (why) return msg(why);
+      spend(forgePrice(tune, s));
+      const src = card(s, action.from), dst = card(s, action.to);
+      for (const u of upsOf(src)) if (canUp(dst, u)) addUp(dst, u);
+      s.deck = s.deck.filter(c => c.id !== src.id);
+      s.forge!.fuses++;
+      s.counters.fuses = counter(s, 'fuses') + 1;
+      ev.push({ t: 'fuse', from: src.id, to: dst.id });
       break;
     }
     case 'altarRemove': {
@@ -1283,6 +1328,7 @@ export function step(tune: Tune, state: RunState, action: Action, inPlace = fals
           const healed = heal(s, Math.round(s.maxHp * tune.mapHealPct / 100));
           // Ritual Ash: each map starts with a random Rite, if there is room.
           if (charmIs(s, 'ash') && (s.rites ?? []).length < riteSlots(tune, s)) s.rites = (s.rites ?? []).concat(pick(s.streams, 'loot', COMMON_RITES));
+          lastRites(tune, s);
           // The Loaded Deck (round 33): a plain copy of a card of the deck's most common rank.
           if (has(s, 'loadeddeck')) {
             const n: Record<number, number> = {}; s.deck.forEach(c => { n[c.r] = (n[c.r] || 0) + 1; });
@@ -1291,13 +1337,13 @@ export function step(tune: Tune, state: RunState, action: Action, inPlace = fals
             s.deck.push({ id: s.nextCardId++, r, s: src.s, enh: null, fog: false });
             ev.push({ t: 'msg', text: `Loaded Deck: one more ${r <= 10 ? r : 'JQKA'[r - 11]}` });
           }
-          s.camp = null; s.relic = null; s.cache = null; s.altar = null; s.shop = null; s.reward = null; s.pack = null;
+          s.camp = null; s.relic = null; s.cache = null; s.altar = null; s.forge = null; s.shop = null; s.reward = null; s.pack = null;
           openRoute(tune, s);
           ev.push({ t: 'newMap', mapIndex: s.mapIndex, healed }, { t: 'screen', to: s.screen });
           break;
         }
         toMap(s, ev);
-      } else if (s.screen === 'relic' || s.screen === 'cache' || s.screen === 'altar') toMap(s, ev);
+      } else if (s.screen === 'relic' || s.screen === 'cache' || s.screen === 'altar' || s.screen === 'forge') toMap(s, ev);
       else bad();
       break;
     }
@@ -1338,6 +1384,23 @@ export function subsets(slots: number[], max: number): number[][] {
   };
   rec(0, []);
   return out;
+}
+
+/** What the next fuse at the Forge costs: the first of a visit is free (round 35). */
+export function forgePrice(tune: Tune, s: RunState): number { return (s.forge?.fuses ?? 0) === 0 ? 0 : tune.forgeCost; }
+
+/**
+ * Why a fuse at the Forge can't be made, or null when it can: card `from` must have an upgrade that
+ * card `to` can take, the deck must stay above minDeck, and the visit has forgeFuses fuses at most.
+ */
+export function fuseProblem(tune: Tune, s: RunState, from: number, to: number): string | null {
+  const src = s.deck.find(c => c.id === from), dst = s.deck.find(c => c.id === to);
+  if (!src || !dst || from === to) return 'Pick two different cards';
+  if ((s.forge?.fuses ?? 0) >= tune.forgeFuses) return 'The Forge has gone cold';
+  if (!upsOf(src).some(u => canUp(dst, u))) return 'That card can take none of these upgrades';
+  if (s.deck.length <= tune.minDeck) return `Your deck can't go below ${tune.minDeck} cards`;
+  if (s.gold < forgePrice(tune, s)) return 'Not enough gold';
+  return null;
 }
 
 /** Every action the rules allow now. Throws and discards are listed for every subset of the hand. */
@@ -1382,9 +1445,14 @@ export function legalActions(tune: Tune, s: RunState): Action[] {
       out.push({ t: 'leave' });
       break;
     case 'cache': out.push({ t: 'leave' }); break;
+    case 'forge': {
+      for (const src of s.deck) if (upsOf(src).length) for (const dst of s.deck) if (!fuseProblem(tune, s, src.id, dst.id)) out.push({ t: 'fuse', from: src.id, to: dst.id });
+      out.push({ t: 'leave' });
+      break;
+    }
     case 'altar': {
       s.altar!.offers.forEach((o, i) => {
-        if (o.done || s.gold < altarPrice(s, o)) return;
+        if (o.done || s.gold < altarPrice(s, o, tune)) return;
         if (o.kind === 'remove') { if (s.deck.length > tune.minDeck) s.deck.forEach(c => out.push({ t: 'altarRemove', cardId: c.id })); }
         else if (o.kind === 'add') out.push({ t: 'altarBuy', i });
         else { const c = s.deck.find(d => d.id === o.cardId); if (c && canUp(c, o.enh!)) out.push({ t: 'altarBuy', i }); }

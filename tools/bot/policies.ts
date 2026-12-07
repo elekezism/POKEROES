@@ -1,7 +1,7 @@
 // Bot policies: how a bot chooses its next action. They call the rules engine directly.
 // Design: docs/designs/rulebreaker-phone-overhaul.md (round 1, measurement).
 import type { Card, Suit } from '../../src/game/types';
-import { itemCost, itemSlots, legalActions, scoreThrow, subsets, throwBlocked, type Action, type RunState, type Tune } from '../../src/game/engine';
+import { forgePrice, itemCost, itemSlots, legalActions, scoreThrow, subsets, throwBlocked, type Action, type RunState, type Tune } from '../../src/game/engine';
 import { cardPts } from '../../src/game/hands';
 import { FAMILIES, targetSuit, type Family } from '../../src/game/families';
 import { ITEM_RARITY } from '../../src/game/data';
@@ -124,6 +124,14 @@ export const greedyPolicy: Policy = (tune, s, rand) => {
     case 'altar': {
       const buy = acts.find(a => a.t === 'altarBuy');
       return buy ?? pickT('leave')!;
+    }
+    case 'forge': {
+      // Round 35: take the free fuse only, from the lowest upgraded card into the highest card that can take it.
+      if (forgePrice(tune, s) > 0) return pickT('leave')!;
+      const fuses = acts.filter((a): a is Extract<Action, { t: 'fuse' }> => a.t === 'fuse');
+      const r = (id: number) => s.deck.find(c => c.id === id)!.r;
+      fuses.sort((a, b) => r(a.from) - r(b.from) || r(b.to) - r(a.to));
+      return fuses[0] ?? pickT('leave')!;
     }
     // Round 31: a random path, so the bot plays the standard and the hard maps about equally.
     case 'route': return acts[Math.floor(rand() * acts.length)];

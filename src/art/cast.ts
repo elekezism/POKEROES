@@ -10,6 +10,7 @@
 import { flat, OUTLINE, Pix, type Frame, type Ramp } from './pixel';
 import { abbess, brassBeetle, cardImp, croupier, jester, maskMoth, pitBoss, rotToad, starWisp, seraph } from './bosses31';
 import { BRUTE, COLOSSUS, DROWNED, GAMBLER, GHOUL, KNIGHT, maker, OGRE, ROGUE, SKELETON, WARDEN, WITCH, type Maker } from './maker';
+import { GRIM, NYX, ODILE, PELL, SABLE } from './heroes35';
 
 /** The views a figure is drawn from. bk3 = from behind at 45 degrees; fr3 = from the front at 45 degrees. */
 export type View = 'front' | 'back' | 'bk3' | 'fr3';
@@ -321,6 +322,12 @@ export const CAST: Record<string, CastMember> = {
   witch: { ...hero('Morwen', WITCH), cw: 44, draw: (P, v, p) => { orbit(P, p); maker(P, WITCH, v, p); } },
   brute: hero('Gorr', BRUTE),
   gambler: hero('Lucky Sal', GAMBLER),
+  // Round 35 (design/concepts/round35-heroes.png).
+  grim: hero('Mother Grim', GRIM),
+  pell: hero('Pell', PELL),
+  odile: hero('Odile', ODILE),
+  nyx: hero('Nyx', NYX),
+  sable: { ...hero('Sable', SABLE), cw: 48 },
 
   gnawer: { name: 'Gnawer', kind: 'monster', cw: 76, ch: 44, ax: 36, ay: 40, scale: 0.9, anims: monAnims(), pose: lowFall,
     draw(P, v, p) {
@@ -522,7 +529,7 @@ export const CAST: Record<string, CastMember> = {
 };
 
 /** The ids of the heroes and of the monsters, in the game's order. */
-export const HERO_IDS = ['knight', 'rogue', 'witch', 'brute', 'gambler'];
+export const HERO_IDS = ['knight', 'rogue', 'witch', 'brute', 'gambler', 'grim', 'pell', 'odile', 'nyx', 'sable'];
 export const MONSTER_IDS = ['gnawer', 'bat', 'slime', 'skeleton', 'spider', 'ghoul', 'wraith', 'hound', 'ogre', 'golem', 'warden', 'matron', 'drowned', 'colossus', 'wyrm',
   'imp', 'moth', 'beetle', 'toad', 'wisp', 'pitboss', 'jester', 'croupier', 'abbess', 'voiddealer'];
 

@@ -6,7 +6,7 @@ import { params, manual, clock, seedFrom, audioContext, install } from './hook';
 import { HAND_IDS, HAND_NAME, rankLabel, cardPts, isFace, fmt, handMult as handMultOf, handPts as handPtsOf, upsOf, isUp } from './game/hands';
 import { HEROES as ENGINE_HEROES, ITEM_IDS as ENGINE_ITEM_IDS, ITEM_RARITY as ENGINE_ITEM_RARITY, SUITS as ENGINE_SUITS, MAPS as ENGINE_MAPS, BOSS_RULES, CODEX_LOCKED, CHARM_IDS, CHARM_RARITY, ACH_ITEMS, COPYABLE } from './game/data';
 import { FAMILIES, assembled } from './game/families';
-import { bossCheck, runScore, itemSlots as engineItemSlots, newRun as engineNewRun, step as engineStep, reachable as engineReachable, scoreThrow as engineScoreThrow, heroBonus as engineHeroBonus, itemCost as engineItemCost, shopPrice as engineShopPrice, riteSlots as engineRiteSlots, sellValue as engineSellValue, altarPrice as engineAltarPrice, freeDiscard as engineFreeDiscard } from './game/engine';
+import { bossCheck, runScore, itemSlots as engineItemSlots, newRun as engineNewRun, step as engineStep, reachable as engineReachable, scoreThrow as engineScoreThrow, heroBonus as engineHeroBonus, itemCost as engineItemCost, shopPrice as engineShopPrice, riteSlots as engineRiteSlots, sellValue as engineSellValue, altarPrice as engineAltarPrice, freeDiscard as engineFreeDiscard, forgePrice as engineForgePrice, fuseProblem as engineFuseProblem } from './game/engine';
 import { hashSeed } from './game/rng';
 import { CAST, frameCount, renderFrame } from './art/cast';
 import { LEADERBOARD_URL, POST_WHY } from './online';
@@ -278,7 +278,7 @@ function drawCast(id, anim, f, x, y, opts = {}) {
 }
 /** How tall a character stands, in screen pixels at pixel size k. */
 const castHeight = (id, k = CAST_K) => { const s = castFrame(id, CAST[id].kind === 'hero' ? 'front' : 'idle', 0); return (s.ay - s.top) * k; };
-const HERO_KEYS = ['knight', 'rogue', 'witch', 'brute', 'gambler'];
+const HERO_KEYS = ['knight', 'rogue', 'witch', 'brute', 'gambler', 'grim', 'pell', 'odile', 'nyx', 'sable'];
 const MONSTER_KEYS = ['gnawer', 'bat', 'slime', 'skeleton', 'spider', 'ghoul', 'wraith', 'hound', 'ogre', 'golem', 'warden', 'matron', 'drowned', 'colossus', 'wyrm', 'imp', 'moth', 'beetle', 'toad', 'wisp', 'pitboss', 'jester', 'croupier', 'abbess', 'voiddealer'];
 
 // Masks: '#' first colour, '+' second, 'o' highlight. Drawn at 2 logical px per art pixel.
@@ -293,6 +293,7 @@ const MASK = {
   artifact: ['.......', '.#####.', '#######', '###+###', '#######', '#######', '.......'],
   gold: ['..###..', '.#####.', '##+++##', '##+++##', '.#####.', '..###..', '.......'],
   altar: ['.#####.', '.#+++#.', '.#+#+#.', '.#+++#.', '.#+#+#.', '.#+++#.', '.#####.'],
+  forge: ['+..+...', '.+.....', '#######', '.######', '..###..', '..###..', '.#####.'],
   boss: ['#..#..#', '##.#.##', '#######', '#+#+#+#', '#######', '.#####.', '.......'],
   claw: ['#..#..#', '#..#..#', '#..#..#', '##.#.##', '.#####.', '..###..', '.......'],
   coin: ['.###.', '#+++#', '#+#+#', '#+++#', '.###.'],
@@ -433,6 +434,12 @@ const HERO_TEXT = {
   witch: { title: 'The Witch', ability: 'Hexcraft', desc: () => `Each discard adds +${tune.witch_hex} points and +${tune.witch_hexMult} Mult to your next throw.` },
   brute: { title: 'The Brute', ability: 'Bloodrage', desc: () => `+1 Mult for every ${tune.brute_rage} HP missing.` },
   gambler: { title: 'The Gambler', ability: 'Loaded Dice', desc: () => `${tune.gambler_chance}% chance a throw's Mult is x${tune.gambler_x}.` },
+  // Round 35 (docs/designs/content-expansion.md section 4).
+  grim: { title: 'The Undertaker', ability: 'Last Rites', desc: () => `Each map starts with a Sunder Rite. Every card you Sunder gives +${tune.grim_rite} Mult for the rest of the run.` },
+  pell: { title: 'The Tinker', ability: 'Gearwork', desc: () => `+${tune.pell_slots} item slot. The first item you buy on each map costs ${tune.pell_discountPct}% less.` },
+  odile: { title: 'The Jeweller', ability: 'Polish', desc: () => `Card Altar upgrades cost ${tune.odile_altarPct}% less. Each scored upgraded card gives +${tune.odile_polish} Mult.` },
+  nyx: { title: 'The Rulethief', ability: 'Loophole', desc: () => `+${tune.nyx_rule} Mult for each rule the monster has.` },
+  sable: { title: 'The Shuffler', ability: 'Riffle', desc: () => `Each discard holds ${tune.sable_riffle} more card in your hand for the next throw (up to ${tune.sable_riffleMax} more).` },
 };
 const HEROES = ENGINE_HEROES.map(h => ({ id: h.id, bonus: h.bonus, ...HERO_TEXT[h.id] }));
 const heroBonus = type => engineHeroBonus(tune, state.hero.id, type);
@@ -665,7 +672,7 @@ function wonAtLeast(p, heroId, mode) { return MODE_LIST.slice(MODE_LIST.indexOf(
 function keptOf(p) {
   if (p.kept) return p.kept;
   const old = { heroes: [], modes: [] }, wonAny = h => MODE_LIST.some(m => winsOf(p, m).includes(h.id));
-  HEROES.forEach((h, i) => { if (i === 0 || wonAny(HEROES[i - 1]) || (i === 1 && p.gateKill)) old.heroes.push(h.id); });
+  HEROES.slice(0, 5).forEach((h, i) => { if (i === 0 || wonAny(HEROES[i - 1]) || (i === 1 && p.gateKill)) old.heroes.push(h.id); });
   ['brutal', 'hell'].forEach(m => { const prev = MODE_LIST[MODE_LIST.indexOf(m) - 1]; if (HEROES.filter(h => winsOf(p, prev).includes(h.id)).length >= 3) old.modes.push(m); });
   p.kept = (p.runCounter || 0) > 0 ? old : { heroes: [], modes: [] };
   saveProfile(p); return p.kept;
@@ -1028,10 +1035,13 @@ function sync() {
       // An offered card that was removed at this altar is gone: its offer shows as done.
       const held = o.kind === 'enh' ? r.deck.find(d => d.id === o.cardId) : null;
       const card = o.kind === 'add' ? { ...o.card } : held ? vcard(held) : o.kind === 'enh' ? { id: -1, r: 2, s: 'S', enh: null, fog: false } : null;
-      return { kind: o.kind, enh: o.enh, cost: engineAltarPrice(r, o), done: o.done || (o.kind === 'enh' && !held), card };
+      return { kind: o.kind, enh: o.enh, cost: engineAltarPrice(r, o, tune), done: o.done || (o.kind === 'enh' && !held), card };
     }),
     picking: prevMode === 'altar' && state.altar ? state.altar.picking : false,
   } : null;
+  // The Forge (round 35): which card is being melted down, if one is picked.
+  state.forge = r.forge ? { fuses: r.forge.fuses, left: tune.forgeFuses - r.forge.fuses, price: engineForgePrice(tune, r),
+    src: prevMode === 'forge' && state.forge && r.deck.some(c => c.id === state.forge.src) ? state.forge.src : null } : null;
   if (r.screen !== prevMode) { state.sel = 0; if (prevMode) transition(); }
 }
 function banner(text, sub = '') { state.banner = { text, sub, t: 0 }; }
@@ -1044,6 +1054,7 @@ const ROOM_INFO = {
   fight: { name: 'Monster', col: '#c8642a', icon: 'fight' }, elite: { name: 'Big Monster', col: '#d03030', icon: 'elite' },
   heal: { name: 'Campfire', col: '#e0a030', icon: 'heal' }, artifact: { name: 'Reliquary', col: '#9a6ae0', icon: 'artifact' },
   gold: { name: 'Treasure', col: '#e0c040', icon: 'gold' }, altar: { name: 'Card Altar', col: '#4aa0d0', icon: 'altar' },
+  forge: { name: 'Forge', col: '#c8d0e0', icon: 'forge' },
   boss: { name: 'Boss', col: '#ff3030', icon: 'boss' },
 };
 function hasRule(id) { const F = state.fight; return !!(F && F.mon && F.mon.rules.some(r => r.id === id)); }
@@ -1208,6 +1219,7 @@ function play(evs) {
         break;
       case 'packPick': after(T, () => { if (e.card) { sfx.level(); popup(W / 2, 330, 'Added to your deck', '#ffe070', 13, 1.2); } else sfx.click(); }); break;
       case 'altar': if (e.kind === 'remove') sfx.burn(); else sfx.level(); break;
+      case 'fuse': sfx.burn(); sfx.level(); shake(4); burst(W / 2, 300, 24, ['#ff7a30', '#ffd050', '#fff4c0'], 160); break;
       case 'newMap': if (run.screen !== 'route') after(T, () => banner(MAPS[run.mapId ?? e.mapIndex].name, `Map ${e.mapIndex + 1} of ${tune.mapCount}: monsters grow stronger`)); break;
       case 'route': after(T, () => { sfx.level(); banner(MAPS[e.mapId].name, (state.routePrefix || '') + `Map ${run.mapIndex + 1} of ${tune.mapCount}: ` + (run.mapIndex ? 'monsters grow stronger' : 'choose a room')); state.routePrefix = ''; }); break;
       case 'screen': if (e.to === 'map') sfx.click(); break;
@@ -1264,6 +1276,14 @@ function altarBuy(i) {
   act({ t: 'altarBuy', i });
 }
 function altarRemove(c) { if (state.altar) state.altar.picking = false; act({ t: 'altarRemove', cardId: c.id }); }
+/** The Forge (round 35): pick the card to melt down, then the card that takes its upgrades. */
+function forgePick(c) {
+  const F = state.forge; if (!F) return;
+  if (F.src === null) { if (!c.enh) return shopMsg('Pick an upgraded card to melt down'); F.src = c.id; sfx.click(); return; }
+  if (c.id === F.src) { F.src = null; sfx.click(); return; }
+  const why = engineFuseProblem(tune, run, F.src, c.id); if (why) return shopMsg(why);
+  const from = F.src; F.src = null; act({ t: 'fuse', from, to: c.id });
+}
 function die() { recordLife(run, false); recordScore(); state.lastOath = (run && run.oath) || 0; if (run) recordBest(run.heroId, run.mode || 'normal', run.mapIndex, false); state.recap = deathRecap(); state.lastRunMode = (run && run.mode) || 'normal'; state.gained = `${HEROES_NAME()} fell in ${curMapView().name}`; scene = 'over'; sfx.lose(); events.push({ type: 'over' }); }
 function win() {
   recordLife(run, true);
@@ -1285,6 +1305,11 @@ const HERO_CALL = {
   witch: { epithet: 'Of the Discard', line: 'Nothing thrown away is wasted.', story: 'She reads fortunes in the cards others throw away.', col: '#c070ff' },
   brute: { epithet: 'The Busted', line: 'Hit me again.', story: 'The House\'s bouncer, until he went bust. Now he fights his way out.', col: '#ff8a40' },
   gambler: { epithet: 'The Lucky', line: 'Double or nothing.', story: 'He bet his luck itself and lost it. Now it only comes back sometimes.', col: '#ffd050' },
+  grim: { epithet: 'Of the Last Rites', line: 'Every card gets buried.', story: 'She dug a grave for every player the House ruined. Now she has come to bury the House.', col: '#b0a8c8' },
+  pell: { epithet: 'Gearwright', line: 'Everything has a use.', story: 'He kept the House\'s rigged machines running for years, and built a few tricks of his own.', col: '#ff9a40' },
+  odile: { epithet: 'Of the Loupe', line: 'Every card can shine.', story: 'She cut the gems in the House\'s crown, and knows what each one is really worth.', col: '#4ac0b0' },
+  nyx: { epithet: 'Breaker of Seals', line: 'Rules are for the House.', story: 'She broke the seals on the House\'s rulebook and learned every loophole in it.', col: '#e04050' },
+  sable: { epithet: 'Fastest Hands', line: 'Cut, shuffle, deal again.', story: 'The fastest hands at any table. The House never once caught her dealing.', col: '#6a98f0' },
 };
 /** How big each boss is drawn on its intro, so the widest (the Wyrm) still fits. */
 const BOSS_INTRO_K = { warden: 6, matron: 6, drowned: 6, colossus: 6, wyrm: 4, pitboss: 5.5, jester: 6, croupier: 6, abbess: 6, voiddealer: 7.3 };
@@ -1852,29 +1877,41 @@ const scenes = {
       backdrop(state.t, 0.55);
       dtext('Choose your hero', W / 2, 18, 18, '#ffcf70');
       const prof = loadProfile();
+      // Round 35: ten heroes, so a grid of 2 rows of 5, and the chosen hero in full below.
+      const silhouette = (id, x, y, k) => {
+        ctx.filter = 'brightness(0) invert(0.4)';
+        for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) drawCast(id, 'front', 0, x + dx, y + dy, { k });
+        ctx.filter = 'brightness(0)'; drawCast(id, 'front', 0, x, y, { k }); ctx.filter = 'none';
+      };
       HEROES.forEach((h, i) => {
-        const x = 8, y = 32 + i * 86, w = 344, hh = 82, sel = state.sel === i, open = heroUnlocked(prof, i);
-        if (!open) {
-          panel(x, y, w, hh, sel ? 'rgba(40,30,30,0.95)' : 'rgba(14,10,18,0.9)', sel ? '#a07040' : '#3a2a2a');
-          // A locked hero is a black shape with a faint rim, and no name (round 29).
-          ctx.save(); ctx.beginPath(); ctx.rect(x + 3, y + 3, 96, hh - 6); ctx.clip(); ctx.filter = 'brightness(0) invert(0.4)';
-          for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) drawCast(h.id, 'front', 0, x + 51 + dx, y + hh - 8 + dy, { k: 3 });
-          ctx.filter = 'brightness(0)'; drawCast(h.id, 'front', 0, x + 51, y + hh - 8, { k: 3 }); ctx.restore();
-          dtext('???', x + 108, y + 14, 15, '#8a7a6a', 'left'); text('Locked', x + w - 10, y + 12, 9, '#8a7a6a', 'right', true, false);
-          para(lockText(prof, i), x + 108, y + 36, w - 116, 9, '#c8b498', 12, 'left');
-          reg(x, y, w, hh, () => { state.sel = i; sfx.click(); }, lockText(prof, i));
-          return;
-        }
-        panel(x, y, w, hh, sel ? 'rgba(54,30,24,0.95)' : 'rgba(18,13,22,0.9)', sel ? '#e0a040' : '#4a3630');
-        ctx.save(); ctx.beginPath(); ctx.rect(x + 3, y + 3, 96, hh - 6); ctx.clip(); drawCast(h.id, 'front', sel ? Math.floor(state.t * 2.5) % 2 : 0, x + 51, y + hh - 8, { k: 3 }); ctx.restore();
-        const tx = x + 108;
-        dtext(FIG[h.id].name, tx, y + 12, 13, '#ffe0a0', 'left'); text(h.title, x + w - 10, y + 12, 9, '#c8b498', 'right', true, false);
-        text(`HP ${tune[h.id + '_hp']}`, tx, y + 27, 10, '#ff7a6a', 'left'); text(`Discards ${tune.discardsPerFight + tune[h.id + '_disc']} a fight`, tx + 60, y + 27, 10, '#8ac8ff', 'left');
-        text(Object.entries(h.bonus).map(([hand, key]) => `${HAND_NAME[hand]} +${tune[key]}`).join(', ') + ' Mult', tx, y + 40, 9, '#ffb070', 'left', true, false);
-        text(h.ability, tx, y + 54, 10, '#e0c0ff', 'left');
-        para(h.desc(), tx, y + 67, w - 116, 9, '#e0d4c0', 10);
-        reg(x, y, w, hh, () => { if (state.sel === i) { sfx.level(); startRun(i); } else { state.sel = i; sfx.click(); } });
+        const x = 8 + (i % 5) * 69, y = 30 + Math.floor(i / 5) * 70, w = 66, hh = 66, sel = state.sel === i, open = heroUnlocked(prof, i);
+        panel(x, y, w, hh, sel ? (open ? 'rgba(54,30,24,0.95)' : 'rgba(40,30,30,0.95)') : 'rgba(18,13,22,0.9)', sel ? '#e0a040' : open ? '#4a3630' : '#3a2a2a');
+        ctx.save(); ctx.beginPath(); ctx.rect(x + 2, y + 2, w - 4, hh - 16); ctx.clip();
+        if (open) drawCast(h.id, 'front', sel ? Math.floor(state.t * 2.5) % 2 : 0, x + w / 2 - 4, y + hh - 16, { k: 1.6 }); else silhouette(h.id, x + w / 2 - 4, y + hh - 16, 1.6);
+        ctx.restore();
+        text(open ? FIG[h.id].name : '???', x + w / 2, y + hh - 8, 8, open ? (sel ? '#ffe0a0' : '#c8b498') : '#8a7a6a', 'center', true, false);
+        reg(x, y, w, hh, () => { if (state.sel === i && open) { sfx.level(); startRun(i); } else { state.sel = i; sfx.click(); } }, open ? `${FIG[h.id].name}, ${h.title}` : lockText(prof, i));
       });
+      { const i = state.sel, h = HEROES[i], open = heroUnlocked(prof, i), C = HERO_CALL[h.id], x = 8, y = 172, w = 344, hh = 286;
+        panel(x, y, w, hh, open ? 'rgba(30,18,22,0.95)' : 'rgba(18,13,22,0.9)', open ? '#e0a040' : '#3a2a2a');
+        ctx.save(); ctx.beginPath(); ctx.rect(x + 3, y + 3, 128, 168); ctx.clip();
+        if (open) drawCast(h.id, 'front', Math.floor(state.t * 2.5) % 2, x + 62, y + 160, { k: 4 }); else silhouette(h.id, x + 62, y + 160, 4);
+        ctx.restore();
+        const tx = x + 136, tw = w - 146;
+        if (!open) {
+          dtext('???', tx, y + 18, 16, '#8a7a6a', 'left'); text('Locked', x + w - 10, y + 14, 9, '#8a7a6a', 'right', true, false);
+          para(lockText(prof, i), tx, y + 44, tw, 10, '#c8b498', 13, 'left');
+        } else {
+          dtext(FIG[h.id].name, tx, y + 18, 16, '#ffe0a0', 'left');
+          text(`${h.title}, ${C.epithet}`, tx, y + 38, 9, C.col, 'left', true, false);
+          text(`HP ${tune[h.id + '_hp']}`, tx, y + 56, 10, '#ff7a6a', 'left'); text(`Discards ${tune.discardsPerFight + tune[h.id + '_disc']} a fight`, tx + 56, y + 56, 10, '#8ac8ff', 'left');
+          para(Object.entries(h.bonus).map(([hand, key]) => `${HAND_NAME[hand]} +${tune[key]}`).join(', ') + ' Mult', tx, y + 72, tw, 9, '#ffb070', 12, 'left');
+          text(h.ability, tx, y + 96, 11, '#e0c0ff', 'left');
+          para(h.desc(), tx, y + 112, tw, 9, '#e0d4c0', 12, 'left');
+          para(`"${C.line}"`, x + 12, y + 186, w - 24, 10, '#ffe0a0', 13, 'left');
+          para(C.story, x + 12, y + 204, w - 24, 9, '#a89880', 12, 'left');
+        }
+        reg(x, y, w, hh, null, open ? `${h.ability}: ${h.desc()}` : lockText(prof, i)); }
       drawCharmNote(prof);
       if (!heroModeUnlocked(prof, state.sel, state.modeSel || 'normal')) state.modeSel = 'normal';
       MODE_LIST.forEach((m, i) => { const open = heroModeUnlocked(prof, state.sel, m), on = state.modeSel === m;
@@ -1908,6 +1945,7 @@ const scenes = {
       else if (md === 'camp') { const C = state.camp; if (C.choices) { for (let i = 0; i < 3; i++) if (pressed('Digit' + (i + 1))) campPick(i); } else { if (pressed('Digit1')) campRest(); if (pressed('Digit2')) campTrain(); } }
       else if (md === 'relic') { for (let i = 0; i < 3; i++) if (pressed('Digit' + (i + 1))) relicPick(i); if (pressed('Enter')) toMap(); }
       else if (md === 'cache') { if (pressed('Enter') || pressed('Space')) toMap(); }
+      else if (md === 'forge') { if (pressed('Escape') && state.forge.src !== null) state.forge.src = null; else if (pressed('Enter')) toMap(); }
       else if (md === 'altar') { const A = state.altar; if (A.picking) { if (pressed('Escape')) A.picking = false; } else { for (let i = 0; i < 4; i++) if (pressed('Digit' + (i + 1))) altarBuy(i); if (pressed('Enter')) toMap(); } }
     },
     draw() {
@@ -2329,6 +2367,25 @@ function drawRoom() {
     roomHeader('Treasure', 'A forgotten hoard');
     drawMask('gold', W / 2 - 28, 150, 8, '#c8901a', '#ffd050'); text(`+$${state.cache.g}`, W / 2, 240, 22, '#ffd050');
     button(70, 290, 220, 40, 'Take it', toMap, { key: 'Enter', size: 13 });
+    drawStatusPanel(false, null);
+  } else if (md === 'forge') {
+    // The Forge (round 35): melt an upgraded card down; its upgrades move onto another card.
+    const F = state.forge, src = F.src !== null ? state.deck.find(c => c.id === F.src) : null;
+    roomHeader('Forge', src ? 'Now tap the card that takes its upgrades' : 'Tap an upgraded card to melt it down. Its upgrades move onto a card you pick, and it is gone');
+    const ups = c => [c.enh, c.enh2].filter(Boolean);
+    const shown = (src ? state.deck : state.deck.filter(c => c.enh)).slice().sort((a, b) => ups(b).length - ups(a).length || SUITS.indexOf(a.s) - SUITS.indexOf(b.s) || a.r - b.r);
+    if (F.left <= 0) text('The Forge has gone cold', W / 2, 200, 13, '#c8b498');
+    else if (!shown.length) para('You have no upgraded cards to melt down. Upgrade cards at a Card Altar or from packs.', W / 2, 190, 300, 10, '#c8b498', 14, 'center');
+    // A big deck packs tighter so every card fits above the buttons.
+    const cols = shown.length > 56 ? 10 : 8, sx = Math.min(42, (336 - CW) / (cols - 1)), sy = Math.min(52, 330 / Math.max(1, Math.ceil(shown.length / cols) - 1));
+    if (F.left > 0 && shown.length) shown.forEach((c, i) => { const col = i % cols, row = Math.floor(i / cols), x = 12 + col * sx, y = 82 + row * sy;
+      const ok = !src || c.id === src.id || !engineFuseProblem(tune, run, src.id, c.id);
+      drawCard(c, x, y, { dim: !ok, glow: !!src && c.id === src.id, glowCol: '#ff7a30' });
+      if (src && c.id === src.id) rect(x, y + CH + 1, CW, 2, '#ff7a30');
+      reg(x, y, CW, CH, () => forgePick(c), cardTip(c) + (src ? (c.id === src.id ? '. Tap to put it back.' : ok ? '. Tap to fuse into this card.' : '. It can take none of these upgrades.') : '. Tap to melt it down.')); });
+    text(F.left > 0 ? `${F.left} fuse${F.left > 1 ? 's' : ''} left. ${F.price ? `This one costs $${F.price}` : 'This one is free'}` : '', W / 2, 462, 10, F.price && state.gold < F.price ? '#a05040' : '#ffd050');
+    if (src) button(12, 476, 160, 36, 'Back', () => { F.src = null; sfx.click(); }, { key: 'Esc', col: '#4a3038', size: 12 });
+    button(src ? 188 : 70, 476, src ? 160 : 220, 36, 'Leave', toMap, { key: 'Enter', col: '#4a3038', size: 12 });
     drawStatusPanel(false, null);
   } else if (md === 'altar') {
     const A = state.altar;
