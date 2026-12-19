@@ -10,6 +10,7 @@ import { bossCheck, runScore, itemSlots as engineItemSlots, newRun as engineNewR
 import { hashSeed } from './game/rng';
 import { CAST, frameCount, renderFrame } from './art/cast';
 import { LEADERBOARD_URL, POST_WHY } from './online';
+import { IN_APP, PRIVACY_URL, buzz, safeArea, store } from './native';
 import seraphSheetUrl from '../assets/boss-seraph-sheet.png';
 import wardenArt from '../assets/boss-warden.png';
 import matronArt from '../assets/boss-matron.png';
@@ -45,13 +46,14 @@ const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
 let SCALE = 1, crt = null;
 function fit() {
-  const k = Math.min(innerWidth / W, innerHeight / H);
+  const in_ = safeArea(), availW = innerWidth - in_.left - in_.right, availH = innerHeight - in_.top - in_.bottom;
+  const k = Math.min(availW / W, availH / H);
   const s = k >= 2 ? Math.floor(k) : k; // phones fit exactly; big screens scale by whole numbers
   const r = s * (devicePixelRatio || 1);
   SCALE = r;
   canvas.width = Math.round(W * r); canvas.height = Math.round(H * r);
   canvas.style.width = Math.round(W * s) + 'px'; canvas.style.height = Math.round(H * s) + 'px';
-  canvas.style.marginTop = Math.max(0, Math.floor((innerHeight - H * s) / 2)) + 'px';
+  canvas.style.marginTop = in_.top + Math.max(0, Math.floor((availH - H * s) / 2)) + 'px';
   canvas.style.imageRendering = 'pixelated';
   ctx.setTransform(r, 0, 0, r, 0, 0); ctx.imageSmoothingEnabled = false;
   crt = makeCrt(canvas.width, canvas.height, r);
@@ -108,6 +110,7 @@ canvas.addEventListener('pointerdown', e => {
   if (pointerKind === 'mouse') clicks.push(p); else { pressing = true; pressAt = clock.now(); pressPos = p; }
 });
 canvas.addEventListener('pointerup', () => {
+  startAudio(); // iPhones allow sound from the end of a touch, not its start
   if (pressing) { pressing = false; if (clock.now() - pressAt < 0.4) clicks.push(pressPos); }
 });
 canvas.addEventListener('pointercancel', () => { pressing = false; });
@@ -115,7 +118,7 @@ canvas.addEventListener('pointermove', e => { const p = toLogical(e); mouse.x = 
 addEventListener('blur', () => down.clear());
 
 // ---- Audio: Web Audio, started on first input, mute on M ----------------------------------
-let audio = null, muted = false, noiseBuf = null;
+let audio = null, muted = (() => { try { return store.getItem('rb.muted') === 'on'; } catch { return false; } })(), noiseBuf = null;
 function startAudio() {
   if (!audio) {
     const ac = audioContext();
@@ -124,7 +127,7 @@ function startAudio() {
     noiseBuf = ac.createBuffer(1, ac.sampleRate * 0.5, ac.sampleRate);
     const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = vr() * 2 - 1;
   }
-  if (audio.ac.state === 'suspended') audio.ac.resume();
+  if (audio.ac.state !== 'running') audio.ac.resume();
 }
 // Music (round 15): each map has its own scale, tempo and arpeggio; a boss fight drops the bass an
 // octave and plays faster; a build payoff lifts the tempo for the rest of the fight. N toggles it.
@@ -133,7 +136,7 @@ const MUSIC = [
   { root: 82.41, scale: [0, 1, 3, 5, 7, 8, 10], bpm: 100, arp: [0, 4, 2, 5, 1, 4, 6, 4] }, // map 2: phrygian
   { root: 73.42, scale: [0, 2, 3, 5, 7, 8, 11], bpm: 108, arp: [0, 2, 4, 6, 4, 2, 5, 3] }, // map 3: harmonic minor
 ];
-let music = { on: (() => { try { return localStorage.getItem('rb.music') !== 'off'; } catch { return true; } })(), next: 0, step: 0, gain: null, lift: 1 };
+let music = { on: (() => { try { return store.getItem('rb.music') !== 'off'; } catch { return true; } })(), next: 0, step: 0, gain: null, lift: 1 };
 function musicNote(freq, t, dur, type, vol) {
   const o = audio.ac.createOscillator(), g = audio.ac.createGain();
   o.type = type; o.frequency.setValueAtTime(freq, t);
@@ -160,8 +163,8 @@ function musicTick() {
     music.next += spb;
   }
 }
-function setMusic(on) { music.on = on; try { localStorage.setItem('rb.music', on ? 'on' : 'off'); } catch { /* fine */ } }
-function setMuted(m) { muted = m; if (audio) audio.out.gain.value = m ? 0 : tune.volume; }
+function setMusic(on) { music.on = on; try { store.setItem('rb.music', on ? 'on' : 'off'); } catch { /* fine */ } }
+function setMuted(m) { if (m !== muted) { try { store.setItem('rb.muted', m ? 'on' : 'off'); } catch { /* fine */ } } muted = m; if (audio) audio.out.gain.value = m ? 0 : tune.volume; }
 addEventListener('tune', () => setMuted(muted));
 function tone(freq, dur, type = 'square', vol = 0.2, slide = 1, delay = 0) {
   if (!audio || muted) return;
@@ -653,7 +656,7 @@ function reset() {
 const PROFILE_KEY = 'rb.profile';
 function loadProfile() {
   let p = null;
-  try { p = JSON.parse(localStorage.getItem(PROFILE_KEY) || 'null'); } catch { p = null; }
+  try { p = JSON.parse(store.getItem(PROFILE_KEY) || 'null'); } catch { p = null; }
   if (!p || typeof p.base !== 'number') {
     const a = new Uint32Array(1); crypto.getRandomValues(a);
     p = { version: 1, base: a[0], runCounter: 0 };
@@ -923,7 +926,7 @@ function recordWin(heroId, mode) {
   before.items.filter(id => !lockedItems(p).includes(id)).forEach(id => got.push(ITEM[id].name));
   return got;
 }
-function saveProfile(p) { try { localStorage.setItem(PROFILE_KEY, JSON.stringify(p)); } catch { /* private mode: runs still play */ } }
+function saveProfile(p) { try { store.setItem(PROFILE_KEY, JSON.stringify(p)); } catch { /* private mode: runs still play */ } }
 /** The seed for a new run: ?seed= for checks and replays, otherwise this device's next run. */
 function nextRunSeed() {
   if (params.get('seed')) return seedFrom(0) >>> 0;
@@ -1053,7 +1056,7 @@ function popup(x, y, s, col = '#fff', size = 12, life = 0.9) { state.popups.push
 function burst(x, y, n, cols, spd = 120, size = 2) {
   for (let i = 0; i < n; i++) { const a = vr() * Math.PI * 2, v = spd * (0.3 + vr()); state.parts.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 40, t: 0, life: 0.5 + vr() * 0.6, c: cols[i % cols.length], s: size }); }
 }
-function shake(n) { state.shake = Math.min(tune.shakeMax, Math.max(state.shake, n)); }
+function shake(n) { buzz(n / Math.max(1, tune.shakeMax)); state.shake = Math.min(tune.shakeMax, Math.max(state.shake, n)); }
 const ROOM_INFO = {
   fight: { name: 'Monster', col: '#c8642a', icon: 'fight' }, elite: { name: 'Big Monster', col: '#d03030', icon: 'elite' },
   heal: { name: 'Campfire', col: '#e0a030', icon: 'heal' }, artifact: { name: 'Reliquary', col: '#9a6ae0', icon: 'artifact' },
@@ -1412,7 +1415,9 @@ function panel(x, y, w, h, fill = 'rgba(21,17,27,0.94)', edge = T.edge) {
   chamfer(x, y, w, h, 7); ctx.fillStyle = fill; ctx.fill(); ctx.strokeStyle = edge; ctx.lineWidth = 1; ctx.stroke();
   ctx.save(); chamfer(x, y, w, h, 7); ctx.clip(); rect(x, y, w, 1, 'rgba(255,236,210,0.10)'); ctx.restore();
 }
+/** A key hint on a button. The phone app has no keyboard, so it draws none and returns 0. */
 function keyChip(k, xr, cy) {
+  if (IN_APP) return 0;
   setFont(7, true); const kw = Math.max(12, ctx.measureText(k).width + 8);
   ctx.beginPath(); ctx.roundRect(xr - kw, cy - 6, kw, 12, 3); ctx.fillStyle = 'rgba(0,0,0,0.38)'; ctx.fill();
   ctx.strokeStyle = 'rgba(239,228,204,0.22)'; ctx.lineWidth = 1; ctx.stroke();
@@ -1427,7 +1432,7 @@ function button(x, y, w, h, label, act, o = {}) {
     g.addColorStop(0, lighten(base, on ? 60 : 34)); g.addColorStop(1, on ? lighten(base, 18) : base); ctx.fillStyle = g; ctx.fill();
     ctx.strokeStyle = on ? T.ember : 'rgba(255,230,200,0.2)'; ctx.lineWidth = 1; ctx.stroke();
   }
-  const kw = o.key ? keyChip(o.key, x + w - 6, y + h / 2) + 6 : 0;
+  const kw = o.key && !IN_APP ? keyChip(o.key, x + w - 6, y + h / 2) + 6 : 0;
   text(label, x + (w - kw) / 2 + (kw ? 3 : 0), y + h / 2 + 1, o.size || 11, o.disabled ? '#6e6470' : T.bone, 'center', !o.disabled, true);
   if (!o.disabled) reg(x, y, w, h, act, o.tip); else if (o.tip) reg(x, y, w, h, null, o.tip);
 }
@@ -1597,16 +1602,16 @@ function drawTransition() {
 
 // ---- Saves: the run after every step, the profile with the run counter ----
 const RUN_KEY = 'rb.run', RUN_VERSION = 2;
-function saveRun() { try { if (run && run.screen !== 'won' && run.screen !== 'lost') localStorage.setItem(RUN_KEY, JSON.stringify({ version: RUN_VERSION, run, origin: runOrigin, log: runLog })); else localStorage.removeItem(RUN_KEY); } catch { state.msg = { s: 'Could not save: storage is full or blocked', t: 2 }; } }
+function saveRun() { try { if (run && run.screen !== 'won' && run.screen !== 'lost') store.setItem(RUN_KEY, JSON.stringify({ version: RUN_VERSION, run, origin: runOrigin, log: runLog })); else store.removeItem(RUN_KEY); } catch { state.msg = { s: 'Could not save: storage is full or blocked', t: 2 }; } }
 function loadRun() {
   let raw = null;
-  try { raw = localStorage.getItem(RUN_KEY); } catch { return null; }
+  try { raw = store.getItem(RUN_KEY); } catch { return null; }
   if (!raw) return null;
   try {
     const sv = JSON.parse(raw);
     if (sv && sv.version === RUN_VERSION && sv.run && sv.run.version === 2) { runOrigin = sv.origin || null; runLog = sv.origin && Array.isArray(sv.log) ? sv.log : null; return sv.run; }
   } catch { /* unreadable: set aside below */ }
-  try { localStorage.removeItem(RUN_KEY); } catch { /* ignore */ }
+  try { store.removeItem(RUN_KEY); } catch { /* ignore */ }
   state.msg = { s: 'This run was saved by a different version and can\'t be continued', t: 3 };
   return null;
 }
@@ -1699,15 +1704,21 @@ const scenes = {
       dtext('POKEROES', W / 2, 258, 46, '#ffcf70');
       para('Throw poker hands. Break the monsters who break the rules.', W / 2, 318, 300, 12, '#e8d0b0', 16, 'center');
       text('Tap cards to raise them, then throw', W / 2, 370, 10, '#c8b498', 'center', true, false);
-      text('Keys: 1-9 raise, D discard, Space throw, M mute, N music', W / 2, 386, 9, '#a89880', 'center', true, false);
-      state.canContinue = !!(state.canContinueChecked ? state.canContinue : (state.canContinueChecked = true, (() => { try { return !!localStorage.getItem(RUN_KEY); } catch { return false; } })()));
+      if (!IN_APP) text('Keys: 1-9 raise, D discard, Space throw, M mute, N music', W / 2, 386, 9, '#a89880', 'center', true, false);
+      state.canContinue = !!(state.canContinueChecked ? state.canContinue : (state.canContinueChecked = true, (() => { try { return !!store.getItem(RUN_KEY); } catch { return false; } })()));
       if (state.canContinue) button(70, 440, 220, 38, 'Continue run', continueRun, { size: 14, key: 'C', col: '#c4562a' });
       button(70, state.canContinue ? 490 : 450, 220, 38, state.canContinue ? 'New run' : 'Begin', toSelect, { size: 14, key: 'Enter', col: state.canContinue ? '#5a2e2a' : '#c4562a' });
       { const y = state.canContinue ? 536 : 496, db = dailyBest(loadProfile());
         button(70, y, 70, 30, 'Codex', toCodex, { size: 11, key: 'X', col: '#2a3a5a', tip: 'Items, builds, feats and best results you have found' });
         button(220, y, 70, 30, 'Scores', toScores, { size: 11, key: 'K', col: '#4a3a1a', tip: 'Your ten best runs, with their score and rank' });
         button(145, y, 70, 30, 'Daily', toDaily, { size: 11, key: 'Y', col: '#2a4a3a', tip: `One seed for everyone today, on Normal with no Oath. Today's best: ${db < 0 ? 'none yet' : db >= 99 ? 'won' : `map ${db + 1}`}` }); }
-      if (!standalone()) para('Add this game to your Home Screen to play offline and keep your saves.', W / 2, 584, 300, 9, '#8a7a6a', 12, 'center');
+      // The app has no keys, so sound, music and the privacy policy get buttons.
+      if (IN_APP) {
+        const y = state.canContinue ? 576 : 536;
+        button(70, y, 70, 26, muted ? 'Sound off' : 'Sound on', () => { setMuted(!muted); sfx.click(); }, { size: 10, col: '#2a2430' });
+        button(145, y, 70, 26, music.on ? 'Music on' : 'Music off', () => { setMusic(!music.on); sfx.click(); }, { size: 10, col: '#2a2430' });
+        button(220, y, 70, 26, 'Privacy', () => { window.open(PRIVACY_URL, '_blank'); }, { size: 10, col: '#2a2430' });
+      } else if (!standalone()) para('Add this game to your Home Screen to play offline and keep your saves.', W / 2, 584, 300, 9, '#8a7a6a', 12, 'center');
       if (state.msg) { panel(20, 600, 320, 24, 'rgba(60,14,14,0.95)', '#c04030'); text(state.msg.s, W / 2, 612, 9, '#ffe0d0'); }
     },
   },

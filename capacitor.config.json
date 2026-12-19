@@ -1,0 +1,11 @@
+{
+  "appId": "com.elekezism.pokeroes",
+  "appName": "POKEROES",
+  "webDir": "dist-ios",
+  "backgroundColor": "#07050a",
+  "zoomEnabled": false,
+  "ios": {
+    "contentInset": "never",
+    "scrollEnabled": false
+  }
+}

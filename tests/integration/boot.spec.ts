@@ -84,3 +84,20 @@ test('the same seed repeats a scripted throw exactly', async ({ page }) => {
   const first = await run();
   expect(await run()).toEqual(first);
 });
+
+test('the app view keeps the game clear of the notch and home bar, and mutes by tap', async ({ page }) => {
+  // Arrange: an iPhone Pro Max screen with its Dynamic Island and home bar.
+  await page.setViewportSize({ width: 440, height: 956 });
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 62, bottom: 34 } });
+  const errors = await open(page, 'manual=1&app=1');
+  const box = (await page.locator('#game').boundingBox())!;
+  expect(box.y).toBeGreaterThanOrEqual(62);
+  expect(box.y + box.height).toBeLessThanOrEqual(956 - 34);
+  // Act: tap "Sound on", at (105, 549) of the game's 360 x 640.
+  await page.mouse.click(box.x + 105 * box.width / 360, box.y + 549 * box.height / 640);
+  await page.evaluate(() => window.game!.step(2));
+  // Assert: muted, and remembered.
+  expect(await page.evaluate(() => localStorage.getItem('rb.muted'))).toBe('on');
+  expect(errors).toEqual([]);
+});

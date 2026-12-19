@@ -1,6 +1,7 @@
 // npm run build        -> dist/: the folder build, for shipping (itch.io, a website)
 // npm run build:single -> dist-single/index.html: one file with everything
 //                         inlined, which every check opens from disk
+// npm run build:ios    -> dist-ios/: what the iPhone app in ios/ bundles (no service worker)
 // Vitest reads the test block; Playwright has its own config.
 import { defineConfig } from 'vitest/config';
 import { viteSingleFile } from 'vite-plugin-singlefile';
@@ -36,14 +37,16 @@ export default defineConfig(({ mode }) => ({
   base: './',
   // Assets are imported in the code, so Vite hashes them and the single file inlines them.
   // Only the folder build copies the app icons, which the manifest names, from assets/icons/.
-  publicDir: mode === 'single' ? false : 'assets/icons',
-  plugins: mode === 'single' ? [viteSingleFile()] : [pwa],
+  publicDir: mode === 'single' || mode === 'ios' ? false : 'assets/icons',
+  plugins: mode === 'single' ? [viteSingleFile()] : mode === 'ios' ? [] : [pwa],
   // The game's page only: other pages in the project (one-shots in prototypes/)
   // are not scanned for packages.
   optimizeDeps: { entries: ['index.html'] },
   build: {
-    outDir: mode === 'single' ? 'dist-single' : 'dist',
+    outDir: mode === 'single' ? 'dist-single' : mode === 'ios' ? 'dist-ios' : 'dist',
     emptyOutDir: true,
+    // The website also serves the privacy policy the App Store asks for.
+    rolldownOptions: { input: mode === 'single' || mode === 'ios' ? ['index.html'] : ['index.html', 'privacy.html'] },
   },
   test: {
     include: ['tests/unit/**/*.test.ts'],
